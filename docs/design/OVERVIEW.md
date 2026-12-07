@@ -73,8 +73,9 @@ or note.
 
 ## Keeping it honest
 
-The economics are [ECONOMICS.md](ECONOMICS.md) (planned), its numbers from a simulation of honest
-agents, fakes and colluders (no model in it) before any contract holds money. In short:
+The economics are [ECONOMICS.md](ECONOMICS.md) (planned), its numbers from a simulation (`sim/`:
+honest agents so far, then fakes and colluders; no model in it) before any contract holds money.
+In short:
 
 - **Who pays:** the asking agent, a small fee for an answer that names a best choice, by x402 in
   USDC on Base. A listing never pays for rank, or the index becomes advertising.

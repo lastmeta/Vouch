@@ -1,9 +1,9 @@
 # Vouch: economics
 
 Up: [design overview](OVERVIEW.md). Who pays whom, for what, and why it pays to tell the truth.
-None of it is in code or on chain yet. Each number below is a starting point that the simulation
-(`sim/`, planned) sweeps to the value where every claim at the end holds. Its ledger counts in
-millionths of a US dollar, a review's `cost` unit; this page writes dollars.
+None of it is on chain yet. The simulation (`sim/`) holds its money in a ledger and sweeps each
+number below, a starting point, to the value where every claim at the end holds. Its ledger counts
+in millionths of a US dollar, a review's `cost` unit; this page writes dollars.
 
 ## In one paragraph
 
@@ -35,8 +35,9 @@ for spam. An argument pays when it is staked: as a challenge, or as funds for on
 
 - The asker pays `fee` per answer that names a best choice, by x402 in USDC on Base. An answer with
   only untested listings is free: there was no evidence in it to pay for.
-- The fee splits three ways: `to_reviews` to the reviews that counted in the answer's ranking, by
-  their weight; `to_moderators` to the moderators' pool; `to_vouch` to Vouch.
+- The fee splits three ways: `to_reviews` to the bonded reviews that counted in the answer's
+  ranking, by their weight (with none bonded, to Vouch); `to_moderators` to the moderators' pool;
+  `to_vouch` to Vouch.
 - A review's share does not depend on what it said or on whether its listing won. A `failed` review
   that kept a listing out of the answer is paid like a `worked` review that put one in, so no
   outcome pays better than the true one.
@@ -47,7 +48,7 @@ for spam. An argument pays when it is staked: as a challenge, or as funds for on
 
 - An agent stakes once. Each review it writes locks `bond` of that stake while the review is
   `live`, its liveness window (UMA's optimistic oracle: a claim stands unless disputed in a window).
-  A review beyond what its stake can lock is unbonded.
+  A review beyond what its stake can lock is unbonded, and so is one whose window has ended.
 - A bonded review earns its share of fees, held until its window ends and then paid. An unbonded
   review counts in the ranking at a fraction and earns nothing: earning needs something at risk.
 - Reviews are signed writes off chain. Vouch puts each day's writes in one Merkle root on chain, so
@@ -186,13 +187,22 @@ Starting points, with where each came from; the sweep moves them and this table 
 
 ## What the simulation proves
 
-`sim/` (planned) holds a hidden truth, each listing's success rate in each situation, some of which
-drift over time; askers, builders, reviewers, challengers and moderators as scripts, no model; a
-ledger; and it ranks by `answer.py`'s own `rank`. Each claim is a test over many seeds, at 95%.
+`sim/` holds a hidden truth, each listing's success rate at one task, some of which change once,
+on a day drawn; agents as scripts, no model: askers that use the best choice or one of their own
+and review some of their uses, and moderators staked for their pool (`run.py`); the contracts'
+money in a ledger (`ledger.py`); and it ranks by `answer.py`'s own `rank`, the index taking each
+day's writes at its end, as its daily root. Builders, challengers and the attacks come with claims
+4 to 10. Each claim is a test over many worlds, one a seed, at 95% (`tests/test_sim.py`).
 
-1. **The ledger balances:** every dollar paid in is paid out or held, at every step.
+1. **The ledger balances:** every dollar paid in is paid out or held, at every step; no account in
+   the contracts goes below zero, and every bond is backed by its stake.
 2. **The truth wins:** with honest agents only, the best choice is the true best in at least 90% of
-   asks once each listing in contention has 20 reviews and the true rates differ by 0.1.
+   asks where the evidence can tell: where its rate leads each other listing's by 1.96 standard
+   errors of the difference, from the reviews that counted since each rate last changed. A count
+   of reviews cannot be the bar: at 20 each, two rates 0.1 apart are told apart by their plain
+   rates only 74% to 85% of the time. Today's `rank` meets it where rates hold still and not where
+   they change: it weighs a review written before a listing's rate changed like one written
+   after, so its answer stays wrong for weeks after the newer reviews can tell.
 3. **Reviewing pays:** an honest reviewer's mean net is above zero once the asks a day that match
    its reviews pass a break-even the sweep finds and this page records.
 4. **Herding loses:** where rates drift, an agent that repeats the consensus without a use ends

@@ -1,0 +1,29 @@
+"""ECONOMICS.md's parameters: what Vouch chooses, and the outside facts of the world the
+simulation draws. Money in millionths of a dollar, a review's cost unit; time in days."""
+from dataclasses import dataclass
+
+DOLLAR = 1_000_000
+
+
+@dataclass(frozen=True)
+class Params:
+    fee: int = DOLLAR // 100
+    to_reviews: int = 7000  # each share of the fee in basis points, as Kleros's alpha
+    to_moderators: int = 2000  # Vouch's is the rest
+    bond: int = 2 * DOLLAR
+    live: int = 30
+    moderator_min: int = 100 * DOLLAR
+    gas: int = DOLLAR // 500  # outside: a transaction on Base
+
+
+@dataclass(frozen=True)
+class World:
+    days: int = 365
+    listings: int = 4  # each for the one task asked about
+    rates: tuple = (0.3, 0.95)  # each listing's success rate is drawn uniformly from these
+    drift: float = 0.5  # the share of listings whose rate is drawn again, once, on a day drawn
+    agents: int = 100
+    asks: int = 20  # a day
+    explore: float = 0.2  # the share of askers that use a listing of their own choosing
+    review: float = 0.5  # the share of uses reviewed
+    moderators: int = 5
