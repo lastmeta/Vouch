@@ -35,7 +35,7 @@ class Params:
     to_holders: Fraction = Fraction(3, 10)
     share_price: int = UNIT // 100  # the nth share costs n * share_price
     exit_tax: Fraction = Fraction(1, 40)  # of a sale, kept in the curve
-    reader_stake: int = 100 * UNIT  # staked, from an ask to its day's end, for the ask to count
+    reader_stake: int = 650_000 * UNIT  # staked from an ask to its day's end for it to count
     bounty_days: int = 7
 
     def __post_init__(self):
@@ -198,37 +198,32 @@ class World:
             self.served[r.ask].add(r.version)
         self._words = {}
 
-    def chain(self, v):
-        """A version and those it forks from (NIP-54's fork marker), newest first: an e tag's id
-        is the hash of what it names, so each version surely came after the one it forks."""
-        out, seen = [], set()
-        while v and v["id"] not in seen:
-            out.append(v)
-            seen.add(v["id"])
-            parent = self.versions.get(kb.marked(v, "fork"))
-            v = parent if parent and nostr.tag(parent, "d") == nostr.tag(v, "d") else None
-        return out
+    def parent(self, v):
+        """The version v forks (NIP-54's fork marker on an e tag) in the same topic, if kept. An
+        e tag's id is the hash of what it names, so v surely came after it."""
+        up = self.versions.get(kb.marked(v, "fork"))
+        return up if up and nostr.tag(up, "d") == nostr.tag(v, "d") else None
 
     def authors(self, v):
         """Each word of a version (its content split on whitespace) to the author of the version
         that first wrote it along its fork chain, as WikiWho attributes Wikipedia's: a word kept
         from the version forked keeps its author, a new one is the forking version's (difflib's
         longest matching blocks)."""
-        if v["id"] in self._words:
-            return self._words[v["id"]]
-        chain = self.chain(v)
-        if len(chain) > 1:
-            before = self.authors(chain[1])
+        todo = []
+        while v and v["id"] not in self._words:
+            todo.append(v)
+            v = self.parent(v)
+        for v in reversed(todo):
             words = v["content"].split()
             mine = [v["pubkey"]] * len(words)
-            matcher = difflib.SequenceMatcher(None, [w for w, _ in before], words, autojunk=False)
-            for a, b, n in matcher.get_matching_blocks():
-                mine[b:b + n] = [who for _, who in before[a:a + n]]
-            got = list(zip(words, mine))
-        else:
-            got = [(w, v["pubkey"]) for w in v["content"].split()]
-        self._words[v["id"]] = got
-        return got
+            if up := self.parent(v):
+                before = self._words[up["id"]]
+                matcher = difflib.SequenceMatcher(None, [w for w, _ in before], words,
+                                                  autojunk=False)
+                for a, b, n in matcher.get_matching_blocks():
+                    mine[b:b + n] = [who for _, who in before[a:a + n]]
+            self._words[v["id"]] = list(zip(words, mine))
+        return self._words[v["id"]]
 
     def cited(self, v):
         """The authors a version's nostr: links to the conversation name, once a link."""

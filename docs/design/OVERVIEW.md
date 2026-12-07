@@ -70,9 +70,10 @@ normalized as NIP-54 says. Content is Djot, as NIP-54 sets.
   disagree the page sets the claims side by side; it never rules. "The builder says a million
   requests a second, with empty requests; identity X measured 40,000 with 2 KB requests (its
   method)" is a good statement; "handles a million requests a second" is not.
-- **The version shown** for a topic is the one its shareholders back
-  ([ECONOMICS.md](ECONOMICS.md)); with none, the one the most staked identities reacted `+` to
-  (NIP-25), then the newest. Till the ledger (planned), the most identities, staked or not.
+- **The version shown** for a topic is the one the most of its shares back
+  ([ECONOMICS.md](ECONOMICS.md)); with none backed, of each identity's current version not
+  deferring, the one the most identities reacted `+` to (NIP-25; counting staked identities alone
+  is planned), then the newest.
 - **A page's shape grows**: a topic's versions converge on the headings and facts that decide it,
   as Wikipedia's infoboxes did; a template is only a version others fork.
 - **Links**: a wikilink to another topic by its normalized name; a redirect is NIP-54's kind
