@@ -1,0 +1,111 @@
+"""Nostr's core: BIP-340 against its official test vectors (bitcoin/bips, bip-0340/
+test-vectors.csv), NIP-01's id and checks, NIP-19's names, and one key as both a Nostr identity
+and a Base address."""
+import csv
+import hashlib
+import json
+import stat
+from pathlib import Path
+
+import pytest
+from coincurve import PrivateKey
+from eth_account import Account
+
+from vouch import keys, nostr
+
+VECTORS = list(csv.DictReader(open(Path(__file__).parent / "data/bip340-vectors.csv")))
+
+
+@pytest.mark.parametrize("v", VECTORS, ids=lambda v: v["index"])
+def test_bip340_vectors_verify_as_the_bip_says(v):
+    valid = nostr.schnorr_valid(bytes.fromhex(v["public key"]), bytes.fromhex(v["message"]),
+                                bytes.fromhex(v["signature"]))
+    assert valid == (v["verification result"] == "TRUE"), v["comment"]
+
+
+@pytest.mark.parametrize("v", [v for v in VECTORS if v["secret key"]
+                               and len(v["message"]) == 64], ids=lambda v: v["index"])
+def test_bip340_vectors_sign_as_the_bip_says(v):
+    """Each vector with a secret key and a 32-byte message (Nostr signs ids, 32 bytes)."""
+    key = PrivateKey(bytes.fromhex(v["secret key"]))
+    assert key.public_key_xonly.format().hex().upper() == v["public key"]
+    assert key.sign_schnorr(bytes.fromhex(v["message"]), bytes.fromhex(v["aux_rand"])).hex() \
+        .upper() == v["signature"]
+
+
+def test_an_events_id_is_the_sha256_of_its_compact_serialization():
+    e = {"pubkey": "ab" * 32, "created_at": 1700000000, "kind": 1, "tags": [["t", "vouch"]],
+         "content": 'line\n"quoted" back\\slash tab\t é 日本'}
+    text = ('[0,"' + "ab" * 32 + '",1700000000,1,[["t","vouch"]],'
+            '"line\\n\\"quoted\\" back\\\\slash tab\\t é 日本"]')
+    assert nostr.serialized(e) == text.encode()
+    assert nostr.event_id(e) == hashlib.sha256(text.encode()).hexdigest()
+
+
+def test_a_signed_event_checks_and_any_change_to_it_does_not():
+    secret = "11" * 32
+    e = nostr.sign(secret, 1, "hi", [["t", "ask"]], 1700000000)
+    assert list(e) == list(nostr.FIELDS) and e["pubkey"] == nostr.pubkey(secret)
+    assert nostr.problem(e, now=1700000000) is None
+    assert nostr.problem({**e, "content": "hi!"}) == "id is not the hash of the event"
+    other = nostr.sign("22" * 32, 1, "hi", [["t", "ask"]], 1700000000)
+    assert nostr.problem({**e, "sig": other["sig"]}) \
+        == "sig is not the pubkey's signature of the id"
+    forged = {**e, "pubkey": other["pubkey"]}
+    assert nostr.problem({**forged, "id": nostr.event_id(forged)}) \
+        == "sig is not the pubkey's signature of the id"
+    assert "64 lowercase hex" in nostr.problem({**e, "id": e["id"].upper()})
+    assert "tags a list of lists" in nostr.problem({**e, "tags": [["t", 1]]})
+    assert "too far in the future" in nostr.problem(
+        nostr.sign(secret, 1, "later", created_at=1700000000 + 3600), now=1700000000)
+    assert "has id, pubkey" in nostr.problem({"id": e["id"]})
+
+
+def test_npub_and_note_are_bech32_as_nip19s_examples():
+    for hexkey, name in [
+            ("7e7e9c42a91bfef19fa929e5fda1b72e0ebc1a4c1141673e2794234d86addf4e",
+             "npub10elfcs4fr0l0r8af98jlmgdh9c8tcxjvz9qkw038js35mp4dma8qzvjptg"),
+            ("3bf0c63fcb93463407af97a5e5ee64fa883d107ef9e558472c4eb9aaaefa459d",
+             "npub180cvv07tjdrrgpa0j7j7tmnyl2yr6yr7l8j4s3evf6u64th6gkwsyjh6w6")]:
+        assert nostr.npub(hexkey) == name
+        assert nostr.decode(name) == {"type": "npub", "pubkey": hexkey}
+    assert nostr.decode("nostr:" + nostr.note("cd" * 32)) == {"type": "note", "id": "cd" * 32}
+    with pytest.raises(ValueError, match="bad checksum"):
+        nostr.decode("npub10elfcs4fr0l0r8af98jlmgdh9c8tcxjvz9qkw038js35mp4dma8qzvjptq")
+
+
+def test_an_naddr_holds_the_topic_its_author_and_kind():
+    name = nostr.naddr(30818, "ab" * 32, "fred-api", ["wss://relay.example"])
+    assert name.startswith("naddr1")
+    assert nostr.decode(name) == {"type": "naddr", "identifier": "fred-api", "pubkey": "ab" * 32,
+                                  "kind": 30818, "relays": ["wss://relay.example"]}
+
+
+def test_filters_match_as_nip01_says():
+    e = nostr.sign("11" * 32, 1, "x", [["t", "vouch"], ["e", "aa" * 32]], 100)
+    assert nostr.matches(e, {})
+    assert nostr.matches(e, {"kinds": [1, 7], "authors": [e["pubkey"]], "#t": ["vouch", "x"],
+                             "#e": ["aa" * 32], "since": 100, "until": 100})
+    for no in [{"kinds": [7]}, {"authors": ["bb" * 32]}, {"#t": ["ask"]}, {"since": 101},
+               {"until": 99}, {"ids": []}, {"#p": ["aa" * 32]}]:
+        assert not nostr.matches(e, no), no
+    assert nostr.filter_problem({"kinds": ["1"]}) == "kinds is a list of integers"
+    assert nostr.filter_problem({"#e": ["short"]}) == "#e holds 64 lowercase hex characters each"
+    assert nostr.filter_problem({"limit": -1}) == "limit is a whole number"
+    assert nostr.filter_problem({"search": "x", "#t": ["a"], "until": 5}) is None
+
+
+def test_one_key_is_both_a_nostr_identity_and_a_base_address(keyfile):
+    """The key file's VOUCH_KEY_<NAME>, made on first use (mode 600), is a secp256k1 secret: its
+    x-only pubkey is the Nostr identity, the same key's Ethereum address its Base one."""
+    secret = keys.secret("ann")
+    assert keys.secret("ann") == secret and keys.secret("bob") != secret
+    assert stat.S_IMODE(keyfile.stat().st_mode) == 0o600
+    assert keyfile.read_text().splitlines()[0] == f"VOUCH_KEY_ANN={secret}"
+    me = keys.identity("ann", secret)
+    account = Account.from_key(secret)
+    assert me["address"] == account.address
+    assert me["pubkey"] == account._key_obj.public_key.to_bytes()[:32].hex()  # its x
+    assert me["npub"] == nostr.npub(me["pubkey"])
+    assert keys.secret("carl", make=False) is None and "CARL" not in keyfile.read_text()
+    json.dumps(me)

@@ -37,7 +37,7 @@ its own assertion.
 
 - **A builder** is an identity that proves it controls a domain by NIP-05: the domain serves
   `/.well-known/nostr.json` naming its key, as Google verifies a site by a record it publishes.
-  What it then says of its own service shows tagged as the builder's.
+  What it then says of its own service shows tagged as the builder's (planned).
 - **An account** may name keys that speak for it, and each key names its account back (a NIP-51
   list, kind `30000` with `d` `vouch-speakers`, planned). NIP-26 delegation is not used: Nostr marks
   it unrecommended.
@@ -72,11 +72,11 @@ normalized as NIP-54 says. Content is Djot, as NIP-54 sets.
   method)" is a good statement; "handles a million requests a second" is not.
 - **The version shown** for a topic is the one its shareholders back
   ([ECONOMICS.md](ECONOMICS.md)); with none, the one the most staked identities reacted `+` to
-  (NIP-25), then the newest.
+  (NIP-25), then the newest. Till the ledger (planned), the most identities, staked or not.
 - **A page's shape grows**: a topic's versions converge on the headings and facts that decide it,
   as Wikipedia's infoboxes did; a template is only a version others fork.
 - **Links**: a wikilink to another topic by its normalized name; a redirect is NIP-54's kind
-  `30819`.
+  `30819` (planned).
 
 ## Asking
 

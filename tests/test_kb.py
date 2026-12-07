@@ -1,0 +1,153 @@
+"""The knowledge base: NIP-54 topics, the version shown, and an ask answered at once by Vouch's
+own key with the topics that match, kept with what it served."""
+import pytest
+
+from vouch import db, kb, nostr, store
+from conftest import VOUCH
+
+T = 1_700_000_000
+
+
+@pytest.mark.parametrize("name, d", [
+    ("Wiki Article", "wiki-article"), ("What's Up?", "whats-up"), ("  Hello  World  ", "hello-world"),
+    ("Article 1", "article-1"), ("ウィキペディア", "ウィキペディア"), ("Ñoño", "ñoño"),
+    ("Москва", "москва"), ("日本語 Article", "日本語-article"), ("FRED API (St. Louis Fed)",
+                                                              "fred-api-st-louis-fed"),
+    ("proof--of -- work", "proof-of-work"), ("C++ & Rust!", "c-rust")])
+def test_a_topics_name_is_normalized_as_nip54_says(name, d):
+    assert kb.normalize(name) == d
+
+
+def kept(c, *events):
+    for e in events:
+        ok, why, _ = store.accept(c, e)
+        assert ok, why
+
+
+def test_the_version_shown_has_the_most_distinct_plus_reactions_ties_to_the_newest(c, ann, bob,
+                                                                                    carl):
+    a = ann.topic("fred-api", "ann's", at=T)
+    b = bob.topic("fred-api", "bob's", at=T + 10)
+    kept(c, a, b)
+    assert kb.shown(c, "fred-api") == b  # none backed: the newest
+    kept(c, carl.react(a, at=T + 20), carl.react(a, at=T + 21))  # one identity counts once
+    assert kb.shown(c, "fred-api") == a
+    kept(c, ann.react(b, at=T + 22), bob.react(b, "-", at=T + 23))
+    assert kb.shown(c, "fred-api") == b  # one + each, the newest
+    kept(c, carl.react(a, "-", at=T + 30))  # carl's newest reaction to a is no longer +
+    assert kb.backing(c, [a["id"], b["id"]]) == {a["id"]: 0, b["id"]: 1}
+    a2 = ann.topic("fred-api", "ann's again", at=T + 40)
+    kept(c, a2, carl.react(a2, at=T + 41), bob.react(a2, at=T + 42))
+    assert kb.shown(c, "fred-api") == a2
+
+
+def test_a_version_that_defers_yields_and_a_fork_is_named(c, ann, bob):
+    a = ann.topic("sec-edgar", "ann's", at=T)
+    forked = bob.topic("sec-edgar", "bob's fork", at=T + 10, more=[
+        ["a", f"30818:{ann.pubkey}:sec-edgar", "", "fork"], ["e", a["id"], "", "fork"]])
+    kept(c, a, forked)
+    assert kb.shown(c, "sec-edgar") == forked
+    defers = bob.topic("sec-edgar", "bob's, yielding", at=T + 20, more=[
+        ["a", f"30818:{ann.pubkey}:sec-edgar", "", "defer"], ["e", a["id"], "", "defer"]])
+    kept(c, defers)
+    assert kb.shown(c, "sec-edgar") == a
+    view = kb.topic(c, "SEC EDGAR")
+    assert view["topic"] == "sec-edgar" and view["shown"]["version"] == a["id"]
+    assert [(v["id"], v["current"], v["fork"], v["defer"]) for v in view["versions"]] == [
+        (a["id"], True, None, None), (forked["id"], False, a["id"], None),
+        (defers["id"], True, None, a["id"])]
+    assert view["authors"] == 2
+    assert kb.topic(c, "no such thing") is None
+
+
+def test_a_topic_gathers_the_comments_on_any_of_its_versions(c, ann, bob):
+    a, b = ann.topic("fred-api", "ann's", at=T), bob.topic("fred-api", "bob's", at=T + 1)
+    other = ann.topic("fred-api-v2", "else", at=T + 2)
+    kept(c, a, b, other)
+
+    def comment(on, text, at):
+        where = nostr.address(on)
+        return bob.sign(1111, text, [["A", where], ["K", "30818"], ["P", on["pubkey"]],
+                                     ["a", where], ["e", on["id"], "", on["pubkey"]],
+                                     ["k", "30818"], ["p", on["pubkey"]]], at)
+    c1, c2, c3 = comment(a, "on ann's", T + 3), comment(b, "on bob's", T + 4), \
+        comment(other, "elsewhere", T + 5)
+    kept(c, c1, c2, c3)
+    assert kb.topic(c, "fred-api")["comments"] == [c1, c2]
+
+
+def test_an_ask_is_answered_at_once_by_vouchs_key_with_the_topics_that_match(client, ann, bob,
+                                                                            carl):
+    """OVERVIEW.md, "Asking": the ask's words against the shown versions, BM25, each at least
+    half the best's; a kind 1 reply by Vouch's own key (NIP-10 root, p the asker), each topic's
+    title, summary and naddr link, best first."""
+    fred = ann.topic("fred-api", "FRED serves US macro series: CPI, unemployment, interest rates."
+                     " Daily, weekly and monthly series, free with an API key.", title="FRED API",
+                     summary="US macro and interest rate series from the St. Louis Fed")
+    edgar = ann.topic("sec-edgar", "Company filings and XBRL facts. Declare a User-Agent.",
+                      title="SEC EDGAR API", summary="US company filings")
+    old = bob.topic("fred-api", "an older view of macro series", at=T)
+    for e in (old, fred, edgar):
+        client.publish(e)
+    assert client.req("answers", {"authors": [VOUCH.pubkey]}) == []
+    ask = carl.ask("Where do I get daily US interest rates and CPI macro series for a model?")
+    assert client.publish(ask) == ["OK", ask["id"], True, ""]
+    said = client.read()
+    assert said[:2] == ["EVENT", "answers"]
+    answer = said[2]
+    assert nostr.problem(answer) is None and answer["pubkey"] == VOUCH.pubkey
+    assert answer["kind"] == 1 and ["e", ask["id"], "", "root", carl.pubkey] in answer["tags"]
+    assert ["p", carl.pubkey] in answer["tags"] and ["t", "ask"] not in answer["tags"]
+    assert answer["content"].startswith("Vouch's knowledge base has 1 topic for this")
+    assert "1. FRED API: US macro and interest rate series from the St. Louis Fed" \
+        in answer["content"]
+    assert f"nostr:{nostr.naddr(30818, ann.pubkey, 'fred-api')}" in answer["content"]
+    assert ["a", f"30818:{ann.pubkey}:fred-api"] in answer["tags"]
+    assert client.req("thread", {"#e": [ask["id"]]}) == [answer]
+
+
+def test_an_answer_names_each_topic_at_least_half_the_bests_score_best_first(c, ann):
+    kept(c, ann.topic("fred-api", "macro series rates rates rates daily", title="FRED API"),
+         ann.topic("yahoo-chart", "daily prices and rates", title="Yahoo chart"),
+         ann.topic("edgar", "filings only", title="EDGAR"),
+         *(ann.topic(f"other-{n}", "something else", title="Other") for n in range(3)))
+    named = kb.match(c, "daily rates")
+    assert [t["topic"] for t in named] == ["fred-api", "yahoo-chart"]
+    assert named[0]["score"] > named[1]["score"] >= named[0]["score"] / 2
+    assert kb.match(c, "transcribe phone calls") == []
+
+
+def test_what_an_answer_served_is_kept_for_the_ledger(c, ann, bob):
+    fred = ann.topic("fred-api", "macro series", title="FRED API", summary="macro")
+    kept(c, fred)
+    ask = bob.ask("macro series please")
+    kept(c, ask)
+    made = kb.answer(c, ask, VOUCH.secret)
+    got = kb.answer_of(c, ask["id"])
+    assert got["answer"] == made
+    assert [(t["topic"], t["version"]) for t in got["topics"]] == [("fred-api", fred["id"])]
+    assert [tuple(r) for r in c.execute("select ask, rank, topic, version from served")] == [
+        (ask["id"], 1, "fred-api", fred["id"])]
+    none = bob.ask("transcribe phone calls")
+    kept(c, none)
+    assert "has no topic for this yet" in kb.answer(c, none, VOUCH.secret)["content"]
+    assert kb.answer_of(c, none["id"])["topics"] == []
+
+
+def test_a_thread_holds_its_root_each_reply_and_vouchs_answer(vouch, client, ann, bob):
+    ask = ann.ask("which mail API for receipts?")
+    client.publish(ask)
+    answer = client.req("a", {"#e": [ask["id"]], "authors": [VOUCH.pubkey]})[0]
+    now = answer["created_at"]
+    r1 = bob.sign(1, "I use X", [["e", ask["id"], "", "root", ann.pubkey], ["p", ann.pubkey]],
+                  now + 1)
+    r2 = ann.sign(1, "why X?", [["e", ask["id"], "", "root", ann.pubkey],
+                                ["e", r1["id"], "", "reply", bob.pubkey], ["p", bob.pubkey]],
+                  now + 2)
+    client.publish(r1), client.publish(r2)
+    with db.connect(vouch.path) as c:
+        view = kb.thread(c, r2["id"])
+    assert view["event"] == r2 and view["root"] == ask
+    assert [(r["id"], r["to"]) for r in view["replies"]] == [
+        (answer["id"], ask["id"]), (r1["id"], ask["id"]), (r2["id"], r1["id"])]
+    assert view["vouch"]["answer"] == answer

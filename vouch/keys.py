@@ -1,0 +1,41 @@
+"""Identities' keys in this box's one key file: VOUCH_KEY_<NAME>, a secp256k1 secret that is both
+the identity's Nostr key (its x-only pubkey) and its Ethereum key (its Base address)."""
+import fcntl
+import os
+import re
+from pathlib import Path
+
+from coincurve import PrivateKey
+from eth_account import Account
+
+from vouch import nostr
+
+KEYS = Path.home() / ".config/agent-keys/keys.env"  # this box's one key file (/code/CLAUDE.md)
+
+
+def secret(name, make=True):
+    """The identity's secret, VOUCH_KEY_<NAME> in the key file, made there on first use (mode
+    600); with make false, None till then, as a check that only reads makes none."""
+    var = "VOUCH_KEY_" + re.sub(r"[^A-Z0-9]", "_", name.upper())
+    if not make and not KEYS.exists():
+        return None
+    KEYS.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(KEYS, os.O_RDWR | os.O_CREAT | os.O_APPEND, 0o600)
+    with open(fd, "a+") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)  # two first uses at once make one key
+        f.seek(0)
+        text = f.read()
+        if found := re.search(rf"^{var}=(\S+)$", text, re.M):
+            return found[1]
+        if not make:
+            return None
+        made = "0x" + PrivateKey().secret.hex()
+        f.write(("\n" if text and not text.endswith("\n") else "") + f"{var}={made}\n")
+        return made
+
+
+def identity(name, key):
+    """What one key is to the world: its Nostr pubkey, as hex and npub, and its Base address."""
+    pub = nostr.pubkey(key)
+    return {"name": name, "pubkey": pub, "npub": nostr.npub(pub),
+            "address": Account.from_key(key).address}

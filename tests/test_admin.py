@@ -1,4 +1,4 @@
-"""Vouch run on this box (CLAUDE.md, "Run"): served by services.sh, its index backed up at each
+"""Vouch run on this box (CLAUDE.md, "Run"): served by services.sh, its events backed up at each
 start and each day, put back from a backup, and checked."""
 import shutil
 import socket
@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from vouch import admin, db
+from vouch import admin, db, store
 
 T = 1_800_000_000  # a now, fixed
 REPO = Path(__file__).parent.parent
@@ -18,49 +18,54 @@ REPO = Path(__file__).parent.parent
 
 @pytest.fixture
 def index(tmp_path, monkeypatch):
-    """The index's file as VOUCH_DB names it, not made yet; Vouch stopped unless a test says."""
-    path = tmp_path / "vouch" / "vouch.db"
+    """The events' file as VOUCH_DB names it, not made yet; Vouch stopped unless a test says."""
+    path = tmp_path / "vouch" / "events.db"
     monkeypatch.setenv("VOUCH_DB", str(path))
     monkeypatch.setattr(admin, "answers", lambda port=None: False)
     return path
 
 
-def listings(path):
+def write(path, who, content="hello"):
+    db.init(path)
+    with db.connect(path) as c:
+        assert store.accept(c, who.sign(1, content))[0]
+
+
+def events(path):
     c = sqlite3.connect(path)
     try:
-        return c.execute("select count(*) from listings").fetchone()[0]
+        return c.execute("select count(*) from events").fetchone()[0]
     finally:
         c.close()
 
 
-def test_a_backup_holds_the_index_as_it_was(index, ann):
-    db.init(index)
-    with db.connect(index) as c:
-        ann.write(c, "listing")
+def test_a_backup_holds_the_events_as_they_were(index, ann):
+    write(index, ann)
     dest = admin.backup(index, now=T)
-    with db.connect(index) as c:
-        ann.write(c, "listing", name="Mailer 2")
+    write(index, ann, "again")
     assert dest == index.parent / "backups" / "20270115-080000"
-    assert listings(dest / "vouch.db") == 1 and listings(index) == 2
+    assert events(dest / "events.db") == 1 and events(index) == 2
 
 
-def test_the_first_start_makes_the_index_and_backs_it_up(index):
+def test_the_first_start_makes_the_events_file_and_backs_it_up(index):
     dest = admin.backup(index, now=T)
-    assert listings(index) == 0 and listings(dest / "vouch.db") == 0
+    assert events(index) == 0 and events(dest / "events.db") == 0
 
 
-def test_the_newest_30_backups_are_kept(index):
+def test_the_newest_30_backups_are_kept_and_the_old_indexs_never_rotated_out(index):
+    old = index.parent / "backups" / "20261207-031107"
+    old.mkdir(parents=True)
+    (old / "vouch.db").write_bytes(b"the old design's index")
     made = [admin.backup(index, now=T + hour * 3600).name for hour in range(32)]
-    assert sorted(p.name for p in (index.parent / "backups").iterdir()) == made[2:]
+    assert sorted(p.name for p in (index.parent / "backups").iterdir()) == [old.name, *made[2:]]
 
 
 def test_a_restore_brings_the_backup_back_and_keeps_what_it_replaced(index, ann):
     dest = admin.backup(index, now=T)
-    with db.connect(index) as c:
-        ann.write(c, "listing")
+    write(index, ann)
     aside = admin.restore(index, dest.name, now=T + 60)
     assert aside == index.parent / "backups" / "20270115-080100-replaced"
-    assert listings(index) == 0 and listings(aside / "vouch.db") == 1
+    assert events(index) == 0 and events(aside / "events.db") == 1
 
 
 def test_a_restore_refuses_while_vouch_answers(index, monkeypatch):
@@ -71,12 +76,10 @@ def test_a_restore_refuses_while_vouch_answers(index, monkeypatch):
 
 
 def test_a_restore_of_no_such_backup_says_so_and_moves_nothing(index, ann, capsys):
-    db.init(index)
-    with db.connect(index) as c:
-        ann.write(c, "listing")
+    write(index, ann)
     assert admin.main(["restore", "20200101-000000"]) == 1
     assert "No backup 20200101-000000" in capsys.readouterr().err
-    assert listings(index) == 1 and not (index.parent / "backups").exists()
+    assert events(index) == 1 and not (index.parent / "backups").exists()
 
 
 def test_check_names_vouch_not_answering_and_a_backup_missing_or_a_day_old(index, monkeypatch):
@@ -95,22 +98,26 @@ def test_the_cli_check_prints_each_problem_or_nothing(index, monkeypatch, capsys
 
 
 def test_vouch_serves_this_box_on_its_port_and_answers_says_so(tmp_path):
-    """python -m vouch.server, as services.sh starts it: on 127.0.0.1 at VOUCH_PORT, the index at
-    VOUCH_DB made as it starts."""
+    """python -m vouch.server, as services.sh starts it: on 127.0.0.1 at VOUCH_PORT, the events
+    at VOUCH_DB made as it starts, Vouch's key made in the key file on its first start; answers
+    is a REQ over WebSocket answered to its EOSE."""
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
     assert not admin.answers(port)
-    path = tmp_path / "vouch.db"
+    path = tmp_path / "events.db"
     served = subprocess.Popen([sys.executable, "-m", "vouch.server"], cwd=REPO,
                               env={"PATH": "/usr/bin:/bin", "VOUCH_DB": str(path),
-                                   "VOUCH_PORT": str(port)}, stderr=subprocess.DEVNULL)
+                                   "VOUCH_PORT": str(port), "HOME": str(tmp_path)},
+                              stderr=subprocess.DEVNULL)
     try:
         for _ in range(100):
             if admin.answers(port):
                 break
             time.sleep(0.1)
-        assert admin.answers(port) and listings(path) == 0
+        assert admin.answers(port) and events(path) == 0
+        keyfile = tmp_path / ".config/agent-keys/keys.env"
+        assert keyfile.read_text().startswith("VOUCH_KEY_VOUCH=0x")
     finally:
         served.terminate()
         served.wait(10)

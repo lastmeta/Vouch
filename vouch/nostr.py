@@ -1,0 +1,253 @@
+"""Nostr's core: an event's id (NIP-01), its BIP-340 Schnorr signature on secp256k1 (coincurve,
+bindings to libsecp256k1, Bitcoin Core's own), filters (NIP-01) and bech32 names (NIP-19)."""
+import hashlib
+import json
+import re
+import time
+
+from coincurve import PrivateKey, PublicKeyXOnly
+
+FIELDS = ("id", "pubkey", "created_at", "kind", "tags", "content", "sig")
+HEX64 = re.compile(r"[0-9a-f]{64}")
+HEX128 = re.compile(r"[0-9a-f]{128}")
+FUTURE_S = 900  # an event dated further ahead than this is refused, as most relays do
+
+
+def serialized(e):
+    """The bytes an event's id hashes: [0, pubkey, created_at, kind, tags, content] as compact
+    UTF-8 JSON, escaping only what JSON must (NIP-01)."""
+    return json.dumps([0, e["pubkey"], e["created_at"], e["kind"], e["tags"], e["content"]],
+                      separators=(",", ":"), ensure_ascii=False).encode()
+
+
+def event_id(e):
+    return hashlib.sha256(serialized(e)).hexdigest()
+
+
+def secret_bytes(secret):
+    """A secret key as 32 bytes, from hex with or without 0x (as this box's key file holds it)."""
+    return bytes.fromhex(secret.removeprefix("0x"))
+
+
+def pubkey(secret):
+    """The x-only public key (BIP-340) of a secret, as Nostr writes it: 64 hex characters."""
+    return PrivateKey(secret_bytes(secret)).public_key_xonly.format().hex()
+
+
+def sign(secret, kind, content, tags=(), created_at=None):
+    """An event made and signed by secret's key, its time now when none is given."""
+    key = PrivateKey(secret_bytes(secret))
+    e = {"pubkey": key.public_key_xonly.format().hex(),
+         "created_at": int(time.time()) if created_at is None else created_at,
+         "kind": kind, "tags": [list(t) for t in tags], "content": content}
+    e["id"] = event_id(e)
+    e["sig"] = key.sign_schnorr(bytes.fromhex(e["id"])).hex()
+    return {k: e[k] for k in FIELDS}
+
+
+def schnorr_valid(pubkey_bytes, message, sig):
+    """BIP-340 verification: False for a key not on the curve as for a wrong signature."""
+    try:
+        return PublicKeyXOnly(pubkey_bytes).verify(sig, message)
+    except ValueError:
+        return False
+
+
+def problem(e, now=None):
+    """Why an event is refused, as an OK message's reason after its `invalid:` prefix; None when
+    it is well formed, its id its hash and its signature its pubkey's."""
+    if not isinstance(e, dict) or not set(FIELDS) <= set(e):
+        return "an event has id, pubkey, created_at, kind, tags, content and sig"
+    if not all(isinstance(e[k], str) and HEX64.fullmatch(e[k]) for k in ("id", "pubkey")) \
+            or not (isinstance(e["sig"], str) and HEX128.fullmatch(e["sig"])):
+        return "id and pubkey are 64 lowercase hex characters, sig 128"
+    if not all(type(e[k]) is int for k in ("created_at", "kind")) or not 0 <= e["kind"] <= 65535:
+        return "created_at and kind are integers, kind 0 to 65535"
+    if not isinstance(e["content"], str) or not isinstance(e["tags"], list) or not all(
+            isinstance(t, list) and t and all(isinstance(x, str) for x in t) for t in e["tags"]):
+        return "content is a string and tags a list of lists of strings"
+    if e["created_at"] > (time.time() if now is None else now) + FUTURE_S:
+        return "created_at is too far in the future"
+    if event_id(e) != e["id"]:
+        return "id is not the hash of the event"
+    if not schnorr_valid(bytes.fromhex(e["pubkey"]), bytes.fromhex(e["id"]),
+                         bytes.fromhex(e["sig"])):
+        return "sig is not the pubkey's signature of the id"
+    return None
+
+
+# Kinds (NIP-01): replaceable ones keep one current version a pubkey, addressable ones one a
+# pubkey and d tag, ephemeral ones are passed on and not stored
+def replaceable(kind):
+    return kind in (0, 3) or 10000 <= kind < 20000
+
+
+def ephemeral(kind):
+    return 20000 <= kind < 30000
+
+
+def addressable(kind):
+    return 30000 <= kind < 40000
+
+
+def tag(e, name):
+    """The first value of e's first tag named name, None when it has none."""
+    return next((t[1] for t in e["tags"] if t[0] == name and len(t) > 1), None)
+
+
+def tags(e, name):
+    return [t for t in e["tags"] if t[0] == name and len(t) > 1]
+
+
+def address(e):
+    """An addressable event's coordinate, kind:pubkey:d, as an `a` tag names it."""
+    return f"{e['kind']}:{e['pubkey']}:{tag(e, 'd') or ''}"
+
+
+def root(e):
+    """The id of the thread a kind 1 note replies in (NIP-10): its e tag marked root, else (the
+    older positional form) its first e tag; None for a note that starts one."""
+    es = tags(e, "e")
+    return next((t[1] for t in es if len(t) > 3 and t[3] == "root"), es[0][1] if es else None)
+
+
+def parent(e):
+    """The event a kind 1 note answers directly (NIP-10): its e tag marked reply, else its root."""
+    es = tags(e, "e")
+    return next((t[1] for t in es if len(t) > 3 and t[3] == "reply"), root(e))
+
+
+# Filters (NIP-01)
+LISTS = {"ids": str, "authors": str, "kinds": int}
+
+
+def filter_problem(f):
+    """Why a REQ's filter is refused, as a CLOSED message's reason after `invalid:`; None if
+    it is one."""
+    if not isinstance(f, dict):
+        return "a filter is a JSON object"
+    for k, v in f.items():
+        if k in LISTS or (k.startswith("#") and len(k) == 2 and k[1].isalpha()):
+            want = LISTS.get(k, str)
+            if not isinstance(v, list) or not all(type(x) is want for x in v):
+                return f"{k} is a list of {'integers' if want is int else 'strings'}"
+            if k in ("ids", "authors", "#e", "#p") and not all(HEX64.fullmatch(x) for x in v):
+                return f"{k} holds 64 lowercase hex characters each"
+        elif k in ("since", "until", "limit"):
+            if type(v) is not int or v < 0:
+                return f"{k} is a whole number"
+        elif k == "search":
+            if not isinstance(v, str):
+                return "search is a string"
+    return None
+
+
+def matches(e, f):
+    """Whether e passes filter f, all its conditions; search is the relay's to judge."""
+    if "ids" in f and e["id"] not in f["ids"]:
+        return False
+    if "authors" in f and e["pubkey"] not in f["authors"]:
+        return False
+    if "kinds" in f and e["kind"] not in f["kinds"]:
+        return False
+    if "since" in f and e["created_at"] < f["since"]:
+        return False
+    if "until" in f and e["created_at"] > f["until"]:
+        return False
+    for k, values in f.items():
+        if k.startswith("#") and len(k) == 2 and not any(
+                t[0] == k[1] and len(t) > 1 and t[1] in values for t in e["tags"]):
+            return False
+    return True
+
+
+# bech32 (BIP-173) and NIP-19's names: npub, note, and naddr, nevent with TLV
+CHARSET = "qpzry9x8gf2tvdw0s3jn54khce6mua7l"
+
+
+def _polymod(values):
+    chk = 1
+    for v in values:
+        top = chk >> 25
+        chk = (chk & 0x1FFFFFF) << 5 ^ v
+        for i, g in enumerate((0x3B6A57B2, 0x26508E6D, 0x1EA119FA, 0x3D4233DD, 0x2A1462B3)):
+            chk ^= g if (top >> i) & 1 else 0
+    return chk
+
+
+def _expand(hrp):
+    return [ord(x) >> 5 for x in hrp] + [0] + [ord(x) & 31 for x in hrp]
+
+
+def _bits(data, frm, to, pad):
+    acc = bits = 0
+    out = []
+    for v in data:
+        acc = (acc << frm) | v
+        bits += frm
+        while bits >= to:
+            bits -= to
+            out.append((acc >> bits) & ((1 << to) - 1))
+    if pad and bits:
+        out.append((acc << (to - bits)) & ((1 << to) - 1))
+    elif not pad and (bits >= frm or (acc << (to - bits)) & ((1 << to) - 1)):
+        raise ValueError("bad padding")
+    return out
+
+
+def bech32(hrp, data):
+    words = _bits(data, 8, 5, True)
+    chk = _polymod(_expand(hrp) + words + [0] * 6) ^ 1
+    return hrp + "1" + "".join(CHARSET[w] for w in words + [(chk >> 5 * (5 - i)) & 31
+                                                            for i in range(6)])
+
+
+def unbech32(text):
+    """(hrp, bytes) of a bech32 string; ValueError when it is not one."""
+    text = text.lower()
+    hrp, _, rest = text.rpartition("1")
+    if not hrp or len(rest) < 6 or any(c not in CHARSET for c in rest):
+        raise ValueError(f"not bech32: {text[:20]}")
+    words = [CHARSET.index(c) for c in rest]
+    if _polymod(_expand(hrp) + words) != 1:
+        raise ValueError(f"bad checksum: {text[:20]}")
+    return hrp, bytes(_bits(words[:-6], 5, 8, False))
+
+
+def npub(pubkey_hex):
+    return bech32("npub", bytes.fromhex(pubkey_hex))
+
+
+def note(id_hex):
+    return bech32("note", bytes.fromhex(id_hex))
+
+
+def naddr(kind, pubkey_hex, d, relays=()):
+    """The NIP-19 name of an addressable event's coordinate: d, any relays, its author, its kind."""
+    tlv = bytes([0, len(d.encode())]) + d.encode()
+    for r in relays:
+        tlv += bytes([1, len(r.encode())]) + r.encode()
+    tlv += bytes([2, 32]) + bytes.fromhex(pubkey_hex) + bytes([3, 4]) + kind.to_bytes(4, "big")
+    return bech32("naddr", tlv)
+
+
+def decode(text):
+    """A NIP-19 name (npub, note, naddr, nevent; a nostr: link too) as a dict of its parts."""
+    hrp, data = unbech32(text.removeprefix("nostr:"))
+    if hrp in ("npub", "note"):
+        return {"type": hrp, {"npub": "pubkey", "note": "id"}[hrp]: data.hex()}
+    if hrp not in ("naddr", "nevent"):
+        raise ValueError(f"not a name Vouch reads: {hrp}")
+    found = {"type": hrp, "relays": []}
+    while data:
+        t, v, data = data[0], data[2:2 + data[1]], data[2 + data[1]:]
+        if t == 0:
+            found["identifier" if hrp == "naddr" else "id"] = \
+                v.decode() if hrp == "naddr" else v.hex()
+        elif t == 1:
+            found["relays"].append(v.decode())
+        elif t == 2:
+            found["pubkey"] = v.hex()
+        elif t == 3:
+            found["kind"] = int.from_bytes(v, "big")
+    return found

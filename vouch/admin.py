@@ -1,6 +1,7 @@
-"""Vouch run on this box (CLAUDE.md, "Run"): its index backed up, put back from a backup, and
+"""Vouch run on this box (CLAUDE.md, "Run"): its events backed up, put back from a backup, and
 checked. Usage: python -m vouch.admin backup | restore <backup> | check"""
 import argparse
+import json
 import re
 import shutil
 import sqlite3
@@ -8,8 +9,11 @@ import sys
 import time
 from datetime import datetime, timezone
 
+from websockets.exceptions import WebSocketException
+from websockets.sync.client import connect
+
 import vouch
-from vouch import cli, db
+from vouch import db
 
 BACKUP_S = 26 * 3600  # a daily backup, and two hours' grace
 KEEP = 30  # backups kept, the newest
@@ -29,22 +33,24 @@ def stamp(t):
 
 
 def made_backups(path):
-    """(when, folder) of each backup, oldest first."""
-    found = [p for p in backups(path).glob("*") if re.fullmatch(r"\d{8}-\d{6}", p.name)]
+    """(when, folder) of each backup of this file, oldest first: the old index's backups beside
+    them (vouch.db, the old design's) are its record, never rotated out."""
+    found = [p for p in backups(path).glob("*")
+             if re.fullmatch(r"\d{8}-\d{6}", p.name) and (p / path.name).exists()]
     return sorted((datetime.strptime(p.name, STAMP).replace(tzinfo=timezone.utc).timestamp(), p)
                   for p in found)
 
 
 def backup(path, now=None):
-    """The index (SQLite's online backup, whole while Vouch writes) in backups/<UTC time>/ beside
-    it, the newest KEEP kept. An index there is backed up as it is, never migrated first, so a
-    change that migrates is undone from it; none there is made first, so a first start has its
-    backup too."""
+    """The events (SQLite's online backup, whole while Vouch writes) in backups/<UTC time>/
+    beside them, the newest KEEP kept. A file there is backed up as it is, never migrated first,
+    so a change that migrates is undone from it; none there is made first, so a first start has
+    its backup too."""
     if not path.exists():
         db.init(path)
     dest = backups(path) / stamp(time.time() if now is None else now)
     dest.mkdir(parents=True)
-    src, out = sqlite3.connect(path), sqlite3.connect(dest / "vouch.db")
+    src, out = sqlite3.connect(path), sqlite3.connect(dest / path.name)
     src.backup(out)
     out.close(), src.close()
     for _, old in made_backups(path)[:-KEEP]:
@@ -55,7 +61,7 @@ def backup(path, now=None):
 def restore(path, name, now=None):
     """Puts a backup back, Vouch stopped; what it replaces goes to backups/<UTC time>-replaced/,
     so a restore is undone the same way."""
-    src = backups(path) / name / "vouch.db"
+    src = backups(path) / name / path.name
     if not src.exists():
         raise Error(f"No backup {name} in {backups(path)}")
     if answers():
@@ -64,18 +70,21 @@ def restore(path, name, now=None):
     aside = backups(path) / f"{stamp(time.time() if now is None else now)}-replaced"
     aside.mkdir(parents=True)
     if path.exists():
-        path.rename(aside / "vouch.db")
+        path.rename(aside / path.name)
     shutil.copy2(src, path)
     return aside
 
 
 def answers(port=None):
-    """Whether Vouch answers its calls on this box: show, of an id it holds no record of."""
+    """Whether Vouch's relay answers on this box: a REQ for a topic, its stored events and EOSE."""
     try:
-        cli.post(f"http://127.0.0.1:{port or vouch.port()}", "show", {"id": "0x"}, timeout=5)
-    except cli.Error as e:
-        return e.status == 404 and str(e) == "no record 0x"
-    return False
+        with connect(f"ws://127.0.0.1:{port or vouch.port()}/", open_timeout=5) as ws:
+            ws.send(json.dumps(["REQ", "check", {"kinds": [30818], "limit": 1}]))
+            while (said := json.loads(ws.recv(timeout=5)))[0] == "EVENT":
+                pass
+            return said == ["EOSE", "check"]
+    except (OSError, TimeoutError, ValueError, WebSocketException):
+        return False
 
 
 def check(path, now=None):
@@ -92,7 +101,7 @@ def check(path, now=None):
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="python -m vouch.admin")
     sub = parser.add_subparsers(dest="command", required=True)
-    sub.add_parser("backup", help="the index, kept beside it in backups/")
+    sub.add_parser("backup", help="the events, kept beside them in backups/")
     put = sub.add_parser("restore", help="put a backup back, Vouch stopped")
     put.add_argument("backup", help="its folder's name in backups/")
     sub.add_parser("check", help="what is wrong now, one line each; nothing when all is well")

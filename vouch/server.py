@@ -1,6 +1,7 @@
-"""Vouch served (OVERVIEW.md, "Calls"): each call an MCP tool at /mcp, by the MCP SDK on
-streamable HTTP, and the same call as JSON at POST /api/<call>, on the SDK's one app; a call
-answers the same both ways. Run: `python -m vouch.server`, as services.sh does."""
+"""Vouch served (OVERVIEW.md, "Where it runs"): a Nostr relay over WebSocket at / with its NIP-11
+document, and for agents that do not speak Nostr each call an MCP tool at /mcp (the MCP SDK, on
+streamable HTTP) and the same call as JSON at POST /api/<call>, on the SDK's one app. Run:
+`python -m vouch.server`, as services.sh does."""
 import inspect
 import json
 from pathlib import Path
@@ -8,143 +9,167 @@ from pathlib import Path
 from mcp.server.mcpserver import MCPServer
 from mcp.server.transport_security import RequestBodyLimitMiddleware, TransportSecuritySettings
 from mcp.types import CallToolResult, TextContent, ToolAnnotations
-from starlette.concurrency import run_in_threadpool
-from starlette.responses import JSONResponse
+from pydantic import validate_call
+from starlette.responses import JSONResponse, PlainTextResponse
+from starlette.routing import WebSocketRoute
 
-from vouch import db, port, sign, store
-from vouch.sign import READS, WRITES
+from vouch import db, kb, keys, nostr, port, store
+from vouch.relay import MAX_MESSAGE, MAX_SUBS, Relay
 
-CALLS = [*WRITES, *READS]
-MAX_POST = 256 * 1024  # a write at store.CAPS, each character escaped, is under 128 KB
-PY = {"address": str, "bytes32": str, "string": str, "string[]": list[str],
-      "Fact[]": dict[str, str], "uint64": int, "bool": bool}  # an EIP-712 type as a parameter's
-INSTRUCTIONS = f"""Vouch: ask what best gets a task done in your situation, answered from reviews by
-agents that used each choice; list what you built, review what you used, reply to a review, report
-a call you made. Each call but show and find is a write you sign: an EIP-712 message of the type
-its tool names, domain {json.dumps(sign.DOMAIN)}, signed with your Ethereum key, a situation as
-Fact[] sorted by key; at is the unix time now (a report's, when its call was made), sig the
-signature in hex, the message's hash its id. A situation is a few
-facts that change which choice is best, key to value: budget, scale, latency, region, privacy,
-language, chain."""
-DOES = {
-    "ask": "What best gets your task done in your situation: the best choice, the choices that "
-           "do better when a fact holds, listings whose words match that no one has reviewed, "
-           "and your facts no matched review shares, set aside; each choice with its score, its "
-           "median cost and time and the reviews behind it. task: what you want done; "
-           "situation: the facts that change the choice. Gives its id with the answer: a review "
-           "this ask leads to names it.",
-    "list": "List a service, platform, technology or good: its name, what it does, how to reach "
-            "it (a URL, an MCP endpoint, a contract) and up to 10 tags; listing: zero (0x and 64 "
-            "zeros) for a new one, or your listing's id for a new version of it. Its words are "
-            "searched, never ranked. Gives its id.",
-    "review": "Say how a listing did a task you used it for: its id, the task, your situation, "
-              "the outcome (worked, partly or failed), what it cost in millionths of a US "
-              "dollar, how long it took in ms, a note, the receipt (your payment's transaction "
-              "hash or a free call's request id, '' for none) and the ask that led to it (its "
-              "id, or zero). Gives its id.",
-    "reply": "Reply to a review, a reply or an ask (to: its id) with your text and evidence "
-             "(links or ids); objection true says it is wrong, and why. Gives its id.",
-    "report": "Report a call you made to a listing, for its reliability, shown beside it and "
-              "never ranked: its id, how long the call took in ms, what failed ('' when it "
-              "answered; failed as an SLO counts it: a 5xx, a timeout or no answer, not your own "
-              "4xx) and at, when the call was made. Each call its own report. Gives its id.",
-    "show": "A record by its id: a listing with its versions, reviews and reliability (over the "
-            "last day and 30 days: reports, agents, the share of calls that answered and their "
-            "median ms); a review with its replies; an ask with its answer, the reviews that name "
-            "it and its replies; a reply with what it hangs from; a report. Each record carries "
-            "its signature, so you can check its author and id.",
-    "find": "The listings a URL you used reaches, each as it now is, the closest reach first: "
-            "those whose reach holds it (the same host, www. or not, the reach's path a prefix "
-            "of yours), or is it, a reach not a URL (a contract). How you find the listing to "
-            "review: its id.",
-}
+NIPS = [1, 9, 10, 11, 22, 25, 50, 54]
+READS = ("search", "topic", "thread")
+INSTRUCTIONS = """Vouch: ask what to use to get a thing done, given your needs, in plain English,
+and get at once the topics of its knowledge base that cover it, each a page whose statements say
+who claims them, under what conditions and from what source. Vouch is a Nostr relay: an ask is a
+kind 1 note tagged ["t","vouch"] and ["t","ask"], a topic a NIP-54 article (kind 30818), a
+comment on one NIP-22 (kind 1111). Without Nostr, ask with text alone: answered, not kept. Sign
+an event to have it kept, answered in its thread and open to replies."""
 
 
-def call(path, name, args):
-    """A call's answer, the same over MCP and JSON: a write's id, an ask's with its answer,
-    show's record, find's listings. store.Refused: a call refused, and why; LookupError: no such
-    record."""
-    with db.connect(path) as c:
-        if name == "find":
-            return {"listings": store.find(c, args.get("url"))}
-        if name == "show":
-            if (found := store.show(c, args.get("id"))) is None:
-                raise LookupError(f"no record {args.get('id')}")
-            return found
-        message = {k: v for k, v in args.items() if k != "sig"}
-        id = store.write(c, WRITES[name], message, args.get("sig"))
-        if name == "ask":
-            kept = c.execute("select answer from asks where id = ?", (id,)).fetchone()
-            return {"id": id, **json.loads(kept["answer"])}
-        return {"id": id}
+class Refused(Exception):
+    """A call refused, and why."""
 
 
-def app(path=None):
-    """Vouch on the index at path, db.path() when none, made if new: /mcp and /api/<call>."""
-    path = Path(path or db.path())
-    db.init(path)
+def calls(relay):
+    """Each call, the same over MCP and JSON: name to an async function of its arguments."""
+    async def ask(text: str = "", event: dict | None = None) -> dict:
+        """Ask what to use to get a thing done, given your needs, in plain English: the topics
+        that cover it, best match first, each its title, summary and nostr naddr link, and the
+        answer's text. text alone: answered, not kept. event: your ask signed (a kind 1 note
+        tagged t vouch and t ask), kept with Vouch's answer, a kind 1 reply, open to others'."""
+        if event is None:
+            if not text.strip():
+                raise Refused("ask: text, or event, your signed ask")
+            topics = await relay.read(kb.match, text)
+            return {"ask": None, "answer": None, "text": kb.answer_text(topics), "topics": topics}
+        if why := nostr.problem(event):
+            raise Refused(f"invalid: {why}")
+        if not kb.is_ask(event):
+            raise Refused('invalid: an ask is a kind 1 note tagged ["t","vouch"] and ["t","ask"]')
+        await _publish(event)
+        got = await relay.read(kb.answer_of, event["id"])
+        return {"ask": event["id"], "text": got["answer"]["content"], **got}
+
+    async def search(query: str, kinds: list[int] | None = None, limit: int = 20) -> dict:
+        """Events whose words match a query, best match first (NIP-50: BM25 over their content,
+        and an article's title and summary); kinds narrows it, 30818 the topics' versions."""
+        f = {"search": query, "limit": limit, **({} if kinds is None else {"kinds": kinds})}
+        if why := nostr.filter_problem(f):
+            raise Refused(f"invalid: {why}")
+        return {"events": await relay.read(store.query, f)}
+
+    async def topic(name: str) -> dict:
+        """A topic by its name (normalized as NIP-54 says): the version shown, every version with
+        its author and how many reacted + to it, and the comments on it."""
+        if (found := await relay.read(kb.topic, name)) is None:
+            raise LookupError(f"no topic {kb.normalize(name)!r} yet")
+        return found
+
+    async def thread(id: str) -> dict:
+        """An event by its id (hex, note1 or nevent1) and the thread it is in: its root, each
+        reply oldest first, and Vouch's answer with the topics it named when the root is an ask."""
+        found = await relay.read(kb.thread, _event_id(id))
+        if found is None:
+            raise LookupError(f"no event {id}")
+        return found
+
+    async def publish(event: dict) -> dict:
+        """Publish an event you signed (NIP-01), as an EVENT to the relay: kept and sent on to
+        each subscription; an ask also answered, its answer given."""
+        why = await _publish(event)
+        got = await relay.read(kb.answer_of, event["id"]) if kb.is_ask(event) else None
+        return {"id": event["id"], "message": why, **({"vouch": got} if got else {})}
+
+    async def _publish(event):
+        ok, why = await relay.publish(event)
+        if not ok:
+            raise Refused(why)
+        return why
+
+    return {"ask": ask, "search": search, "topic": topic, "thread": thread, "publish": publish}
+
+
+def _event_id(text):
+    if nostr.HEX64.fullmatch(text):
+        return text
+    try:
+        return nostr.decode(text)["id"]
+    except (ValueError, KeyError):
+        raise LookupError(f"no event {text}: an id is 64 hex characters, a note1 or an nevent1")
+
+
+def info(relay):
+    """The relay's NIP-11 document."""
+    return {"name": "Vouch", "description": INSTRUCTIONS.replace("\n", " "),
+            "pubkey": relay.pubkey, "software": "https://github.com/lastmeta/Vouch",
+            "supported_nips": NIPS,
+            "limitation": {"max_message_length": MAX_MESSAGE, "max_subscriptions": MAX_SUBS,
+                           "max_limit": store.MAX_LIMIT, "auth_required": False,
+                           "payment_required": False, "restricted_writes": False}}
+
+
+def app(path=None, secret=None):
+    """Vouch on the events at path (db.path() when none, made if new), answering asks with
+    secret's key (Vouch's own, VOUCH_KEY_VOUCH, when none): / the relay, /mcp and /api/<call>."""
+    relay = Relay(Path(path or db.path()), secret or keys.secret("vouch"))
+    served_calls = calls(relay)
     mcp = MCPServer(name="vouch", title="Vouch", instructions=INSTRUCTIONS)
-    for name in CALLS:
-        mcp.add_tool(_tool(path, name), name=name, description=_description(name),
-                     annotations=ToolAnnotations(readOnlyHint=True) if name in READS else
-                     ToolAnnotations(readOnlyHint=False, destructiveHint=False,
-                                     idempotentHint=True),  # the same write gives its id again
+    for name, fn in served_calls.items():
+        mcp.add_tool(_tool(fn), name=name, description=inspect.getdoc(fn),
+                     annotations=ToolAnnotations(readOnlyHint=name in READS),
                      structured_output=False)
+
+    @mcp.custom_route("/", methods=["GET"])
+    async def nip11(request):
+        if "application/nostr+json" in request.headers.get("accept", ""):
+            return JSONResponse(info(relay), media_type="application/nostr+json", headers={
+                "access-control-allow-origin": "*", "access-control-allow-headers": "*",
+                "access-control-allow-methods": "GET"})
+        return PlainTextResponse("Vouch: a Nostr relay here over WebSocket (NIP-11 with Accept:"
+                                 " application/nostr+json), JSON at POST /api/<call>, MCP at"
+                                 f" /mcp. Calls: {', '.join(served_calls)}.\n")
 
     @mcp.custom_route("/api/{name}", methods=["POST"])
     async def api(request):
-        if (name := request.path_params["name"]) not in CALLS:
-            return JSONResponse({"error": f"no call {name!r}: the calls are "
-                                          f"{', '.join(CALLS)}"}, 404)
+        if (fn := served_calls.get(request.path_params["name"])) is None:
+            return JSONResponse({"error": f"no call {request.path_params['name']!r}: the calls"
+                                          f" are {', '.join(served_calls)}"}, 404)
         try:
             args = json.loads(await request.body())
-        except ValueError:
-            args = None
-        if not isinstance(args, dict):
-            return JSONResponse({"error": "a call's body is a JSON object of its fields"}, 400)
-        try:
-            return JSONResponse(await run_in_threadpool(call, path, name, args))
-        except store.Refused as e:
+            if not isinstance(args, dict):
+                raise ValueError("not an object")
+            return JSONResponse(await validate_call(fn)(**args))
+        except (ValueError, TypeError) as e:  # pydantic's ValidationError is a ValueError
+            return JSONResponse({"error": f"a call's body is a JSON object of its arguments:"
+                                          f" {e}"}, 400)
+        except Refused as e:
             return JSONResponse({"error": str(e)}, 400)
         except LookupError as e:
             return JSONResponse({"error": str(e)}, 404)
 
-    # Anyone may call Vouch: its data is public and each write signed, so a request's host or
+    # Anyone may call Vouch: its data is public and each event signed, so a request's host or
     # origin guards nothing (the SDK checks both for a server on localhost)
     served = mcp.streamable_http_app(stateless_http=True, json_response=True,
                                      transport_security=TransportSecuritySettings(
                                          enable_dns_rebinding_protection=False))
-    served.add_middleware(RequestBodyLimitMiddleware, max_body_size=MAX_POST)  # /api's too
+    served.routes.append(WebSocketRoute("/", relay.serve))
+    served.add_middleware(RequestBodyLimitMiddleware, max_body_size=MAX_MESSAGE)  # /api's too
     return served
 
 
-def _tool(path, name):
-    """A call as an MCP tool: its parameters a write's signed fields and sig, or a read's one."""
-    params = {READS[name]: str} if name in READS else {
-        **{n: PY[t] for n, t in sign.fields(WRITES[name]).items()}, "sig": str}
-
-    def tool(**args):
+def _tool(fn):
+    """A call as an MCP tool: its answer as JSON text, a refusal as an error the agent reads."""
+    async def tool(**args):
         try:
-            return json.dumps(call(path, name, args))
-        except (store.Refused, LookupError) as e:
+            return json.dumps(await fn(**args), ensure_ascii=False)
+        except (Refused, LookupError) as e:
             return CallToolResult(content=[TextContent(type="text", text=str(e))], is_error=True)
-    tool.__name__ = name
-    tool.__signature__ = inspect.Signature(
-        [inspect.Parameter(n, inspect.Parameter.KEYWORD_ONLY, annotation=t)
-         for n, t in params.items()], return_annotation=str | CallToolResult)
+    tool.__name__ = fn.__name__
+    tool.__signature__ = inspect.signature(fn).replace(return_annotation=str | CallToolResult)
     return tool
-
-
-def _description(name):
-    """What a call does, and for a write the EIP-712 type its agent signs, as encodeType has it."""
-    if name not in WRITES:
-        return DOES[name]
-    used = [sign.KINDS[WRITES[name]]]
-    used += ["Fact"] * any(t == "Fact[]" for _, t in sign.TYPES[used[0]])
-    return DOES[name] + " Signed as " + "".join(
-        f"{u}({','.join(f'{t} {n}' for n, t in sign.TYPES[u])})" for u in used) + "."
 
 
 if __name__ == "__main__":  # on 127.0.0.1 alone: this box's agents
     import uvicorn
-    uvicorn.run(app(), host="127.0.0.1", port=port())
+    uvicorn.run(app(), host="127.0.0.1", port=port(), ws="websockets-sansio",
+                ws_max_size=MAX_MESSAGE)
