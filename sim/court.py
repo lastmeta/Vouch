@@ -1,6 +1,7 @@
 """The court (ECONOMICS.md, "Moderating"): a challenge's jurors drawn from the moderators by stake,
-each voting by Vouch's one policy on the evidence the simulation gives a review. Every moderator is
-honest: it reads the evidence and votes what it shows."""
+each voting by its kind on the evidence the simulation gives a review: an honest moderator reads it
+and votes what Vouch's one policy finds, a lazy one votes a coin without reading it, an absent one
+never reveals a vote."""
 
 
 def truthful(review):
@@ -11,13 +12,17 @@ def truthful(review):
     return review["funds"] is None
 
 
-def ruling(review, ledger, params, court):
-    """Whether the review is removed, and the draws of the jurors that voted so: `jurors` draws,
-    each a moderator with chance its share of the stake, one perhaps drawn more than once, by the
-    court's own random stream."""
+def draw(ledger, params, court):
+    """A challenge's `jurors` draws, each a moderator with chance its share of the stake, one
+    perhaps drawn more than once, by the court's own random stream."""
     moderators = ledger.moderators
-    draws = court.choices(moderators, [ledger.accounts["moderator", m] for m in moderators],
-                          k=params.jurors)
-    votes = [not truthful(review) for _ in draws]  # each juror's: removed
-    removed = 2 * sum(votes) > len(votes)
-    return removed, [m for m, v in zip(draws, votes) if v == removed]
+    return court.choices(moderators, [ledger.accounts["moderator", m] for m in moderators],
+                         k=params.jurors)
+
+
+def vote(kind, review, court):
+    """A draw's vote, True to remove the review, None if never revealed: an honest moderator's by
+    the policy, a lazy one's a coin each draw, by the court's random stream."""
+    if kind == "lazy":
+        return court.random() < 0.5
+    return None if kind == "absent" else not truthful(review)

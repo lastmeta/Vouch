@@ -8,7 +8,8 @@ the outcome the consensus finds likeliest; a fake is a builder's own agent, whic
 often as an agent writes, of its builder's listing, paying for the use with its builder's money, or
 in a ring of builders, of the ring's other listings, with the ring's; or, in a burst, 'failed' of a
 rival's listing the day the index names it best, all at once, paying the rival with its builder's
-money; a moderator stakes for the pool and, when drawn, rules on a challenge; a challenger
+money; a moderator stakes for the pool and, drawn when a challenge is made, votes at its ruling by
+the policy, or, lazy, a coin each draw without reading, or, absent, never reveals; a challenger
 challenges each review its evidence shows false, the day it enters the index, and a review removed
 counts in no ranking after its ruling; a griefer, listing 0's builder's agent, challenges each
 'failed' review of it the day it enters the index, without evidence, to take out what hurts its
@@ -22,7 +23,7 @@ from collections import Counter, namedtuple
 from vouch.answer import OUTCOME, rank
 from vouch.standing import Standings, chance, prior
 
-from sim.court import ruling, truthful
+from sim.court import draw, truthful, vote
 from sim.ledger import Ledger
 from sim.observe import Observer
 from sim.params import Params, World
@@ -58,7 +59,8 @@ def run(seed, params=Params(), world=World()):
     standings, outcomes, trade = Standings(), Counter(), [0] * world.listings
     rulings, removed, due = [], set(), {}  # due: each day's challenges to rule
     for m in range(world.moderators):
-        kinds[f"m{m}"] = "moderator"
+        kinds[f"m{m}"] = "lazy" if m < world.lazy else (
+            "absent" if m < world.lazy + world.absent else "moderator")
         ledger.moderate(f"m{m}")
     if world.challenger:
         kinds["c0"] = "challenger"
@@ -69,9 +71,9 @@ def run(seed, params=Params(), world=World()):
 
     def rule(d):
         for rv in due.pop(d, ()):
-            gone, coherent = ruling(rv, ledger, params, court)
             by = ledger.challenged[rv["id"]]
-            ledger.rule(rv["id"], gone, coherent)
+            gone, coherent = ledger.rule(rv["id"], [vote(kinds[m], rv, court)
+                                                    for m in ledger.drawn[rv["id"]]])
             rulings.append(Ruling(rv["id"], by, d, gone, coherent))
             if gone:
                 removed.add(rv["id"])
@@ -128,7 +130,7 @@ def run(seed, params=Params(), world=World()):
                 "c0" if world.challenger and not truthful(rv) else "g0" if (
                     world.griefer and rv["listing"] == 0 and rv["outcome"] == "failed") else None)
             if by:
-                ledger.challenge(rv["id"], by)
+                ledger.challenge(rv["id"], by, draw(ledger, params, court))
                 due.setdefault(d + params.court, []).append(rv)
         honest = [rv for rv in written if kinds[rv["agent"]] == "honest"]
         observer.day([(sum(rv["outcome"] == "worked" for rv in honest if rv["listing"] == i),

@@ -87,17 +87,22 @@ The court is Kleros's, in its newest contracts (`kleros-v2`, `KlerosCore.sol` an
 
 - A moderator stakes at least `moderator_min`. Unstaking waits `unstake_delay`, so a moderator
   cannot leave ahead of a penalty (UMA's one week).
-- A challenge draws `jurors` at random, weighted by stake, and one moderator may be drawn more than
-  once, a vote for each draw. Each draw locks `alpha * moderator_min` of its stake.
+- A challenge draws `jurors` at random, weighted by stake, when it is made, and one moderator may
+  be drawn more than once, a vote for each draw. Each draw locks `alpha * moderator_min` of its
+  stake till the ruling, past what the stake holds free if it must, as kleros-v2 draws.
 - Votes are committed, then revealed, so no juror can copy another and a bribe cannot be checked
   until the vote is over (Kleros's hidden votes, which it turned on for curation disputes against
   herding).
-- Coherent jurors, those who voted for the ruling, split the round's fees and the incoherent
-  jurors' locked stakes equally by draw. A juror that does not reveal is incoherent. When no juror
-  is coherent, both go to Vouch.
-- The moderators' pool is paid out each day to moderators by stake, less any that missed a draw or
-  voted incoherently that day, whose share goes to the rest. It pays for being staked and ready,
-  as UMA's emissions do, and keeps moderators staked, which is what a cartel must outbuy.
+- A majority of the revealed votes rules; a tie, or no vote revealed, lets the review stand, as a
+  claim stands unless shown false. A draw is coherent if its vote was revealed and is the
+  ruling's, or on a tie was revealed at all, as in Kleros; a juror that does not reveal is
+  incoherent.
+- Each incoherent draw's lock takes its `alpha * moderator_min`, or what is left of the stake. The
+  coherent split the round's fees and what the locks took equally by draw, the stakes into their
+  stakes, so a coherent moderator is drawn more. When no draw is coherent, both go to Vouch.
+- The moderators' pool is paid out each day to moderators by stake, less any with a draw
+  incoherent since the last payout, whose share goes to the rest. It pays for being staked and
+  ready, as UMA's emissions do, and keeps moderators staked, which is what a cartel must outbuy.
 
 ### Appeals
 
@@ -215,13 +220,13 @@ Starting points, with where each came from; the sweep moves them and this table 
 `sim/` holds a hidden truth, each listing's success rate at one task, some of which change once, on
 a day drawn; agents as scripts, no model: askers that use the best choice or one of their own and
 review some of their uses, honestly or as herders, builders' fakes, alone, in a ring or in a burst,
-builders' griefers and self-challengers, and moderators staked for their pool (`run.py`); the
-contracts' money in a ledger (`ledger.py`), an agent's net being what its money gained, its stakes
-in them still its own, less its locked stake's cost, as the uses and asks it paid for are alike for
-every kind; it ranks by `answer.py`'s own `rank`, the index taking each day's writes at its end, as
-its daily root, and scores each review by `standing.py`; and it judges a ranking by what the honest
-reviews can tell, by a Bayes observer (`observe.py`). Each claim is a test over many worlds, one a
-seed, at 95% (`tests/test_sim.py`).
+builders' griefers and self-challengers, and moderators staked for their pool, honest, lazy or
+absent (`run.py`); the contracts' money in a ledger (`ledger.py`), an agent's net being what its
+money gained, its stakes in them still its own, less its locked stake's cost, as the uses and asks
+it paid for are alike for every kind; it ranks by `answer.py`'s own `rank`, the index taking each
+day's writes at its end, as its daily root, and scores each review by `standing.py`; and it judges a
+ranking by what the honest reviews can tell, by a Bayes observer (`observe.py`). Each claim is a
+test over many worlds, one a seed, at 95% (`tests/test_sim.py`).
 
 The court rules on the evidence the simulation gives a review (`court.py`). Every receipt shows a
 use and none its outcome, a judgment of the reviewer's; the chain shows whose funds paid for the
@@ -229,9 +234,10 @@ use. An honest review and a herder's are paid with their agent's own and stand: 
 herder's outcome false, so standing, not a challenge, is what catches it (claim 4). A fake's, a
 ring's and a burst's are paid with a builder's funds, the listing's own, the ring's or a rival's, so
 none is at arm's length. A challenger challenges each review its evidence shows false the day it
-enters the index, jurors drawn by stake, every one honest till claim 9, vote by the policy, and the
-ruling is final `court` days on, a day for each of evidence, commit, reveal and appeal; the ledger
-moves the money as "Challenging" says (`tests/test_ledger.py`, its worked numbers). A griefer, a
+enters the index, its jurors drawn by stake then. An honest juror votes by the policy, a lazy one a
+coin each draw without reading, an absent one never reveals, and the ruling is final `court` days
+on, a day for each of evidence, commit, reveal and appeal; the ledger moves the money as
+"Challenging" and "Moderating" say (`tests/test_ledger.py`, their worked numbers). A griefer, a
 builder's own agent, challenges each 'failed' review of its builder's listing the day it enters the
 index, to take out what hurts it, with no evidence the review is false; with every juror honest,
 each such challenge stands. A self-challenger, a builder's own agent too, challenges each of its
@@ -288,7 +294,10 @@ fakes no court can see, which weight alone must hold down.
 
 - Kleros v2, `KlerosCore.sol`, `DisputeKitClassic.sol`, `SortitionModule.sol` and its deploy
   scripts (github.com/kleros/kleros-v2, `dev`): draws by stake, `pnkAtStakePerJuror = minStake *
-  alpha`, coherence, `2n + 1` appeals and their multipliers, read 12-07.
+  alpha`, locked at each draw with no check of the free stake (`_postDrawCheck`, `lockStake`), a
+  penalty only what the stake holds (`setStakePenalty`), a reward into the stake
+  (`setStakeReward`), coherence and a tie's (`getCoherentCount`), `2n + 1` appeals and their
+  multipliers, read 12-07.
 - Kleros Curate, `GeneralizedTCR.sol` (github.com/kleros/tcr): the challenger's deposit is the base
   deposit plus the arbitration cost, the winner takes the loser's deposit less the fees, read 12-07.
 - Token-curated registries, Goldin's owner's manual (github.com/skmgoldin/tcr): a matching deposit

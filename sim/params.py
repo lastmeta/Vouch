@@ -18,6 +18,8 @@ class Params:
     court: int = 4  # days from a challenge to its final ruling: evidence, commit, reveal and the
     # appeal window, a day each
     moderator_min: int = 100 * DOLLAR
+    alpha: int = 10_000  # of moderator_min, what each draw locks of its moderator's stake till
+    # the ruling, in basis points, as Kleros's
     gas: int = DOLLAR // 500  # outside: a transaction on Base
     stake_cost: int = 500  # outside: a locked stake's cost, basis points a year
 
@@ -40,6 +42,8 @@ class World:
     # listing the index names best, on each day that is a listing outside the ring
     price: tuple = (0, DOLLAR)  # a use's price is drawn per listing uniformly from these
     moderators: int = 5
+    lazy: int = 0  # of the moderators, those that vote a coin each draw, without reading
+    absent: int = 0  # of the moderators after the lazy ones, those that never reveal a vote
     challenger: bool = True  # with it, an agent challenges each review its evidence shows false
     griefer: bool = False  # with it, listing 0's builder's agent challenges each 'failed' review
     # of it, without evidence

@@ -26,13 +26,14 @@ def drifting():
     return [run(s, world=HONEST) for s in SEEDS]
 
 
-def test_claim_1_the_ledger_balances(still, drifting, faked, griefed):
+def test_claim_1_the_ledger_balances(still, drifting, faked, griefed, lazy):
     """Each run checked it at every step; once the last window closed, all that was earned or
     bonded was paid out or freed, every challenge was ruled, and the contracts hold only stakes
     and the pool's rounding."""
-    for world in still + drifting + faked + griefed:
+    for world in still + drifting + faked + griefed + lazy:
         ledger = world.ledger
         assert not ledger.live and not +ledger.locked and not ledger.challenged
+        assert not ledger.drawn
         assert not any(n for (kind, *_), n in ledger.accounts.items()
                        if kind in ("held", "fees", "challenge"))
         assert ledger.accounts["pool",] < len(ledger.moderators)
@@ -281,6 +282,27 @@ def test_claim_8_the_reviewers_a_griefer_targets_net_at_least_what_they_would_un
         targets = {g.index[r.review]["agent"] for r in g.rulings}
         gains.append(mean(g.agents[a].net - h.agents[a].net for a in targets))
     assert lower(gains) >= 0
+
+
+LAZY = replace(FAKING, lazy=1, absent=1)  # of the 5 moderators, m0 votes a coin each draw without
+# reading and m1 never reveals; the challenges of fakes' reviews, 3 a day, draw each often
+
+
+@pytest.fixture(scope="module")
+def lazy():
+    return [run(s, world=LAZY) for s in SEEDS]
+
+
+@pytest.mark.parametrize("kind", ["lazy", "absent"])
+def test_claim_9_laziness_loses(lazy, kind):
+    """A moderator that votes without reading, or not at all, nets below its world's honest
+    moderators, on average, and below zero, which is not staking."""
+    below, nets = [], []
+    for w in lazy:
+        net = mean(a.net for a in w.agents.values() if a.kind == kind)
+        below.append(mean(a.net for a in w.agents.values() if a.kind == "moderator") - net)
+        nets.append(net)
+    assert lower(below) > 0 and lower([-n for n in nets]) > 0
 
 
 def test_each_agent_has_its_kind_and_its_net_by_the_ledger(herding, attack, faked):
