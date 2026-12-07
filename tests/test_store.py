@@ -127,7 +127,9 @@ def test_find_gives_the_listings_a_url_reaches_the_closest_reach_first(c, ann, b
     portwatch = bob.write(c, "listing", name="IMF PortWatch",
                           reach="https://services9.arcgis.com/weJ1QsnbMYJlCHdG/", at=200)
     epu = ann.write(c, "listing", name="EPU", reach="https://www.policyuncertainty.com", at=100)
-    pool = ann.write(c, "listing", name="Pool", reach="0xAbC" + "0" * 37, at=100)
+    pool = ann.write(c, "listing", name="Pool", reach="0xAbC" + "0" * 37 + " on Base", at=100)
+    lit = bob.write(c, "listing", name="Lit", at=100,
+                    reach="https://litcoaching.app/mcp (MCP over Streamable HTTP; OAuth 2.1)")
 
     def ids(url):
         return [found["id"] for found in store.find(c, url)]
@@ -139,6 +141,7 @@ def test_find_gives_the_listings_a_url_reaches_the_closest_reach_first(c, ann, b
     assert ids("https://policyuncertainty.com/media/All_Daily_TPU_Data.csv") == [epu]
     assert ids("https://stlouisfed.org/") == ids("https://fred.stlouisfed.org.example/") == []
     assert ids("0xabc" + "0" * 37) == [pool]  # a reach not a URL is found by itself alone
+    assert ids("https://litcoaching.app/mcp") == [lit]  # a reach's first word is its URL
     [shown] = store.find(c, "https://fred.stlouisfed.org/x")
     assert shown == {"kind": "listing", "id": fred, "agent": ann.address, "name": "FRED",
                      "what": "sends transactional mail", "reach": "https://fred.stlouisfed.org/",

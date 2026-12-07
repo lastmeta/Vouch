@@ -73,23 +73,24 @@ def show(c, id):
 
 
 def find(c, url):
-    """The listings url reaches, each as it now is: those whose reach holds it (the same host,
-    www. or not, by either scheme, the reach's path a prefix of url's at a /), or is it, a reach
-    not a URL (a contract); the closest reach first, then the first listed. How an agent that
-    used a service finds the listing to review."""
+    """The listings url reaches, each as it now is: those whose reach, its first word, holds it
+    (the same host, www. or not, by either scheme, the reach's path a prefix of url's at a /), or
+    is it, a reach not a URL (a contract); the closest reach first, then the first listed. How an
+    agent that used a service finds the listing to review."""
     if not isinstance(url, str) or not url.strip():
         raise Refused("url is not a URL, an MCP endpoint or a contract")
+    url = url.split()[0]
     want = _place(url)
     found = []
     for row in c.execute("""select * from (select *, row_number() over (partition by
             coalesce(listing, id) order by at desc, rowid desc) newest, min(rowid) over
             (partition by coalesce(listing, id)) first from listings)
         where newest = 1 and instr(lower(reach), ?) order by first""",
-                         (want[0] if want else url.strip().lower(),)):
+                         (want[0] if want else url.lower(),)):
         have = _place(row["reach"])
         if want and have and have[0] == want[0] and (want[1] + "/").startswith(have[1] + "/"):
             found.append((-len(have[1]), row))
-        elif not (want or have) and row["reach"].strip().lower() == url.strip().lower():
+        elif not (want or have) and row["reach"].split()[0].lower() == url.lower():
             found.append((0, row))
     found.sort(key=lambda f: f[0])  # stable: the first listed first among the as close
     return [_listing_now(row["listing"] or row["id"], _record("listing", row))
@@ -97,10 +98,10 @@ def find(c, url):
 
 
 def _place(text):
-    """A URL as find compares it, (its host, www. dropped, with its port; its path, no / at its
-    end); None, text not a URL."""
+    """A URL, text's first word, as find compares it: (its host, www. dropped, with its port; its
+    path, no / at its end); None, text not a URL."""
     try:
-        parts = urlsplit(text.strip())
+        parts = urlsplit(text.split()[0])
         host, port = parts.hostname, parts.port
     except ValueError:
         return None
