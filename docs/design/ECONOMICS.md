@@ -100,6 +100,12 @@ The court is Kleros's, in its newest contracts (`kleros-v2`, `KlerosCore.sol` an
 - Each incoherent draw's lock takes its `alpha * moderator_min`, or what is left of the stake. The
   coherent split the round's fees and what the locks took equally by draw, the stakes into their
   stakes, so a coherent moderator is drawn more. When no draw is coherent, both go to Vouch.
+- A moderator whose draw was not revealed, or whose stake a penalty leaves under `moderator_min`,
+  is unstaked, as kleros-v2's dev does (`_executePenalties`, `forcedUnstake`): drawn no more, out
+  of the pool, and what of its stake no open round locks back to it at once; the rest, less what
+  its other draws' rulings take, once no open round has it drawn (`withdrawLeftoverPNK`), and what
+  a coherent draw of it earns meanwhile to its wallet. So a moderator at the minimum is out at its
+  first penalty.
 - The moderators' pool is paid out each day to moderators by stake, less any with a draw
   incoherent since the last payout, whose share goes to the rest. It pays for being staked and
   ready, as UMA's emissions do, and keeps moderators staked, which is what a cartel must outbuy.
@@ -313,14 +319,15 @@ fakes no court can see, which weight alone must hold down.
 
 ## Sources
 
-- Kleros v2, `KlerosCore.sol`, `DisputeKitClassic.sol`, `SortitionModule.sol` and its deploy
-  scripts (github.com/kleros/kleros-v2, `dev`): draws by stake, `pnkAtStakePerJuror = minStake *
-  alpha`, locked at each draw with no check of the free stake (`_postDrawCheck`, `lockStake`), a
-  penalty only what the stake holds (`setStakePenalty`), a reward into the stake
-  (`setStakeReward`), coherence and a tie's (`getCoherentCount`), `2n + 1` appeals, their
-  multipliers and funds (`fundAppeal`, `withdrawFeesAndRewards`, the ruling a side funded alone
-  wins in `currentRuling`) and the top court's fall back to itself
-  (`_getCompatibleNextRoundSettings`), read 12-07.
+- Kleros v2, `KlerosCore.sol`, `DisputeKitClassic.sol`, `SortitionModule.sol` and its deploy scripts
+  (github.com/kleros/kleros-v2, `dev`): draws by stake, `pnkAtStakePerJuror = minStake * alpha`,
+  locked at each draw with no check of the free stake (`_postDrawCheck`, `lockStake`), a penalty
+  only what the stake holds (`setStakePenalty`), a reward into the stake (`setStakeReward`), a juror
+  unstaked by a penalty or an unrevealed vote (`_executePenalties`, `forcedUnstake`,
+  `withdrawLeftoverPNK`), coherence and a tie's (`getCoherentCount`), `2n + 1` appeals, their
+  multipliers and funds (`fundAppeal`, `withdrawFeesAndRewards`, the ruling a side funded alone wins
+  in `currentRuling`) and the top court's fall back to itself (`_getCompatibleNextRoundSettings`),
+  read 12-07.
 - Kleros Curate, `GeneralizedTCR.sol` (github.com/kleros/tcr): the challenger's deposit is the base
   deposit plus the arbitration cost, the winner takes the loser's deposit less the fees, read 12-07.
 - Token-curated registries, Goldin's owner's manual (github.com/skmgoldin/tcr): a matching deposit

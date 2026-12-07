@@ -117,25 +117,77 @@ def test_a_draw_locks_past_its_moderators_free_stake_and_its_penalty_takes_what_
         "m0": 5060, "m1": 5060, "m2": -10000}
 
 
-def test_the_pool_skips_a_moderator_incoherent_since_its_last_payout_its_share_to_the_rest():
-    """With `alpha` a half, m2's incoherent draw takes $50 of its $100 and leaves it staked: the
-    pool's next payout goes to m0 and m1, $125 staked each, the one after to all three by stake."""
-    ledger = Ledger(replace(P, alpha=BASIS // 2))
+HALF = replace(P, alpha=BASIS // 2)  # each draw locks $50
+
+
+@pytest.fixture
+def halved():
+    """The ledger fixture's, with `alpha` a half."""
+    ledger = Ledger(HALF)
     for m in JURORS:
         ledger.moderate(m)
     ledger.bond(0, "r", 0)
-    ledger.challenge(0, "c", JURORS)
-    ruled(ledger, 0, [True, True, False])
+    return ledger
+
+
+def test_a_penalty_that_leaves_a_stake_under_the_minimum_unstakes_its_moderator(halved):
+    """As kleros-v2's dev (`_executePenalties`, `forcedUnstake`): m2's incoherent draw takes $50
+    of its $100, under `moderator_min`, so m2 is drawn no more and is out of the pool, and its
+    $50, locked by no open round, is back in its wallet at once."""
+    halved.challenge(0, "c", JURORS)
+    ruled(halved, 0, [True, True, False])
+    halved.check()
+    assert halved.moderators == ["m0", "m1"]
+    assert halved.accounts["moderator", "m2"] == 0
+    assert halved.net("m2") == -50 * DOLLAR - P.gas
+
+
+@pytest.mark.parametrize("votes, net, txs", [
+    (REMOVE, -4980, 2),
+    ([True, False, True], -2470, 2),  # m1 unstaked too; m2's share of its lock to m2's wallet
+    ([True, True, False], -10000, 1),  # its last $50 taken: nothing to withdraw
+])
+def test_an_unstaked_moderators_rest_comes_back_once_no_open_round_has_it_drawn(
+        halved, votes, net, txs):
+    """m2, drawn in two challenges, is unstaked by the first ruling with its $50 left locked by
+    the second; once that is ruled, what is left comes back by a transaction
+    (`withdrawLeftoverPNK`), and what a coherent draw of it earns goes to its wallet, as an
+    unstaked juror's in dev (`setStakeReward`). In cents."""
+    halved.bond(1, "r", 0)
+    for review in 0, 1:
+        halved.challenge(review, "c", JURORS)
+    ruled(halved, 0, [True, True, False])
+    halved.check()
+    assert "m2" not in halved.moderators
+    assert halved.accounts["wallet", "m2"] == -100 * DOLLAR - P.gas
+    assert halved.accounts["moderator", "m2"] == 50 * DOLLAR  # still locked
+    ruled(halved, 1, votes)
+    halved.check()
+    assert halved.net("m2") == net * CENT - txs * P.gas
+    assert halved.accounts["moderator", "m2"] == 0
+
+
+def test_the_pool_skips_a_moderator_incoherent_since_its_last_payout_its_share_to_the_rest(
+        halved):
+    """With `alpha` a half, m0, coherent twice where m2 was not, has $150, and m2, left $50, is
+    unstaked; then m0, incoherent, keeps $100, the minimum, and stays staked. The pool's next
+    payout goes to m1 alone, the one after to m0 and m1 by stake, $100 and $150, none to m2."""
+    halved.bond(1, "r", 0)
+    halved.challenge(0, "c", ["m0", "m0", "m2"])
+    ruled(halved, 0, [True, True, False])
+    halved.challenge(1, "c", ["m0", "m1", "m1"])
+    ruled(halved, 1, [False, True, True])
+    assert halved.moderators == ["m0", "m1"]
     pool, paid = 100 * P.fee * P.to_moderators // BASIS, []
     for d in range(2):
-        before = {m: ledger.accounts["wallet", m] for m in JURORS}
+        before = {m: halved.accounts["wallet", m] for m in JURORS}
         for _ in range(100):
-            ledger.ask("a")
-        ledger.root(d, [])
-        ledger.check()
-        paid.append({m: ledger.accounts["wallet", m] - before[m] for m in JURORS})
-    assert paid == [{"m0": pool // 2, "m1": pool // 2, "m2": 0},
-                    {"m0": pool * 125 // 300, "m1": pool * 125 // 300, "m2": pool * 50 // 300}]
+            halved.ask("a")
+        halved.root(d, [])
+        halved.check()
+        paid.append({m: halved.accounts["wallet", m] - before[m] for m in JURORS})
+    assert paid == [{"m0": 0, "m1": pool, "m2": 0},
+                    {"m0": pool * 100 // 250, "m1": pool * 150 // 250, "m2": 0}]
 
 
 def test_a_removed_reviews_held_earnings_split_as_its_bond_and_it_earns_no_more(ledger):
