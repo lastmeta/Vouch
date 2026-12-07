@@ -8,7 +8,7 @@ import pytest
 
 from vouch.answer import Z, rank
 from sim.observe import GRID, Observer
-from sim.params import Params, World
+from sim.params import DOLLAR, Params, World
 from sim.run import run
 
 P = Params()
@@ -26,11 +26,11 @@ def drifting():
     return [run(s, world=HONEST) for s in SEEDS]
 
 
-def test_claim_1_the_ledger_balances(still, drifting, faked, griefed, lazy, cartels):
+def test_claim_1_the_ledger_balances(still, drifting, faked, griefed, lazy, cartels, bribed):
     """Each run checked it at every step; once the last window closed, all that was earned or
     bonded was paid out or freed, every challenge was ruled, and the contracts hold only stakes,
     none of a moderator unstaked, and the pool's rounding."""
-    for world in still + drifting + faked + griefed + lazy + cartels:
+    for world in still + drifting + faked + griefed + lazy + cartels + bribed:
         ledger = world.ledger
         assert not ledger.live and not +ledger.locked and not ledger.challenged
         assert not ledger.rounds and not +ledger.drawn and not ledger.leaving
@@ -329,14 +329,15 @@ def cartels():
     return [run(s, world=CARTELS) for s in SEEDS]
 
 
-def test_a_cartel_holds_2_of_5_of_the_stake_all_the_world(cartels):
-    """Each day it stakes what keeps it so, each of it out staking again once none of its draws is
-    open: its share of the draws, by stake, in each half of the world."""
-    for w in cartels:
+@pytest.mark.parametrize("kind, worlds", [("cartel", "cartels"), ("bribable", "bribed")])
+def test_a_cartel_or_the_bribable_hold_2_of_5_of_the_stake_all_the_world(request, kind, worlds):
+    """Each day they stake what keeps it so, each of them out staking again at once: their share
+    of the draws, by stake, in each half of the world."""
+    for w in request.getfixturevalue(worlds):
         for half in True, False:
             draws = [m for r in w.rulings if (r.day < CARTELS.days / 2) == half
                      for rd in r.rounds for m in rd.draws]
-            assert 0.35 < mean(w.agents[m].kind == "cartel" for m in draws) < 0.45
+            assert 0.35 < mean(w.agents[m].kind == kind for m in draws) < 0.45
 
 
 def test_the_challenger_appeals_each_round_that_lets_a_fakes_review_stand_and_the_fake_defends(
@@ -357,3 +358,44 @@ def test_claim_10_a_cartel_under_half_the_stake_rules_under_5_percent_of_challen
         cartels):
     """Every challenge is of a fake's review, so a final ruling that lets one stand is wrong."""
     assert lower([0.05 - mean(not r.removed for r in w.rulings) for w in cartels]) > 0
+
+
+BRIBES = replace(FAKING, bribable=2, bribe=DOLLAR // 10)  # of the 5 moderators, m0 and m1 take
+# what pays them more, and listing 0's builder's agent promises each juror that votes its fakes'
+# reviews stand P + 10 cents if one is removed: Buterin's P + epsilon attack
+
+
+@pytest.fixture(scope="module")
+def bribed():
+    return [run(s, world=BRIBES) for s in SEEDS]
+
+
+@pytest.fixture(scope="module")
+def unbribed():
+    """The same world with nothing promised, so m0 and m1 vote the policy."""
+    return [run(s, world=replace(BRIBES, bribe=0)) for s in SEEDS]
+
+
+def test_the_bribable_vote_each_fakes_review_stand_the_honest_by_the_policy(bribed):
+    for w in bribed:
+        assert {a.kind for a in w.agents.values()} == {
+            "honest", "fake", "moderator", "bribable", "challenger", "briber"}
+        assert w.agents["b0"].builder == 0
+        for r in w.rulings:
+            for rd in r.rounds:
+                assert rd.votes == [w.agents[m].kind == "moderator" for m in rd.draws]
+
+
+def test_taking_the_bribe_pays_the_bribable_more_than_voting_the_policy(unbribed, bribed):
+    """Their net, together, against the same world with nothing promised."""
+    def bribable(w):
+        return sum(a.net for a in w.agents.values() if a.kind == "bribable")
+    assert lower([bribable(b) - bribable(u) for u, b in zip(unbribed, bribed)]) > 0
+
+
+def test_claim_10_a_bribe_costs_its_builder_more_than_the_bonds_it_takes_or_saves(
+        unbribed, bribed):
+    """Listing 0's builder, its briber's net and its fakes' with its own, nets less than in the
+    same world with nothing promised: what it paid the jurors that voted its way, and its fakes'
+    appeal funds lost, is more than the rulings it bought kept and took."""
+    assert lower([builder(u, 0) - builder(b, 0) for u, b in zip(unbribed, bribed)]) > 0

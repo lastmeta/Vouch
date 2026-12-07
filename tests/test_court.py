@@ -3,9 +3,11 @@ an honest one by the one policy on the evidence the simulation gives a review.""
 import random
 from collections import Counter
 
-from sim.court import draw, truthful, votes
-from sim.ledger import Ledger
-from sim.params import Params
+import pytest
+
+from sim.court import draw, promised, truthful, votes
+from sim.ledger import Ledger, Round
+from sim.params import DOLLAR, Params
 
 P = Params()
 
@@ -52,3 +54,30 @@ def test_a_cartel_lets_a_review_stand_where_it_holds_most_of_a_rounds_draws_else
     assert votes(kinds, fake, ["k0", "m", "a"], court) == [True, True, None]
     assert votes(kinds, fake, ["k0", "k1", "m", "m"], court) == [True] * 4
     assert votes(kinds, {"funds": None}, ["k0", "k1", "m"], court) == [False] * 3
+
+
+def test_a_bribable_juror_votes_stand_where_a_briber_promises_it_else_the_policy():
+    court, fake = random.Random(0), {"funds": 0}
+    kinds = {"b": "bribable", "m": "moderator"}
+    assert votes(kinds, fake, ["b", "m"], court, bribed=True) == [False, True]
+    assert votes(kinds, fake, ["b", "m"], court) == [True, True]
+    assert votes(kinds, {"funds": None}, ["b", "m"], court) == [False, False]
+
+
+@pytest.mark.parametrize("votes_, taken, owed", [
+    ([True, True, False], [0, 0, 100], {2: 100.20}),  # its lock, and a third of the $0.60
+    ([True, False, False], [0, 100, 100], {1: 150.30, 2: 150.30}),  # and half the other's lock
+    ([True, False, None], [0, 100, 100], {1: 150.30}),  # an unrevealed draw voted no way
+    ([False, True, True, False, False, False, True], [100] + [0] * 2 + [100] * 3 + [0],
+     dict.fromkeys([0, 3, 4, 5], 100 + (1.40 + 300) / 4)),  # a round of 7, three to remove
+])
+def test_a_briber_owes_each_draw_that_voted_stand_its_lock_and_its_share_had_it_voted_remove(
+        votes_, taken, owed):
+    """Buterin's P + epsilon, where the review was removed for good: P is what a vote to remove
+    would have paid the draw, the lock its vote for stand lost and an equal share, among the
+    round's coherent draws and it, of the round's jurors' fee and the locks the others lost.
+    Here epsilon is 10 cents, in dollars."""
+    rd = Round([f"m{i}" for i in range(len(votes_))], len(votes_) * P.juror_fee, votes_)
+    rd.taken = [t * DOLLAR for t in taken]
+    assert {i: (n - DOLLAR // 10) / DOLLAR for i, n in promised(rd, DOLLAR // 10)} == \
+        pytest.approx(owed, abs=1e-6)

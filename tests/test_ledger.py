@@ -110,11 +110,13 @@ def test_a_draw_locks_past_its_moderators_free_stake_and_its_penalty_takes_what_
     ledger.bond(1, "r", 0)
     for review in 0, 1:
         ledger.challenge(review, "c", JURORS)
+    rounds = [ledger.rounds[review][0] for review in (0, 1)]
     for review in 0, 1:
         ruled(ledger, review, [True, True, False])
         ledger.check()
     assert {m: (ledger.net(m) + P.gas) // CENT for m in JURORS} == {
         "m0": 5060, "m1": 5060, "m2": -10000}
+    assert [rd.taken for rd in rounds] == [[0, 0, 100 * DOLLAR], [0, 0, 0]]  # each draw's loss
 
 
 HALF = replace(P, alpha=BASIS // 2)  # each draw locks $50

@@ -49,7 +49,14 @@ class World:
     absent: int = 0  # of the moderators after the lazy ones, those that never reveal a vote
     cartel: int = 0  # of the moderators after the absent ones, those that let each review stand
     # where they hold most of a round's draws, and stake to keep their share of the stake
+    bribable: int = 0  # of the moderators after the cartel, those that take what pays them more:
+    # each votes stand where a briber promises it P + epsilon, else the policy, and stakes to
+    # keep its share of the stake, as the cartel
+    bribe: int = 0  # epsilon: with it, listing 0's builder's agent promises each juror that votes
+    # its fakes' reviews stand P + this if one is removed, P what a vote to remove would have paid
     challenger: bool = True  # with it, an agent challenges each review its evidence shows false
+    appeals: bool = True  # with it, the challenger appeals each round that lets such a review
+    # stand, or ties
     griefer: bool = False  # with it, listing 0's builder's agent challenges each 'failed' review
     # of it, without evidence
     self_challenger: bool = False  # with it, listing 0's builder's agent challenges each of its

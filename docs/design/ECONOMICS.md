@@ -247,8 +247,8 @@ Starting points, with where each came from; the sweep moves them and this table 
 `sim/` holds a hidden truth, each listing's success rate at one task, some of which change once, on
 a day drawn; agents as scripts, no model: askers that use the best choice or one of their own and
 review some of their uses, honestly or as herders, builders' fakes, alone, in a ring or in a burst,
-builders' griefers and self-challengers, and moderators staked for their pool, honest, lazy or
-absent (`run.py`); the contracts' money in a ledger (`ledger.py`), an agent's net being what its
+builders' griefers, self-challengers and bribers, and moderators staked for their pool, honest,
+lazy, absent, in a cartel or bribable (`run.py`); the contracts' money in a ledger (`ledger.py`), an agent's net being what its
 money gained, its stakes in them still its own, less its locked stake's cost, as the uses and asks
 it paid for are alike for every kind; it ranks by `answer.py`'s own `rank`, the index taking each
 day's writes at its end, as its daily root, and scores each review by `standing.py`; and it judges a
@@ -264,8 +264,9 @@ none is at arm's length. A challenger challenges each review its evidence shows 
 enters the index, its jurors drawn by stake then. An honest juror votes by the policy, a lazy one a
 coin each draw without reading, an absent one never reveals, and a cartel's members, knowing each
 other's draws, let the review stand where they hold most of a round's draws, else vote the policy,
-as a vote they cannot win would only lose their locks; a cartel stakes to keep its share of the
-stake, each of it unstaked staking again at once. A round is voted `court` days after it is drawn,
+as a vote they cannot win would only lose their locks, and a bribable one votes stand where a
+briber promises it P + epsilon, else the policy; a cartel, and the bribable, stake to keep their
+share of the stake, each of them unstaked staking again at once. A round is voted `court` days after it is drawn,
 a day for each of evidence, commit, reveal and appeal; one that lets a review the challenger's
 evidence shows false stand, or ties, the challenger appeals, funding remove, and the review's
 agent funds stand, so the next round draws `2n + 1`; a round no one appeals is final. The ledger
@@ -275,8 +276,14 @@ index, to take out what hurts it, with no evidence the review is false; with eve
 each such challenge stands. A self-challenger, a builder's own agent too, challenges each of its
 fakes' reviews the day it enters the index, ahead of the challenger, as a review takes one
 challenge at a time: each is removed, and the winner's half and half the review's held earnings
-come back to its builder. A builder that launders its fakes' funds past the chain's trace makes
-fakes no court can see, which weight alone must hold down.
+come back to its builder. A briber, a builder's own agent too, promises each juror that votes its
+fakes' reviews stand P + epsilon if one is removed for good, Buterin's attack, P what a vote to
+remove would have paid the draw: the lock its vote lost and an equal share, among its round's
+coherent draws and it, of the round's jurors' fee and the locks the others lost, so a vote for
+stand pays more however it is ruled; it pays once the review is removed. The funds it must lock
+to be believed, enough for every round, cost it what a locked stake does, which the simulation
+leaves out: it would only add to the briber's cost. A builder that launders its fakes' funds past
+the chain's trace makes fakes no court can see, which weight alone must hold down.
 
 1. **The ledger balances:** every dollar paid in is paid out or held, at every step; no account in
    the contracts goes below zero, and every bond is backed by its stake.
@@ -314,8 +321,14 @@ fakes no court can see, which weight alone must hold down.
 9. **Laziness loses:** a moderator that votes without reading, or not at all, nets below an honest
    one and below not staking.
 10. **Cartels and bribes lose:** with less than half the stake, a cartel's wrong rulings, after
-   appeals, are under 5% of challenges; buying a wrong final ruling (the P + epsilon attack) costs
-   more than the bond it takes or saves.
+   appeals, are under 5% of challenges; and with less than half the stake taking what pays more,
+   a builder that promises P + epsilon for its fakes' reviews nets less than without it: what it
+   pays the jurors that voted its way, and its fakes' appeal funds lost, is more than the rulings
+   it buys keep and take. Appeals are what make it so: a round that lets a fake's review stand is
+   appealed until the stake that will not be bought outvotes it. With half the stake or more
+   taking what pays more, the attack can cost nothing when it works (Buterin), and Kleros's answer
+   is its token's value, which a bought court would sink (its paper's 4.11.2): an answer only for
+   a stake in a token whose value rests on Vouch.
 11. **A self-challenge costs:** a faker that challenges its own review loses at least half of its
     bond and the first round's fee together, by the moves of the review's bond and the challenge's
     deposit, however it is ruled (`tests/test_ledger.py`). Half the review's held earnings come
@@ -354,6 +367,22 @@ fakes no court can see, which weight alone must hold down.
   Engagement"): a conflict of interest "may include current or former employment" and "industry
   competitors"; no content "on a competitor's place or business to undermine that business' or
   product's reputation", read 12-07.
+- Buterin, "The P + epsilon Attack", Ethereum Foundation blog, 2015-01-28
+  (blog.ethereum.org/2015/01/28/p-epsilon-attack): a bribe of P + epsilon promised to each voter
+  for X, paid only if X loses, makes voting X dominant, so the attacker takes the game at zero
+  cost; with a deposit taken from the minority the bribe must exceed the deposit, and the attacker
+  must show it could pay, a budget the size of a 51% attack, read 12-07 through a fetching agent.
+- Lesaege, George and Ast, Kleros Long Paper v2.0.2, July 2021 (docs.kleros.io, Papers), 4.11.2,
+  4.11.3 and Remark 1: appeals make a briber bribe ever larger juries, and the whole court only by
+  bribing holders of over half the stake, which fails in the honest majority model and otherwise
+  costs the briber more than half the fall in the token's value a bought court would cause; P +
+  epsilon costs nothing if it works but needs a high budget locked; a lone coherent juror takes
+  its round's lost locks, read 12-07.
+- George, "Doges On Trial Curated List Observations Part 2 - Deep Dive Edition", Kleros blog,
+  2018-11-07 (blog.kleros.io/cryptoeconomic-deep-dive-doges-on-trial): a briber must cover each
+  juror's worst case, the lone voice of reason's share of the round's other locks, in every round
+  that may be appealed, so it must lock on the order of the jurors squared; in the pilot jurors
+  mostly refused the bribe, read 12-07 through a fetching agent.
 - Satori central, `src/scripts/skills.py`: `compute_bayesian_posterior` and
   `estimate_hyperparameters`.
 - Besson, Kaufmann, Maillard and Seznec, "Efficient Change-Point Detection for Tackling

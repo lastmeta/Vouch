@@ -18,11 +18,13 @@ class Round:
     """A challenge's round: its draws, a moderator each, each locking `alpha * moderator_min` of
     its stake till the final ruling; its jurors' fee; its votes once revealed, in draw order, True
     to remove the review, False to let it stand, None for one not revealed; and what each funder
-    gave each side of its appeal, True removing, False standing."""
+    gave each side of its appeal, True removing, False standing; once ruled for good, what each
+    draw's lock took of its stake, 0 for a coherent draw."""
     draws: list
     fee: int
     votes: list = None
     funds: dict = field(default_factory=lambda: {True: Counter(), False: Counter()})
+    taken: list = None
 
     @property
     def ruling(self):
@@ -216,15 +218,15 @@ class Ledger:
         rounds, (agent, _) = self.rounds.pop(review), self.live[review]
         removed, everyone = final is True, []
         for r in rounds:
-            coherent, taken = [], 0
+            coherent, r.taken = [], []
             for m, vote in zip(r.draws, r.votes, strict=True):
                 self.drawn[m] -= 1
                 if vote is not None and (final is None or vote == final):
                     coherent.append(m)
+                    r.taken.append(0)
                     continue
-                lock = min(self.lock, self.accounts["moderator", m])
+                r.taken.append(lock := min(self.lock, self.accounts["moderator", m]))
                 self.move(("moderator", m), deposit, lock)
-                taken += lock
                 self.lapsed.add(m)
                 if m in self.moderators and (
                         vote is None or self.accounts["moderator", m] < self.p.moderator_min):
@@ -232,7 +234,7 @@ class Ledger:
             for m in coherent:
                 self.move(deposit, ("wallet", m), r.fee // len(coherent))
                 self.move(deposit, ("moderator" if m in self.moderators else "wallet", m),
-                          taken // len(coherent))
+                          sum(r.taken) // len(coherent))
             everyone += coherent
         for m in [m for m in self.leaving if not self.drawn[m]]:
             self.leaving.remove(m)
