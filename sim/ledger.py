@@ -3,6 +3,7 @@
 held, and a move that would take an account in the contracts below zero is refused: they never pay
 what they do not hold (claim 1)."""
 from collections import Counter
+from dataclasses import dataclass, field
 
 OUTSIDE = {"wallet", "gas", "vouch"}  # an agent's own money, the chain's gas, Vouch's takings
 BASIS = 10_000
@@ -12,6 +13,28 @@ class Unbalanced(Exception):
     pass
 
 
+@dataclass
+class Round:
+    """A challenge's round: its draws, a moderator each, each locking `alpha * moderator_min` of
+    its stake till the final ruling; its jurors' fee; its votes once revealed, in draw order, True
+    to remove the review, False to let it stand, None for one not revealed; and what each funder
+    gave each side of its appeal, True removing, False standing."""
+    draws: list
+    fee: int
+    votes: list = None
+    funds: dict = field(default_factory=lambda: {True: Counter(), False: Counter()})
+
+    @property
+    def ruling(self):
+        """More revealed votes to remove the review than not remove it, True; fewer, False; a
+        tie, or none revealed, None: the review stands, as a claim stands unless shown false."""
+        ayes, noes = self.votes.count(True), self.votes.count(False)
+        return None if ayes == noes else ayes > noes
+
+    def paid(self, side):
+        return sum(self.funds[side].values())
+
+
 class Ledger:
     def __init__(self, params):
         self.p = params
@@ -19,8 +42,7 @@ class Ledger:
         self.locked = Counter()  # each reviewer's stake locked by its live reviews' bonds
         self.live = {}  # each live review: its agent and the last day of its window
         self.challenged = {}  # each review under challenge: its challenger
-        self.drawn = {}  # each open challenge's draws, by its review: a moderator each, each
-        # locking `alpha * moderator_min` of its stake till the ruling
+        self.rounds = {}  # each open challenge's rounds, by its review
         self.moderators = []
         self.lapsed = set()  # the moderators with a draw incoherent since the pool's last payout
         self.asked = Counter()  # what each owner paid in fees for answers
@@ -94,43 +116,103 @@ class Ledger:
         free if it must, as kleros-v2 draws (`_postDrawCheck` reads no stake)."""
         if review not in self.live or review in self.challenged:
             raise ValueError(f"review {review} is not live, or is challenged")
-        self.move(("wallet", challenger), ("gas",), self.p.gas)
-        self.move(("wallet", challenger), ("challenge", review),
-                  self.p.bond + self.p.jurors * self.p.juror_fee)
-        self.challenged[review], self.drawn[review] = challenger, list(draws)
-
-    def rule(self, review, votes):
-        """A challenge ruled by its draws' votes, in draw order: True to remove the review, False
-        to let it stand, None for one not revealed. More revealed votes to remove than not remove
-        it; a tie, or none revealed, lets it stand, as a claim stands unless shown false. A draw is
-        coherent if revealed for the ruling, or on a tie revealed at all (Kleros's
-        `getCoherentCount`). An incoherent draw's lock takes what it can of its moderator's stake,
-        and the moderator lapses from the pool's next payout; the coherent draws split alike the
-        jurors' fee, to their moderators' wallets, and what the locks took, to their stakes, or
-        their wallets if a stake is empty (Kleros's `setStakeReward`); with none coherent Vouch
-        takes both. Removed, the review leaves its window: its bond repays the challenger's jurors'
-        fee, and of the rest and of its held earnings `to_winner` goes to the challenger, which
-        has its own bond back. Standing, `to_winner` of the challenger's bond goes to the
-        reviewer. What is left, rounding too, goes to Vouch. Returns whether it was removed and
-        the coherent draws."""
-        challenger, deposit = self.challenged.pop(review), ("challenge", review)
-        draws, (agent, _) = self.drawn.pop(review), self.live[review]
         fee = self.p.jurors * self.p.juror_fee
-        removed = votes.count(True) > votes.count(False)
-        tied = votes.count(True) == votes.count(False)
-        coherent, taken = [], 0
-        for m, vote in zip(draws, votes, strict=True):
-            if vote is not None and (tied or vote == removed):
-                coherent.append(m)
-                continue
-            lock = min(self.p.alpha * self.p.moderator_min // BASIS, self.accounts["moderator", m])
-            self.move(("moderator", m), deposit, lock)
-            taken += lock
-            self.lapsed.add(m)
-        for m in coherent:
-            self.move(deposit, ("wallet", m), fee // len(coherent))
-            self.move(deposit, ("moderator" if self.accounts["moderator", m] else "wallet", m),
-                      taken // len(coherent))
+        self.move(("wallet", challenger), ("gas",), self.p.gas)
+        self.move(("wallet", challenger), ("challenge", review), self.p.bond + fee)
+        self.challenged[review], self.rounds[review] = challenger, [Round(list(draws), fee)]
+
+    def vote(self, review, votes):
+        """A challenge's last round's votes, revealed; returns its ruling."""
+        last = self.rounds[review][-1]
+        if last.votes is not None or len(votes) != len(last.draws):
+            raise ValueError(f"review {review}'s round is voted, or not drawn so")
+        last.votes = list(votes)
+        return last.ruling
+
+    def lacks(self, last, side):
+        """What a side of an appeal of a voted round lacks: the next round's `2n + 1` jurors' fee,
+        and `winner_stake` of it again for the side the round ruled for, `loser_stake` for the
+        other or, after a tie, for either (Kleros's `fundAppeal`), less what its funders gave."""
+        fee = (2 * len(last.draws) + 1) * self.p.juror_fee
+        stake = self.p.winner_stake if side == last.ruling else self.p.loser_stake
+        return fee + fee * stake // BASIS - last.paid(side)
+
+    def funded(self, last, side):
+        return last.votes is not None and self.lacks(last, side) <= 0
+
+    def fund(self, review, funder, side, amount, late=False):
+        """An agent funds a side of an appeal of a challenge's last round, once it is voted, by a
+        transaction, taking what the side still lacks, at most `amount`; the side the round did
+        not rule for may fund only in the window's first half, not `late`. Returns what it
+        took."""
+        last = self.rounds[review][-1]
+        if last.votes is None or late and side != last.ruling:
+            raise ValueError(f"review {review}'s round is not voted, or its {side} is late")
+        if (lacks := self.lacks(last, side)) <= 0:
+            raise ValueError(f"review {review}'s {side} is funded")
+        self.move(("wallet", funder), ("gas",), self.p.gas)
+        self.move(("wallet", funder), ("challenge", review), taken := min(amount, lacks))
+        last.funds[side][funder] += taken
+        return taken
+
+    def appeal(self, review, draws):
+        """Both sides of an appeal of a challenge's last round funded, the next round is drawn,
+        `2n + 1` draws, its jurors' fee paid from the appeal's funds."""
+        last = self.rounds[review][-1]
+        if not all(self.funded(last, side) for side in (True, False)) or \
+                len(draws) != 2 * len(last.draws) + 1:
+            raise ValueError(f"review {review}'s appeal is not funded, or not drawn so")
+        self.rounds[review].append(Round(list(draws), len(draws) * self.p.juror_fee))
+
+    def rule(self, review):
+        """A challenge ruled for good: by its last round's ruling, or, if only one side of its
+        appeal is funded, that side's (Kleros's `currentRuling`). Every round's draws are coherent
+        or not by it: revealed for it, or on a tie revealed at all (Kleros's `getCoherentCount`).
+        In each round an incoherent draw's lock takes what it can of its moderator's stake, and
+        the moderator lapses from the pool's next payout; the round's coherent draws split alike
+        its jurors' fee, to their moderators' wallets, and what its locks took, to their stakes,
+        or their wallets if a stake is empty (Kleros's `setStakeReward`); with none coherent Vouch
+        takes both. Each appeal's funds, less its round's jurors' fee, go to the funders of the
+        side the ruling is, by what each gave, or after a tie to both sides' by what each gave;
+        a side not fully funded has back what it gave (Kleros's `withdrawFeesAndRewards`).
+        Removed, the review leaves its window: its bond repays the challenger's jurors' fee, and
+        of the rest and of its held earnings `to_winner` goes to the challenger, which has its own
+        bond back. Standing, `to_winner` of the challenger's bond goes to the reviewer. What is
+        left, rounding too, goes to Vouch. Returns whether it was removed and the coherent draws
+        of every round."""
+        last = self.rounds[review][-1]
+        funded = [side for side in (True, False) if self.funded(last, side)]
+        if last.votes is None or len(funded) == 2:
+            raise ValueError(f"review {review}'s round is not voted, or is appealed")
+        final = funded[0] if funded else last.ruling
+        challenger, deposit = self.challenged.pop(review), ("challenge", review)
+        rounds, (agent, _) = self.rounds.pop(review), self.live[review]
+        removed, everyone = final is True, []
+        for r in rounds:
+            coherent, taken = [], 0
+            for m, vote in zip(r.draws, r.votes, strict=True):
+                if vote is not None and (final is None or vote == final):
+                    coherent.append(m)
+                    continue
+                lock = min(self.p.alpha * self.p.moderator_min // BASIS,
+                           self.accounts["moderator", m])
+                self.move(("moderator", m), deposit, lock)
+                taken += lock
+                self.lapsed.add(m)
+            for m in coherent:
+                self.move(deposit, ("wallet", m), r.fee // len(coherent))
+                self.move(deposit, ("moderator" if self.accounts["moderator", m] else "wallet", m),
+                          taken // len(coherent))
+            everyone += coherent
+        for r, after in zip(rounds, rounds[1:] + [None]):
+            funded = [side for side in (True, False) if self.funded(r, side)]
+            pot = sum(r.paid(side) for side in funded) - (after.fee if after else 0)
+            sharers = [final] if final in funded else funded
+            for side in True, False:
+                for funder, gave in r.funds[side].items():
+                    self.move(deposit, ("wallet", funder), gave if side not in funded else (
+                        gave * pot // sum(r.paid(s) for s in sharers) if side in sharers else 0))
+        fee = rounds[0].fee
         if removed:
             del self.live[review]
             self.locked[agent] -= self.p.bond
@@ -145,7 +227,7 @@ class Ledger:
             self.move(deposit, ("wallet", agent), self.p.bond * self.p.to_winner // BASIS)
         self.move(deposit, ("vouch",), self.accounts[deposit])
         del self.accounts[deposit]
-        return removed, coherent
+        return removed, everyone
 
     def check(self):
         """Claim 1 at a step: no money made or lost, and every lock backed by its stake."""

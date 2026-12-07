@@ -72,8 +72,9 @@ def run(seed, params=Params(), world=World()):
     def rule(d):
         for rv in due.pop(d, ()):
             by = ledger.challenged[rv["id"]]
-            gone, coherent = ledger.rule(rv["id"], [vote(kinds[m], rv, court)
-                                                    for m in ledger.drawn[rv["id"]]])
+            ledger.vote(rv["id"], [vote(kinds[m], rv, court)
+                                   for m in ledger.rounds[rv["id"]][-1].draws])
+            gone, coherent = ledger.rule(rv["id"])
             rulings.append(Ruling(rv["id"], by, d, gone, coherent))
             if gone:
                 removed.add(rv["id"])

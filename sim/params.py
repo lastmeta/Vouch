@@ -15,6 +15,9 @@ class Params:
     to_winner: int = 5000  # of a lost challenge's money, the winner's share, as UMA's half
     jurors: int = 3  # a challenge's first round's draws
     juror_fee: int = DOLLAR // 5
+    winner_stake: int = 10_000  # what an appeal's side funds past its round's jurors' fee, of
+    # it, in basis points: the side its last round ruled for, as Kleros's multipliers
+    loser_stake: int = 20_000  # the other side's, or either's after a tie
     court: int = 4  # days from a challenge to its final ruling: evidence, commit, reveal and the
     # appeal window, a day each
     moderator_min: int = 100 * DOLLAR

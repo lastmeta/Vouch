@@ -106,14 +106,34 @@ The court is Kleros's, in its newest contracts (`kleros-v2`, `KlerosCore.sol` an
 
 ### Appeals
 
-- Within `appeal_window` after a ruling, either side may appeal, and any agent may fund either
-  side. The next round draws `2n + 1` jurors and costs `(2n + 1) * juror_fee`.
-- The side that won the round funds that cost plus 1x again; the side that lost, plus 2x, within
-  the first half of the window. If only one side is funded, it wins. Funders of the side that wins
-  in the end split the losing side's funds, less the jurors' fees, by what each gave. (Kleros's
-  `WINNER_STAKE_MULTIPLIER`, `LOSER_STAKE_MULTIPLIER`, `LOSER_APPEAL_PERIOD_MULTIPLIER`.)
-- Rounds go on until the next would draw more jurors than the stake can lock. So a bribe has to be
-  paid again at every round, to more jurors each time, while the bribed side pays double to appeal.
+Kleros's, in `DisputeKitClassic.sol`'s `fundAppeal` and `withdrawFeesAndRewards`.
+
+- Within `appeal_window` after a round's votes are revealed, any agent may fund either side of an
+  appeal. The next round draws `2n + 1` jurors for the round's `n` and costs their fee, `(2n + 1) *
+  juror_fee`.
+- The side the round ruled for funds that cost plus `winner_stake` of it; the other side, or both
+  after a tie, plus `loser_stake`, and only in the first half of the window. Once both sides are
+  funded the next round is drawn, its jurors' fee paid from what they gave; if only one is, that
+  side wins.
+- The ruling that ends the challenge is the last round's, or the side funded alone. Every round's
+  draws are coherent or not by it, and each round's jurors' fee and its incoherent draws' locks go
+  to its own coherent draws (Kleros's `getCoherentCount`, which reads the final ruling). Each
+  appeal's funds, less its round's jurors' fee, go to the funders of the side that won, by what
+  each gave; after a final tie, to both sides' funders by what each gave; a side not fully funded
+  gets back what it gave.
+- Rounds go on as long as both sides fund them. In kleros-v2's dev a round of `jurorsForCourtJump`
+  jurors or more appeals to its court's parent, and the top court's is the Forking court, which dev
+  does not support, so the round stays in the top court with `2n + 1` jurors again
+  (`_getCompatibleNextRoundSettings`): Vouch's one court is that top court. Each round costs about
+  twice the last, so a bribe has to be paid again at every round, to about twice the jurors, and
+  the side that lost a round pays the loser's stake to appeal it.
+- With the starting numbers, 3 jurors rule a review removed. The reviewer funds stand, the loser:
+  7 jurors' $1.40 plus 2x, $4.20; the challenger funds remove: $1.40 plus 1x, $2.80. The 7 jurors
+  rule it stands and no one appeals. The first round's 3 draws lose their $100 locks, which, with
+  its $0.60, go to Vouch, none of its draws coherent; the second round's 7 split its $1.40. The
+  reviewer gets the appeal's $7.00 less the $1.40, $5.60, and $1 of the challenger's bond: it
+  nets $2.40, and the challenger loses $5.40. Had the challenger not funded, stand would have won
+  alone, the reviewer's $4.20 back.
 
 ### Settling
 
@@ -208,7 +228,7 @@ Starting points, with where each came from; the sweep moves them and this table 
 | `moderator_min` | $100 | a guess for the sweep |
 | `alpha` | 1 | Kleros's deploy default (`alpha = 10000` basis points) |
 | `jurors`, `juror_fee` | 3, $0.20 | Kleros's three jurors; a moderator agent's reading and two transactions |
-| appeal multipliers | 1x winner, 2x loser in half the window | Kleros's `DisputeKitClassic` |
+| `winner_stake`, `loser_stake` | 1x, 2x, the loser's in half the window | Kleros's `DisputeKitClassic` |
 | evidence, commit, reveal, `appeal_window` | 24 hours each | UMA's 24-hour commit and reveal |
 | `unstake_delay` | 7 days | UMA's unstaking |
 | Outside: gas on Base | $0.002 a transaction | |
@@ -236,8 +256,9 @@ ring's and a burst's are paid with a builder's funds, the listing's own, the rin
 none is at arm's length. A challenger challenges each review its evidence shows false the day it
 enters the index, its jurors drawn by stake then. An honest juror votes by the policy, a lazy one a
 coin each draw without reading, an absent one never reveals, and the ruling is final `court` days
-on, a day for each of evidence, commit, reveal and appeal; the ledger moves the money as
-"Challenging" and "Moderating" say (`tests/test_ledger.py`, their worked numbers). A griefer, a
+on, a day for each of evidence, commit, reveal and appeal, as no agent funds an appeal; the ledger
+moves the money as "Challenging", "Moderating" and "Appeals" say (`tests/test_ledger.py`, their
+worked numbers). A griefer, a
 builder's own agent, challenges each 'failed' review of its builder's listing the day it enters the
 index, to take out what hurts it, with no evidence the review is false; with every juror honest,
 each such challenge stands. A self-challenger, a builder's own agent too, challenges each of its
@@ -296,8 +317,10 @@ fakes no court can see, which weight alone must hold down.
   scripts (github.com/kleros/kleros-v2, `dev`): draws by stake, `pnkAtStakePerJuror = minStake *
   alpha`, locked at each draw with no check of the free stake (`_postDrawCheck`, `lockStake`), a
   penalty only what the stake holds (`setStakePenalty`), a reward into the stake
-  (`setStakeReward`), coherence and a tie's (`getCoherentCount`), `2n + 1` appeals and their
-  multipliers, read 12-07.
+  (`setStakeReward`), coherence and a tie's (`getCoherentCount`), `2n + 1` appeals, their
+  multipliers and funds (`fundAppeal`, `withdrawFeesAndRewards`, the ruling a side funded alone
+  wins in `currentRuling`) and the top court's fall back to itself
+  (`_getCompatibleNextRoundSettings`), read 12-07.
 - Kleros Curate, `GeneralizedTCR.sol` (github.com/kleros/tcr): the challenger's deposit is the base
   deposit plus the arbitration cost, the winner takes the loser's deposit less the fees, read 12-07.
 - Token-curated registries, Goldin's owner's manual (github.com/skmgoldin/tcr): a matching deposit

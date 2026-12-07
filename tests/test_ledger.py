@@ -11,6 +11,13 @@ P = Params()
 CENT = DOLLAR // 100
 JURORS = ["m0", "m1", "m2"]  # the first round's draws
 REMOVE, STAND = [True] * 3, [False] * 3  # each draw's vote, all one way
+SEVEN = [f"m{i}" for i in range(3, 10)]  # an appeal's draws
+
+
+def ruled(ledger, review, votes):
+    """A challenge's one round voted and, no one appealing, ruled."""
+    ledger.vote(review, votes)
+    return ledger.rule(review)
 
 
 def test_the_contracts_never_pay_what_they_do_not_hold():
@@ -45,7 +52,7 @@ def ledger():
 
 def test_a_true_challenge_nets_the_challenger_70_cents_and_takes_the_reviewers_bond(ledger):
     ledger.challenge(0, "c", JURORS)
-    assert ledger.rule(0, REMOVE) == (True, JURORS)
+    assert ruled(ledger, 0, REMOVE) == (True, JURORS)
     ledger.check()
     assert ledger.net("c") == 70 * CENT - P.gas
     assert ledger.net("r") == -2 * DOLLAR - P.gas
@@ -59,14 +66,14 @@ def test_claim_11_a_fake_that_challenges_itself_loses_at_least_1_30_whichever_wa
     """Half of its bond and the first round's fee together, by the moves of its review's bond and
     its challenge's deposit: removed, 1.30; standing, half its bond and all the fee, 1.60."""
     ledger.challenge(0, "c", JURORS)
-    ledger.rule(0, [removed] * 3)
+    ruled(ledger, 0, [removed] * 3)
     ledger.check()
     assert ledger.net("r") + ledger.net("c") == -lost * CENT - 2 * P.gas
 
 
 def test_a_false_challenge_costs_the_challenger_2_60_and_pays_the_reviewer_1(ledger):
     ledger.challenge(0, "c", JURORS)
-    assert ledger.rule(0, STAND) == (False, JURORS)
+    assert ruled(ledger, 0, STAND) == (False, JURORS)
     ledger.check()
     assert ledger.net("c") == -260 * CENT - P.gas
     assert ledger.net("r") == DOLLAR - P.gas
@@ -90,7 +97,7 @@ def test_the_coherent_draws_split_the_jurors_fee_and_the_incoherent_draws_locked
     on a tie revealed at all, split it and the jurors' $0.60 alike by draw; with none coherent
     Vouch takes both. A tie, or no vote revealed, lets the review stand. In cents."""
     ledger.challenge(0, "c", draws)
-    assert ledger.rule(0, votes)[0] == removed
+    assert ruled(ledger, 0, votes)[0] == removed
     ledger.check()
     assert {m: (ledger.net(m) + P.gas) // CENT for m in JURORS} == nets
     assert ledger.accounts["vouch",] == vouch * CENT
@@ -104,7 +111,7 @@ def test_a_draw_locks_past_its_moderators_free_stake_and_its_penalty_takes_what_
     for review in 0, 1:
         ledger.challenge(review, "c", JURORS)
     for review in 0, 1:
-        ledger.rule(review, [True, True, False])
+        ruled(ledger, review, [True, True, False])
         ledger.check()
     assert {m: (ledger.net(m) + P.gas) // CENT for m in JURORS} == {
         "m0": 5060, "m1": 5060, "m2": -10000}
@@ -118,7 +125,7 @@ def test_the_pool_skips_a_moderator_incoherent_since_its_last_payout_its_share_t
         ledger.moderate(m)
     ledger.bond(0, "r", 0)
     ledger.challenge(0, "c", JURORS)
-    ledger.rule(0, [True, True, False])
+    ruled(ledger, 0, [True, True, False])
     pool, paid = 100 * P.fee * P.to_moderators // BASIS, []
     for d in range(2):
         before = {m: ledger.accounts["wallet", m] for m in JURORS}
@@ -138,7 +145,7 @@ def test_a_removed_reviews_held_earnings_split_as_its_bond_and_it_earns_no_more(
     held = ledger.accounts["held", 0]
     assert held == 70 * CENT
     ledger.challenge(0, "c", JURORS)
-    ledger.rule(0, REMOVE)
+    ruled(ledger, 0, REMOVE)
     ledger.check()
     assert ledger.net("c") == 70 * CENT + held // 2 - P.gas
     for d in range(1, P.live):
@@ -157,7 +164,7 @@ def test_a_challenged_review_settles_when_ruled_not_when_its_window_ends(ledger)
         if d == 0:
             ledger.challenge(0, "c", JURORS)
     assert 0 in ledger.live and ledger.accounts["held", 0] == 70 * CENT
-    ledger.rule(0, STAND)
+    ruled(ledger, 0, STAND)
     ledger.root(P.live, [])
     ledger.check()
     assert 0 not in ledger.live and not +ledger.locked
@@ -170,6 +177,93 @@ def test_a_challenge_is_of_a_live_review_and_one_at_a_time(ledger):
     ledger.challenge(0, "c", JURORS)
     with pytest.raises(ValueError):
         ledger.challenge(0, "d", JURORS)
-    ledger.rule(0, REMOVE)
+    ruled(ledger, 0, REMOVE)
     with pytest.raises(ValueError):
         ledger.challenge(0, "d", JURORS)
+
+
+@pytest.fixture
+def appealed(ledger):
+    """3 jurors rule review 0 removed; its reviewer funds stand, the loser, the 7 jurors' $1.40
+    plus 2x; the challenger funds remove, the winner, $1.40 plus 1x; the 7 are drawn."""
+    for m in SEVEN:
+        ledger.moderate(m)
+    ledger.challenge(0, "c", JURORS)
+    assert ledger.vote(0, REMOVE) is True
+    assert ledger.fund(0, "r", False, 10 * DOLLAR) == 420 * CENT  # takes only what it lacks
+    assert ledger.fund(0, "c", True, 280 * CENT) == 280 * CENT
+    ledger.appeal(0, SEVEN)
+    return ledger
+
+
+def test_an_appeal_overturns_a_ruling_by_the_worked_numbers(appealed):
+    """The 7 rule it stands and no one appeals. The first round's draws, incoherent by the final
+    ruling, lose their $100 locks, which with its $0.60 go to Vouch; the second's split its $1.40.
+    The reviewer gets the appeal's $7.00 less the $1.40, and $1 of the challenger's bond: it nets
+    $2.40, the challenger loses $5.40. Moderators in cents."""
+    assert appealed.vote(0, [False] * 7) is False
+    assert appealed.rule(0) == (False, SEVEN)
+    appealed.check()
+    assert appealed.net("r") == 240 * CENT - 2 * P.gas
+    assert appealed.net("c") == -540 * CENT - 2 * P.gas
+    assert {m: (appealed.net(m) + P.gas) // CENT for m in JURORS + SEVEN} == {
+        **dict.fromkeys(JURORS, -10000), **dict.fromkeys(SEVEN, 20)}
+    assert appealed.accounts["vouch",] == (100 + 60 + 30000) * CENT
+
+
+def test_after_a_final_tie_both_sides_funders_share_the_appeals_funds_by_what_each_gave(appealed):
+    """The 7 tie, one not revealed: the review stands, every revealed draw of either round is
+    coherent, and the appeal's $5.60 goes back to its funders by what each gave, the reviewer
+    $3.36 of it and the challenger $2.24. The unrevealed draw's $100 and the $1.40 go to the second
+    round's 6 others."""
+    votes = [True] * 3 + [False] * 3 + [None]
+    assert appealed.vote(0, votes) is None
+    assert appealed.rule(0) == (False, JURORS + SEVEN[:6])
+    appealed.check()
+    assert appealed.net("r") == (100 + 336 - 420) * CENT - 2 * P.gas
+    assert appealed.net("c") == -(260 + 280 - 224) * CENT - 2 * P.gas
+    share = 100 * DOLLAR // 6 + 140 * CENT // 6  # each split by draw
+    assert {m: appealed.net(m) + P.gas for m in JURORS + SEVEN} == {
+        **dict.fromkeys(JURORS, 20 * CENT), **dict.fromkeys(SEVEN[:6], share),
+        SEVEN[6]: -100 * DOLLAR}
+
+
+def test_a_side_funded_alone_wins_and_has_back_what_it_gave(ledger):
+    """3 jurors rule review 0 removed; the reviewer funds stand and the challenger only part of
+    remove: stand wins, so the 3 draws are incoherent and lose their locks to Vouch, with the
+    round's fee, and each funder has back what it gave."""
+    ledger.challenge(0, "c", JURORS)
+    ledger.vote(0, REMOVE)
+    ledger.fund(0, "r", False, 420 * CENT)
+    ledger.fund(0, "c", True, DOLLAR)
+    with pytest.raises(ValueError):
+        ledger.appeal(0, SEVEN)  # remove is not funded
+    assert ledger.rule(0) == (False, [])
+    ledger.check()
+    assert ledger.net("r") == DOLLAR - 2 * P.gas
+    assert ledger.net("c") == -260 * CENT - 2 * P.gas
+    assert ledger.accounts["vouch",] == (100 + 60 + 30000) * CENT
+
+
+def test_a_round_is_appealed_once_voted_its_loser_or_both_after_a_tie_in_the_first_half(ledger):
+    ledger.challenge(0, "c", JURORS)
+    with pytest.raises(ValueError):
+        ledger.fund(0, "r", False, DOLLAR)  # not yet voted
+    assert ledger.vote(0, [True, False, None]) is None
+    for side in True, False:  # after a tie, each side the loser
+        with pytest.raises(ValueError):
+            ledger.fund(0, "r", side, DOLLAR, late=True)
+        assert ledger.fund(0, "r", side, 10 * DOLLAR) == 420 * CENT
+        with pytest.raises(ValueError):
+            ledger.fund(0, "r", side, DOLLAR)  # already funded
+    with pytest.raises(ValueError):
+        ledger.appeal(0, SEVEN[:6])  # 2n + 1 draws
+    with pytest.raises(ValueError):
+        ledger.rule(0)  # both sides funded: it is appealed
+    ledger.appeal(0, SEVEN)
+    with pytest.raises(ValueError):
+        ledger.rule(0)  # not yet voted
+    assert ledger.vote(0, [False] * 7) is False
+    assert ledger.fund(0, "c", False, DOLLAR, late=True) == DOLLAR  # the winner may fund late
+    with pytest.raises(ValueError):
+        ledger.fund(0, "c", True, DOLLAR, late=True)

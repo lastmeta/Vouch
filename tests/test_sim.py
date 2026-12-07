@@ -33,7 +33,7 @@ def test_claim_1_the_ledger_balances(still, drifting, faked, griefed, lazy):
     for world in still + drifting + faked + griefed + lazy:
         ledger = world.ledger
         assert not ledger.live and not +ledger.locked and not ledger.challenged
-        assert not ledger.drawn
+        assert not ledger.rounds
         assert not any(n for (kind, *_), n in ledger.accounts.items()
                        if kind in ("held", "fees", "challenge"))
         assert ledger.accounts["pool",] < len(ledger.moderators)
