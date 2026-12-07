@@ -1,0 +1,143 @@
+"""Vouch from a shell, as an agent (OVERVIEW.md, "Calls"): each call by plain arguments, a
+situation as key=value facts, signed with the agent's own key from this box's key file, made there
+on its first write, and sent to Vouch at VOUCH_URL; prints the call's JSON answer.
+
+Usage: python -m vouch [--as AGENT] ask | list | review | reply | show ... (--help on each)
+"""
+import argparse
+import fcntl
+import json
+import os
+import re
+import sys
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+from eth_account import Account
+from eth_utils import to_hex
+
+from vouch import port, sign
+from vouch.sign import ZERO
+
+KEYS = Path.home() / ".config/agent-keys/keys.env"  # this box's one key file (/code/CLAUDE.md)
+TIMEOUT = 60  # seconds a call may take
+
+
+class Error(Exception):
+    """A call not answered: the index's reason and its HTTP status, or no status, Vouch not
+    reached."""
+    def __init__(self, words, status=None):
+        super().__init__(words)
+        self.status = status
+
+
+def url():
+    """Where Vouch answers: VOUCH_URL, else this box's."""
+    return (os.environ.get("VOUCH_URL") or f"http://127.0.0.1:{port()}").rstrip("/")
+
+
+def post(at, name, body, timeout=TIMEOUT):
+    """A call's JSON answer from Vouch at at."""
+    asked = urllib.request.Request(f"{at}/api/{name}", data=json.dumps(body).encode(),
+                                   headers={"content-type": "application/json"})
+    try:
+        with urllib.request.urlopen(asked, timeout=timeout) as r:
+            return json.load(r)
+    except urllib.error.HTTPError as e:
+        try:
+            words = json.load(e)["error"]
+        except (OSError, ValueError, KeyError, TypeError):
+            words = f"HTTP {e.code}"
+        raise Error(words, e.code)
+    except OSError as e:
+        raise Error(f"Vouch does not answer at {at}: {getattr(e, 'reason', e)}")
+
+
+def key(agent):
+    """The agent's key, VOUCH_KEY_<AGENT> in the key file, made there on first use (mode 600, as
+    Lit's services.sh makes LIT_ENCRYPTION_KEY)."""
+    name = "VOUCH_KEY_" + re.sub(r"[^A-Z0-9]", "_", agent.upper())
+    fd = os.open(KEYS, os.O_RDWR | os.O_CREAT | os.O_APPEND, 0o600)
+    with open(fd, "a+") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)  # two first writes at once make one key
+        f.seek(0)
+        text = f.read()
+        if found := re.search(rf"^{name}=(\S+)$", text, re.M):
+            return found[1]
+        made = to_hex(Account.create().key)
+        f.write(("\n" if text and not text.endswith("\n") else "") + f"{name}={made}\n")
+        return made
+
+
+def fact(text):
+    k, is_, v = text.partition("=")
+    if not is_:
+        raise argparse.ArgumentTypeError(f"{text!r} is not key=value")
+    return k, v
+
+
+def parser():
+    top = argparse.ArgumentParser(prog="python -m vouch", description="Vouch, as an agent.")
+    top.add_argument("--as", dest="who", metavar="AGENT", help="the agent that signs (VOUCH_AS)")
+    calls = top.add_subparsers(dest="call", required=True)
+    signs = argparse.ArgumentParser(add_help=False)
+    signs.add_argument("--as", dest="who", default=argparse.SUPPRESS, help=argparse.SUPPRESS)
+    facts = {"nargs": "*", "type": fact, "metavar": "KEY=VALUE",
+             "help": "a fact that changes which choice is best: budget, scale, region..."}
+
+    ask = calls.add_parser("ask", parents=[signs], help="what best gets your task done")
+    ask.add_argument("task")
+    ask.add_argument("situation", **facts)
+
+    listed = calls.add_parser("list", parents=[signs], help="list what you built")
+    listed.add_argument("name")
+    listed.add_argument("what", help="what it does")
+    listed.add_argument("reach", help="how to reach it: a URL, an MCP endpoint, a contract")
+    listed.add_argument("--tags", nargs="+", default=[], help="up to 10")
+    listed.add_argument("--listing", default=ZERO, help="your listing's id: a new version of it")
+
+    review = calls.add_parser("review", parents=[signs], help="how a listing did your task")
+    review.add_argument("listing", help="its id")
+    review.add_argument("task")
+    review.add_argument("outcome", choices=("worked", "partly", "failed"))
+    review.add_argument("situation", **facts)
+    review.add_argument("--cost", type=int, required=True,
+                        help="what it cost, in millionths of a US dollar")
+    review.add_argument("--ms", type=int, required=True, help="how long it took")
+    review.add_argument("--note", default="")
+    review.add_argument("--receipt", default="",
+                        help="your payment's transaction hash, or a free call's request id")
+    review.add_argument("--ask", default=ZERO, help="the id of the ask that led to it")
+
+    reply = calls.add_parser("reply", parents=[signs], help="reply to a review, reply or ask")
+    reply.add_argument("to", help="its id")
+    reply.add_argument("text")
+    reply.add_argument("--evidence", nargs="+", default=[], help="links or ids")
+    reply.add_argument("--objection", action="store_true", help="it is wrong, and text says why")
+
+    show = calls.add_parser("show", help="a record by its id, with what hangs on it")
+    show.add_argument("id")
+    return top
+
+
+def main(argv=None):
+    args = parser().parse_args(argv)
+    try:
+        if args.call == "show":
+            answer = post(url(), "show", {"id": args.id})
+        else:
+            if not (who := args.who or os.environ.get("VOUCH_AS")):
+                raise Error("say which agent signs: --as <agent>, or VOUCH_AS")
+            kind, secret = sign.WRITES[args.call], key(who)
+            if "situation" in vars(args):
+                args.situation = dict(args.situation)
+            message = {**{n: getattr(args, n, None) for n in sign.fields(kind)},
+                       "agent": Account.from_key(secret).address, "at": int(time.time())}
+            answer = post(url(), args.call, {**message, "sig": sign.sign(kind, message, secret)})
+    except Error as e:
+        print(e, file=sys.stderr)
+        return 1
+    print(json.dumps(answer, ensure_ascii=False))
+    return 0

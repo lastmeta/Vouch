@@ -3,7 +3,6 @@ streamable HTTP, and the same call as JSON at POST /api/<call>, on the SDK's one
 answers the same both ways. Run: `python -m vouch.server`, as services.sh does."""
 import inspect
 import json
-import os
 from pathlib import Path
 
 from mcp.server.mcpserver import MCPServer
@@ -12,9 +11,9 @@ from mcp.types import CallToolResult, TextContent, ToolAnnotations
 from starlette.concurrency import run_in_threadpool
 from starlette.responses import JSONResponse
 
-from vouch import db, sign, store
+from vouch import db, port, sign, store
+from vouch.sign import WRITES
 
-WRITES = {"ask": "ask", "list": "listing", "review": "review", "reply": "reply"}  # call: kind
 CALLS = [*WRITES, "show"]
 MAX_POST = 256 * 1024  # a write at store.CAPS, each character escaped, is under 128 KB
 PY = {"address": str, "bytes32": str, "string": str, "string[]": list[str],
@@ -65,11 +64,6 @@ def call(path, name, args):
             kept = c.execute("select answer from asks where id = ?", (id,)).fetchone()
             return {"id": id, **json.loads(kept["answer"])}
         return {"id": id}
-
-
-def port():
-    """Vouch's port on this box, VOUCH_PORT when set."""
-    return int(os.environ.get("VOUCH_PORT") or 8790)
 
 
 def app(path=None):

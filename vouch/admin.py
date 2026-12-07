@@ -1,17 +1,15 @@
 """Vouch run on this box (CLAUDE.md, "Run"): its index backed up, put back from a backup, and
 checked. Usage: python -m vouch.admin backup | restore <backup> | check"""
 import argparse
-import json
 import re
 import shutil
 import sqlite3
 import sys
 import time
-import urllib.error
-import urllib.request
 from datetime import datetime, timezone
 
-from vouch import db, server
+import vouch
+from vouch import cli, db
 
 BACKUP_S = 26 * 3600  # a daily backup, and two hours' grace
 KEEP = 30  # backups kept, the newest
@@ -61,7 +59,7 @@ def restore(path, name, now=None):
     if not src.exists():
         raise Error(f"No backup {name} in {backups(path)}")
     if answers():
-        raise Error(f"Stop Vouch first: it answers on :{server.port()} "
+        raise Error(f"Stop Vouch first: it answers on :{vouch.port()} "
                     "(tmux kill-session -t vouch-web)")
     aside = backups(path) / f"{stamp(time.time() if now is None else now)}-replaced"
     aside.mkdir(parents=True)
@@ -73,24 +71,17 @@ def restore(path, name, now=None):
 
 def answers(port=None):
     """Whether Vouch answers its calls on this box: show, of an id it holds no record of."""
-    asked = urllib.request.Request(f"http://127.0.0.1:{port or server.port()}/api/show",
-                                   data=b'{"id": "0x"}')
     try:
-        urllib.request.urlopen(asked, timeout=5)
-    except urllib.error.HTTPError as e:
-        try:
-            return e.code == 404 and json.loads(e.read())["error"] == "no record 0x"
-        except (OSError, ValueError, KeyError, TypeError):
-            return False
-    except OSError:
-        return False
+        cli.post(f"http://127.0.0.1:{port or vouch.port()}", "show", {"id": "0x"}, timeout=5)
+    except cli.Error as e:
+        return e.status == 404 and str(e) == "no record 0x"
     return False
 
 
 def check(path, now=None):
     """What is wrong now, one line each: Vouch not answering, its backup missing or a day old."""
     now = time.time() if now is None else now
-    problems = [] if answers() else [f"Vouch does not answer on :{server.port()}"]
+    problems = [] if answers() else [f"Vouch does not answer on :{vouch.port()}"]
     if not (made := made_backups(path)):
         problems.append("No backup yet")
     elif (old := now - made[-1][0]) > BACKUP_S:

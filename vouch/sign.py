@@ -24,6 +24,7 @@ TYPES = {
     "Ask": [("agent", "address"), ("task", "string"), ("situation", "Fact[]"), ("at", "uint64")],
 }
 KINDS = {"listing": "Listing", "review": "Review", "reply": "Reply", "ask": "Ask"}
+WRITES = {"ask": "ask", "list": "listing", "review": "review", "reply": "reply"}  # call: kind
 
 
 def fields(kind):
