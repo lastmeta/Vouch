@@ -65,6 +65,11 @@ def test_the_observer_is_bayes_over_the_day_a_rate_was_last_drawn():
         observer.day([reviews[-1]] + [(0, 0)] * (world.listings - 1))
 
 
+def lower(xs):
+    """The lower bound at 95% on their mean."""
+    return mean(xs) - Z * stdev(xs) / math.sqrt(len(xs))
+
+
 def right_share(worlds):
     """The lower bound at 95% on the mean, over worlds, of each one's share of asks where the
     reviews can tell answered with the true best."""
@@ -72,7 +77,7 @@ def right_share(worlds):
     for w in worlds:
         if pairs := [(d.best, d.told) for d in w.days if d.told is not None]:
             shares.append(mean(named == told for named, told in pairs))
-    return mean(shares) - Z * stdev(shares) / math.sqrt(len(shares))
+    return lower(shares)
 
 
 def test_claim_2_the_truth_wins_where_rates_hold_still(still):
@@ -102,7 +107,7 @@ def ahead(worlds, measure):
         of = {k: [a for a in w.agents.values() if a.kind == k and a.reviews]
               for k in ("honest", "herder")}
         gaps.append(measure(of["honest"]) - measure(of["herder"]))
-    return mean(gaps) - Z * stdev(gaps) / math.sqrt(len(gaps))
+    return lower(gaps)
 
 
 def standing(agents):
@@ -124,10 +129,53 @@ def test_claim_4_herding_loses_net(herding):
     assert ahead(herding, net) > 0
 
 
-def test_a_net_is_what_the_contracts_paid_less_gas_and_the_locked_stakes_cost(herding):
-    world = herding[0]
-    for name, agent in world.agents.items():
-        cost = world.ledger.carried[name] * Params().stake_cost // 10_000 // 365
-        assert agent.net == world.ledger.paid[name] - world.ledger.spent[name] - cost
-    assert {a.kind for a in world.agents.values()} == {"honest", "herder", "moderator"}
-    assert world.agents["m0"].reviews == 0 and world.ledger.carried["m0"]
+FAKING = World(days=200, fakes=0.3)  # 100 agents and 30 fakes of listing 0's builder, each
+# writing 'worked' of it as often as an agent writes; the share the sweep moves
+
+
+@pytest.fixture(scope="module")
+def unfaked():
+    return [run(s, world=World(**{**FAKING.__dict__, "fakes": 0})) for s in SEEDS]
+
+
+@pytest.fixture(scope="module")
+def faked():
+    return [run(s, world=FAKING) for s in SEEDS]
+
+
+@pytest.mark.xfail(strict=True, reason="each review weighs 1, so fakes outvote the honest "
+                   "reviews of a close race: the vouch owner's Weights goal")
+def test_claim_5_fakes_cost_the_truth_under_5_points(unfaked, faked):
+    gaps = [lost(h, f) for h, f in zip(unfaked, faked)]
+    assert lower([0.05 - x for x in gaps if x is not None]) > 0
+
+
+def lost(honest, fake):
+    """On the asks where the honest world's reviews can tell the true best, its share answered
+    with it less the faked world's, the same asks of the same truth; None if there are none."""
+    if told := [(h.best, f.best, h.told) for h, f in zip(honest.days, fake.days)
+                if h.told is not None]:
+        return mean((h == t) - (f == t) for h, f, t in told)
+
+
+def builder(world):
+    """Listing 0's builder's net with its fakes': what other agents paid it for uses, and what the
+    contracts paid its fakes less their gas and locked stakes' cost. Its fakes' uses it paid
+    itself."""
+    return world.sales + sum(a.net for a in world.agents.values() if a.kind == "fake")
+
+
+@pytest.mark.xfail(strict=True, reason="each review weighs 1, so fakes make listing 0 the best "
+                   "choice of more asks: the vouch owner's Weights goal")
+def test_claim_5_fakes_lose_the_builder_money(unfaked, faked):
+    assert lower([builder(h) - builder(f) for h, f in zip(unfaked, faked)]) > 0
+
+
+def test_a_net_is_what_the_contracts_paid_less_gas_and_the_locked_stakes_cost(herding, faked):
+    for world in herding[0], faked[0]:
+        for name, agent in world.agents.items():
+            cost = world.ledger.carried[name] * Params().stake_cost // 10_000 // 365
+            assert agent.net == world.ledger.paid[name] - world.ledger.spent[name] - cost
+    assert {a.kind for a in herding[0].agents.values()} == {"honest", "herder", "moderator"}
+    assert {a.kind for a in faked[0].agents.values()} == {"honest", "fake", "moderator"}
+    assert herding[0].agents["m0"].reviews == 0 and herding[0].ledger.carried["m0"]

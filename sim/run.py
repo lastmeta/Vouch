@@ -1,10 +1,13 @@
 """One world by its seed: a hidden truth that drifts, agents as scripts with no model, each day's
 asks answered by answer.py's own rank of the reviews in the index, the money moved by the ledger,
-checked at every step, each review scored by standing.py, and what the reviews can tell by the
-Bayes observer. The index takes each day's writes at its end, as its daily root.
+checked at every step, each review scored by standing.py, and what the honest reviews can tell by
+the Bayes observer. The index takes each day's writes at its end, as its daily root.
 
 The kinds of agent: an honest one writes what its use showed; a herder makes the use too, but
-writes the outcome the consensus finds likeliest; a moderator stakes for the pool."""
+writes the outcome the consensus finds likeliest; a fake is listing 0's builder's own agent, which
+pays the builder for a use and writes 'worked', as often as an agent writes; a moderator stakes for
+the pool. Fakes and prices draw apart from the rest, so a world with fakes has the same truth and
+the same askers as the world without them."""
 import random
 from collections import Counter, namedtuple
 
@@ -16,23 +19,27 @@ from sim.observe import Observer
 from sim.params import Params, World
 
 Day = namedtuple("Day", "best rates told")  # the listing named best or None, the true rates, and
-# the true best where the reviews can tell it, else None
+# the true best where the honest reviews can tell it, else None
 Agent = namedtuple("Agent", "kind reviews net standing")
-Run = namedtuple("Run", "days ledger agents")
+Run = namedtuple("Run", "days ledger agents sales")  # sales: what agents not its own paid listing
+# 0's builder for uses
 
 
 def run(seed, params=Params(), world=World()):
     """The world's days, then `live` days more with no asks, so every window closes."""
-    r = random.Random(seed)
+    r, apart = random.Random(seed), random.Random(f"{seed} apart")
     rates = [r.uniform(*world.rates) for _ in range(world.listings)]
+    price = apart.randint(*world.price)
     changes = {}
     for i in range(world.listings):
         if r.random() < world.drift:
             changes.setdefault(r.randrange(world.days), []).append((i, r.uniform(*world.rates)))
     kinds = {f"a{i}": "herder" if i < world.herders * world.agents else "honest"
              for i in range(world.agents)}
+    fakes = [f"f{i}" for i in range(round(world.fakes * world.agents))]
+    kinds.update(dict.fromkeys(fakes, "fake"))
     ledger, index, days, observer = Ledger(params), [], [], Observer(world)
-    standings, outcomes = Standings(), Counter()
+    standings, outcomes, sales = Standings(), Counter(), 0
     for m in range(world.moderators):
         kinds[f"m{m}"] = "moderator"
         ledger.moderate(f"m{m}")
@@ -46,33 +53,42 @@ def run(seed, params=Params(), world=World()):
         own = {(rv["listing"], rv["agent"]): rv["outcome"] for _, _, rs in ranked for rv in rs}
         shares = prior(outcomes)
         written = []
+
+        def write(agent, used, outcome):
+            review = len(index) + len(written)
+            ledger.bond(review, agent, d)
+            written.append({"id": review, "at": review, "listing": used, "agent": agent,
+                            "outcome": outcome, "day": d})
+            standings.write(written[-1], counts.get(used, Counter()), own.get((used, agent)),
+                            shares)
         for _ in range(world.asks):
             agent = f"a{r.randrange(world.agents)}"
             if best is not None:
                 ledger.ask(agent)
             used = best if best is not None and r.random() >= world.explore \
                 else r.randrange(world.listings)
+            sales += price if used == 0 else 0
             outcome = "worked" if r.random() < rates[used] else "failed"
             consensus = counts.get(used, Counter())
             if kinds[agent] == "herder":
                 outcome = max(OUTCOME, key=lambda o: chance(consensus, shares, o))
             if r.random() < world.review:
-                review = len(index) + len(written)
-                ledger.bond(review, agent, d)
-                written.append({"id": review, "at": review, "listing": used, "agent": agent,
-                                "outcome": outcome, "day": d})
-                standings.write(written[-1], consensus, own.get((used, agent)), shares)
+                write(agent, used, outcome)
+        for fake in fakes:
+            if apart.random() < world.asks * world.review / world.agents:
+                write(fake, 0, "worked")
         ledger.root(d, [rv["id"] for _, _, rs in ranked for rv in rs])
         ledger.check()
         standings.day()
         index += written
         outcomes.update(rv["outcome"] for rv in written)
-        observer.day([(sum(rv["outcome"] == "worked" for rv in written if rv["listing"] == i),
-                       sum(rv["listing"] == i for rv in written)) for i in range(world.listings)])
+        honest = [rv for rv in written if kinds[rv["agent"]] == "honest"]
+        observer.day([(sum(rv["outcome"] == "worked" for rv in honest if rv["listing"] == i),
+                       sum(rv["listing"] == i for rv in honest)) for i in range(world.listings)])
     for d in range(world.days, world.days + params.live):
         ledger.root(d, [])
         ledger.check()
     reviews = Counter(rv["agent"] for rv in index)
     agents = {a: Agent(kind, reviews[a], ledger.net(a), standings.of(a))
               for a, kind in kinds.items()}
-    return Run(days, ledger, agents)
+    return Run(days, ledger, agents, sales)

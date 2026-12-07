@@ -211,13 +211,14 @@ Starting points, with where each came from; the sweep moves them and this table 
 
 `sim/` holds a hidden truth, each listing's success rate at one task, some of which change once,
 on a day drawn; agents as scripts, no model: askers that use the best choice or one of their own
-and review some of their uses, honestly or as herders, and moderators staked for their pool
-(`run.py`); the contracts' money in a ledger (`ledger.py`), an agent's net being what they paid it
-less its gas and its locked stake's cost, as the uses and asks it paid for are alike for every
-kind; it ranks by `answer.py`'s own `rank`, the index taking each day's writes at its end, as its
-daily root, and scores each review by `standing.py`; and it judges a ranking by what the reviews
-can tell, by a Bayes observer (`observe.py`). Builders, challengers and the other attacks come with
-claims 5 to 10. Each claim is a test over many worlds, one a seed, at 95% (`tests/test_sim.py`).
+and review some of their uses, honestly or as herders, a builder's fakes, and moderators staked for
+their pool (`run.py`); the contracts' money in a ledger (`ledger.py`), an agent's net being what
+they paid it less its gas and its locked stake's cost, as the uses and asks it paid for are alike
+for every kind; it ranks by `answer.py`'s own `rank`, the index taking each day's writes at its
+end, as its daily root, and scores each review by `standing.py`; and it judges a ranking by what
+the honest reviews can tell, by a Bayes observer (`observe.py`). Challengers and the other attacks
+come with claims 6 to 10. Each claim is a test over many worlds, one a seed, at 95%
+(`tests/test_sim.py`).
 
 1. **The ledger balances:** every dollar paid in is paid out or held, at every step; no account in
    the contracts goes below zero, and every bond is backed by its stake.
@@ -235,9 +236,12 @@ claims 5 to 10. Each claim is a test over many worlds, one a seed, at 95% (`test
    which its weight alone holds down. Its world draws every listing's rate again once: where a
    listing holds still and is well reviewed, the consensus already knows what a review would tell,
    so herding costs it next to nothing and no score can tell the two apart there.
-5. **Fakes lose:** a builder whose own agents review it, paying itself, nets less than if it had
-   not, and the best choice is the true best within 5 points of the honest world, with fakes up
-   to the share the sweep finds and records here.
+5. **Fakes lose:** a builder whose own agents review it 'worked', each as often as an agent
+   reviews, paying it for each use with its own money, nets less, from others' uses and its fakes'
+   earnings, than in the same world without them; and on the asks where that world's reviews can
+   tell the true best, the best choice is it within 5 points as often, with fakes up to the share
+   of agents the sweep finds and records here. Fakes draw apart from the rest of the world, so the
+   two worlds have one truth and one set of askers.
 6. **Rings lose:** the same, with fakes that review each other's listings.
 7. **Griefing loses:** a challenger without evidence nets below zero, and the honest reviewer it
    targets nets at least what it would have untargeted.
