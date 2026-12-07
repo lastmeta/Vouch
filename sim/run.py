@@ -9,9 +9,11 @@ often as an agent writes, of its builder's listing, paying for the use with its 
 in a ring of builders, of the ring's other listings, with the ring's; or, in a burst, 'failed' of a
 rival's listing the day the index names it best, all at once, paying the rival with its builder's
 money; a moderator stakes for the pool and, drawn when a challenge is made, votes at its ruling by
-the policy, or, lazy, a coin each draw without reading, or, absent, never reveals; a challenger
-challenges each review its evidence shows false, the day it enters the index, and a review removed
-counts in no ranking after its ruling; a griefer, listing 0's builder's agent, challenges each
+the policy, or, lazy, a coin each draw without reading, or, absent, never reveals, or, in a cartel,
+lets the review stand where the cartel holds most of the round's draws, the cartel staking to keep
+its share of the stake; a challenger challenges each review its evidence shows false, the day it
+enters the index, appeals each round that lets it stand, or ties, the review's agent funding
+stand, and a review removed counts in no ranking after its ruling; a griefer, listing 0's builder's agent, challenges each
 'failed' review of it the day it enters the index, without evidence, to take out what hurts its
 listing; a self-challenger, listing 0's builder's agent too, challenges each of its fakes' reviews
 the day it enters the index, ahead of the challenger, one challenge being open at a time, so the
@@ -23,7 +25,7 @@ from collections import Counter, namedtuple
 from vouch.answer import OUTCOME, rank
 from vouch.standing import Standings, chance, prior
 
-from sim.court import draw, truthful, vote
+from sim.court import draw, truthful, votes
 from sim.ledger import Ledger
 from sim.observe import Observer
 from sim.params import Params, World
@@ -36,8 +38,8 @@ Run = namedtuple("Run", "days ledger agents trade index rulings")  # trade: each
 # builder's net from uses, what agents outside its ring paid it less what its fakes paid outside
 # it; index: every review written, each with whose funds paid for its use, None for its agent's
 # own, else the listing whose builder's
-Ruling = namedtuple("Ruling", "review by day removed coherent")  # a challenge's, by its
-# challenger, final that day
+Ruling = namedtuple("Ruling", "review by day removed coherent rounds")  # a challenge's, by its
+# challenger, final that day, and its rounds
 
 
 def run(seed, params=Params(), world=World()):
@@ -59,9 +61,10 @@ def run(seed, params=Params(), world=World()):
     standings, outcomes, trade = Standings(), Counter(), [0] * world.listings
     rulings, removed, due = [], set(), {}  # due: each day's challenges to rule
     for m in range(world.moderators):
-        kinds[f"m{m}"] = "lazy" if m < world.lazy else (
-            "absent" if m < world.lazy + world.absent else "moderator")
+        kinds[f"m{m}"] = "lazy" if m < world.lazy else "absent" if m < world.lazy + world.absent \
+            else "cartel" if m < world.lazy + world.absent + world.cartel else "moderator"
         ledger.moderate(f"m{m}")
+    cartel = [m for m, kind in kinds.items() if kind == "cartel"]
     if world.challenger:
         kinds["c0"] = "challenger"
     if world.griefer:
@@ -70,16 +73,32 @@ def run(seed, params=Params(), world=World()):
         kinds["s0"] = "self-challenger"
 
     def rule(d):
+        """The day's due rounds voted. One that lets a review the challenger's evidence shows
+        false stand, or ties, is appealed, the challenger funding remove and the review's agent
+        stand, its next round drawn, due `court` days on; the rest ruled for good. Then the cartel
+        stakes what keeps its share of the stake, each of it out staking again."""
         for rv in due.pop(d, ()):
-            by = ledger.challenged[rv["id"]]
-            ledger.vote(rv["id"], [vote(kinds[m], rv, court)
-                                   for m in ledger.rounds[rv["id"]][-1].draws])
+            by, rounds = ledger.challenged[rv["id"]], ledger.rounds[rv["id"]]
+            last = rounds[-1]
+            if ledger.vote(rv["id"], votes(kinds, rv, last.draws, court)) is not True \
+                    and by == "c0":
+                ledger.fund(rv["id"], by, True, ledger.lacks(last, True))
+                ledger.fund(rv["id"], rv["agent"], False, ledger.lacks(last, False))
+                ledger.appeal(rv["id"], draw(ledger, 2 * len(last.draws) + 1, court))
+                due.setdefault(d + params.court, []).append(rv)
+                continue
             gone, coherent = ledger.rule(rv["id"])
-            rulings.append(Ruling(rv["id"], by, d, gone, coherent))
+            rulings.append(Ruling(rv["id"], by, d, gone, coherent, rounds))
             if gone:
                 removed.add(rv["id"])
                 standings.remove(rv)
                 outcomes[rv["outcome"]] -= 1
+        others = sum(ledger.accounts["moderator", m] for m in ledger.moderators
+                     if kinds[m] != "cartel")
+        for m in cartel:
+            short = others // (world.moderators - world.cartel) - ledger.accounts["moderator", m]
+            if short > 0 or m not in ledger.moderators:
+                ledger.moderate(m, max(0, short))
     for d in range(world.days):
         for i, rate in changes.get(d, ()):
             rates[i] = rate
@@ -131,7 +150,7 @@ def run(seed, params=Params(), world=World()):
                 "c0" if world.challenger and not truthful(rv) else "g0" if (
                     world.griefer and rv["listing"] == 0 and rv["outcome"] == "failed") else None)
             if by:
-                ledger.challenge(rv["id"], by, draw(ledger, params, court))
+                ledger.challenge(rv["id"], by, draw(ledger, params.jurors, court))
                 due.setdefault(d + params.court, []).append(rv)
         honest = [rv for rv in written if kinds[rv["agent"]] == "honest"]
         observer.day([(sum(rv["outcome"] == "worked" for rv in honest if rv["listing"] == i),

@@ -64,11 +64,15 @@ class Ledger:
         money = sum(self.accounts[kind, owner] for kind in ("wallet", "stake", "moderator"))
         return money + self.asked[owner] - self.carried[owner] * self.p.stake_cost // BASIS // 365
 
-    def moderate(self, m):
-        """A moderator stakes the least it may, by a transaction."""
+    def moderate(self, m, amount=0):
+        """A moderator stakes `amount` more, by a transaction, and one not staked at least
+        `moderator_min`, what open rounds still lock of its stake staked again with it."""
+        if m not in self.moderators:
+            amount = max(amount, self.p.moderator_min)
+            self.moderators.append(m)
+            self.leaving.discard(m)
         self.move(("wallet", m), ("gas",), self.p.gas)
-        self.move(("wallet", m), ("moderator", m), self.p.moderator_min)
-        self.moderators.append(m)
+        self.move(("wallet", m), ("moderator", m), amount)
 
     def ask(self, asker):
         """The asker pays the fee for an answer that named a best choice."""

@@ -26,11 +26,11 @@ def drifting():
     return [run(s, world=HONEST) for s in SEEDS]
 
 
-def test_claim_1_the_ledger_balances(still, drifting, faked, griefed, lazy):
+def test_claim_1_the_ledger_balances(still, drifting, faked, griefed, lazy, cartels):
     """Each run checked it at every step; once the last window closed, all that was earned or
     bonded was paid out or freed, every challenge was ruled, and the contracts hold only stakes,
     none of a moderator unstaked, and the pool's rounding."""
-    for world in still + drifting + faked + griefed + lazy:
+    for world in still + drifting + faked + griefed + lazy + cartels:
         ledger = world.ledger
         assert not ledger.live and not +ledger.locked and not ledger.challenged
         assert not ledger.rounds and not +ledger.drawn and not ledger.leaving
@@ -318,3 +318,42 @@ def test_each_agent_has_its_kind_and_its_net_by_the_ledger(herding, attack, fake
     if attack.self_challenger:
         assert faked[0].agents["s0"].builder == 0
     assert herding[0].agents["m0"].reviews == 0 and herding[0].ledger.carried["m0"]
+
+
+CARTELS = replace(FAKING, cartel=2)  # of the 5 moderators, m0 and m1 let each fake's review stand
+# where they hold most of a round's draws, and stake to keep 2 of 5 of the stake
+
+
+@pytest.fixture(scope="module")
+def cartels():
+    return [run(s, world=CARTELS) for s in SEEDS]
+
+
+def test_a_cartel_holds_2_of_5_of_the_stake_all_the_world(cartels):
+    """Each day it stakes what keeps it so, each of it out staking again once none of its draws is
+    open: its share of the draws, by stake, in each half of the world."""
+    for w in cartels:
+        for half in True, False:
+            draws = [m for r in w.rulings if (r.day < CARTELS.days / 2) == half
+                     for rd in r.rounds for m in rd.draws]
+            assert 0.35 < mean(w.agents[m].kind == "cartel" for m in draws) < 0.45
+
+
+def test_the_challenger_appeals_each_round_that_lets_a_fakes_review_stand_and_the_fake_defends(
+        cartels):
+    """A round that ruled it stands, or tied, the challenger funded remove and the fake stand, and
+    the next round drew 2n + 1 jurors, `court` days more; a round that removed it was final."""
+    for w in cartels:
+        assert any(len(r.rounds) > 1 for r in w.rulings)
+        for r in w.rulings:
+            rv = w.index[r.review]
+            assert r.day == rv["day"] + len(r.rounds) * P.court
+            for a, b in zip(r.rounds, r.rounds[1:]):
+                assert a.ruling is not True and len(b.draws) == 2 * len(a.draws) + 1
+                assert (set(a.funds[True]), set(a.funds[False])) == ({"c0"}, {rv["agent"]})
+
+
+def test_claim_10_a_cartel_under_half_the_stake_rules_under_5_percent_of_challenges_wrong(
+        cartels):
+    """Every challenge is of a fake's review, so a final ruling that lets one stand is wrong."""
+    assert lower([0.05 - mean(not r.removed for r in w.rulings) for w in cartels]) > 0

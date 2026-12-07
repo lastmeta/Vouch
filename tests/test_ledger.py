@@ -167,6 +167,27 @@ def test_an_unstaked_moderators_rest_comes_back_once_no_open_round_has_it_drawn(
     assert halved.accounts["moderator", "m2"] == 0
 
 
+def test_a_moderator_stakes_more_and_one_unstaked_stakes_again_with_what_open_rounds_lock(
+        halved):
+    """m0 stakes $20 more, by a transaction. m2, unstaked by the first ruling with $50 locked by
+    the second, stakes again at once: drawn again, its $50 staked with its new $100, the second
+    ruling's penalty taking $50 of the $150 and leaving it staked, nothing back to its wallet."""
+    halved.moderate("m0", 20 * DOLLAR)
+    assert halved.accounts["moderator", "m0"] == 120 * DOLLAR
+    assert halved.net("m0") == -2 * P.gas
+    halved.bond(1, "r", 0)
+    for review in 0, 1:
+        halved.challenge(review, "c", JURORS)
+    ruled(halved, 0, [True, True, False])
+    halved.moderate("m2")
+    assert halved.moderators == JURORS and halved.accounts["moderator", "m2"] == 150 * DOLLAR
+    ruled(halved, 1, [True, True, False])
+    halved.check()
+    assert halved.moderators == JURORS and not halved.leaving
+    assert halved.accounts["moderator", "m2"] == 100 * DOLLAR
+    assert halved.net("m2") == -100 * DOLLAR - 2 * P.gas
+
+
 def test_the_pool_skips_a_moderator_incoherent_since_its_last_payout_its_share_to_the_rest(
         halved):
     """With `alpha` a half, m0, coherent twice where m2 was not, has $150, and m2, left $50, is

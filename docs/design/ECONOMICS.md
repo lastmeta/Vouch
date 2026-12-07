@@ -85,8 +85,9 @@ reviews is never grounds: a true minority report is the evidence Vouch exists to
 The court is Kleros's, in its newest contracts (`kleros-v2`, `KlerosCore.sol` and
 `DisputeKitClassic.sol`), with one court.
 
-- A moderator stakes at least `moderator_min`. Unstaking waits `unstake_delay`, so a moderator
-  cannot leave ahead of a penalty (UMA's one week).
+- A moderator stakes at least `moderator_min`, and may stake more, or again once unstaked, at any
+  time, what open rounds still lock of its stake staked with it. Unstaking waits `unstake_delay`,
+  so a moderator cannot leave ahead of a penalty (UMA's one week).
 - A challenge draws `jurors` at random, weighted by stake, when it is made, and one moderator may
   be drawn more than once, a vote for each draw. Each draw locks `alpha * moderator_min` of its
   stake till the ruling, past what the stake holds free if it must, as kleros-v2 draws.
@@ -261,11 +262,15 @@ herder's outcome false, so standing, not a challenge, is what catches it (claim 
 ring's and a burst's are paid with a builder's funds, the listing's own, the ring's or a rival's, so
 none is at arm's length. A challenger challenges each review its evidence shows false the day it
 enters the index, its jurors drawn by stake then. An honest juror votes by the policy, a lazy one a
-coin each draw without reading, an absent one never reveals, and the ruling is final `court` days
-on, a day for each of evidence, commit, reveal and appeal, as no agent funds an appeal; the ledger
+coin each draw without reading, an absent one never reveals, and a cartel's members, knowing each
+other's draws, let the review stand where they hold most of a round's draws, else vote the policy,
+as a vote they cannot win would only lose their locks; a cartel stakes to keep its share of the
+stake, each of it unstaked staking again at once. A round is voted `court` days after it is drawn,
+a day for each of evidence, commit, reveal and appeal; one that lets a review the challenger's
+evidence shows false stand, or ties, the challenger appeals, funding remove, and the review's
+agent funds stand, so the next round draws `2n + 1`; a round no one appeals is final. The ledger
 moves the money as "Challenging", "Moderating" and "Appeals" say (`tests/test_ledger.py`, their
-worked numbers). A griefer, a
-builder's own agent, challenges each 'failed' review of its builder's listing the day it enters the
+worked numbers). A griefer, a builder's own agent, challenges each 'failed' review of its builder's listing the day it enters the
 index, to take out what hurts it, with no evidence the review is false; with every juror honest,
 each such challenge stands. A self-challenger, a builder's own agent too, challenges each of its
 fakes' reviews the day it enters the index, ahead of the challenger, as a review takes one

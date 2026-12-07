@@ -47,6 +47,8 @@ class World:
     moderators: int = 5
     lazy: int = 0  # of the moderators, those that vote a coin each draw, without reading
     absent: int = 0  # of the moderators after the lazy ones, those that never reveal a vote
+    cartel: int = 0  # of the moderators after the absent ones, those that let each review stand
+    # where they hold most of a round's draws, and stake to keep their share of the stake
     challenger: bool = True  # with it, an agent challenges each review its evidence shows false
     griefer: bool = False  # with it, listing 0's builder's agent challenges each 'failed' review
     # of it, without evidence
