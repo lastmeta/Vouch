@@ -178,8 +178,8 @@ Satori scores its predictors (central `src/scripts/skills.py`), with one change 
   reviews' worth of the whole index's outcome shares as its prior (a Dirichlet prior), each share
   smoothed by Laplace's add-one so no outcome starts impossible. With `r` added, in place of its
   agent's own counted review of `L`, it predicts again. Once the next `peers` reviews of `L` that
-  match `r`, by other agents with checked receipts, written after the daily root that took `r` in,
-  are in, `r`'s gain is the mean, over them, of
+  match `r`, by trusted agents with checked receipts, written after the daily root that took `r`
+  in, are in, `r`'s gain is the mean, over them, of
   the log of the probability the prediction with `r` gave their outcome less the log of the
   probability the one without `r` gave it. This is the logarithmic scoring rule's gain, as a market
   scoring rule pays a trader who moves the price, and the logarithmic Peer Truth Serum (Radanovic
@@ -188,21 +188,24 @@ Satori scores its predictors (central `src/scripts/skills.py`), with one change 
 - **Its peers come after it.** The prediction with `r` is first in the index at the root that
   takes `r` in, so `r` is scored on the uses written after it, as a market scoring rule scores a
   trade on the outcome that follows it; reviews written the same day are none of each other's
-  peers. Agents that write at once without seeing each other could be one builder's fakes, a
-  burst, and each would have the others as its peers. Fakes that write over days are each other's
-  peers still: a laundered fake is an identity no chain trace ties to its builder, and no
-  reputation that treats every identity alike can be proof against them (Cheng and Friedman).
-  The field's way around it is trust from a root the attacker cannot make, a seed or each asker's
-  own payments (Anduin's), which Vouch has not taken: weighing peers by standing, from a seed of a
-  twentieth of the agents, flattened every standing to a half and the herders' with it. Nor can what
-  a new agent's review weighs hold them down. The influence limiter (Resnick and Sami) starts each
-  identity at `e^-lambda` and grows it by the information its reviews add, but a review of a listing
-  whose consensus is right adds next to none: there a lie scores about 0.04 below the truth, against
-  a spread of 1.3 a review. Honest identities and fakes stay at the start alike, so the fakes keep
-  their share of the evidence and the index only loses certainty, the cost the field proves no such
-  index escapes: one that `n` identities cannot harm by more than `c` discards `log(n/c)` of each
-  honest rater's information (Resnick and Sami 2008), and most of Vouch's raters write a review or
-  two.
+  peers.
+- **Trusted agents.** Were any agent's uses peers, fakes that write over days would be each
+  other's: a laundered fake is an identity no chain trace ties to its builder, and no reputation
+  that treats every identity alike can be proof against them (Cheng and Friedman). So a review's
+  peers are trusted agents' uses alone: Vouch's own agents, whose keys it knows, the field's trust
+  from a root no attacker can make, as TrustRank's seeds are pages a person judged good (Gyongyi,
+  Garcia-Molina and Pedersen 2004). A trusted agent stands at 1 and its reviews are never scored:
+  they are the labels the others' are scored on. Trust stops there, one hop: labels weighing their
+  authors' standing let fakes that scored near a half, as the honest do, label each other again.
+  Not each asker's own payments (Anduin's): a builder controls the listing its fakes pay, that
+  trust ranks by spend, and a new asker has none. Nor can what a new agent's review weighs hold
+  fakes down. The influence limiter (Resnick and Sami) starts each identity at `e^-lambda` and
+  grows it by the information its reviews add, but a review of a listing whose consensus is right
+  adds next to none: there a lie scores about 0.04 below the truth, against a spread of 1.3 a
+  review. Honest identities and fakes stay at the start alike, so the fakes keep their share of
+  the evidence and the index only loses certainty, the cost the field proves no such index
+  escapes: one that `n` identities cannot harm by more than `c` discards `log(n/c)` of each honest
+  rater's information (Resnick and Sami 2008), and most of Vouch's raters write a review or two.
 - **In one review's share.** `r` scores its gain times the consensus's count without it, its
   reviews and the prior's pseudo-counts. One review moves a consensus of `n` by about `1/n`, so the
   gain's spread falls as `1/n`, a hundredfold from a listing of a few reviews to one of a hundred,
@@ -225,20 +228,21 @@ Satori scores its predictors (central `src/scripts/skills.py`), with one change 
 - **As a weight:** `standing` is the posterior probability that the agent's mean score is above
   zero, `Phi(mean / sd)`. A new agent weighs 0.5; one whose reviews keep proving right nears 1;
   one whose reviews keep being contradicted, or that repeats the consensus as things change,
-  nears 0. It is the same in any units.
+  nears 0. It is the same in any units. A trusted agent's is 1.
 - A removed review scores as if every later use had contradicted it, and from then on is the peer
   of no review not yet scored.
 - Standing is computed from outcomes only. A review's cost and time are facts its receipt can show
   false, so a misstated one is a challenge's to settle.
 
 Built: a review's score and an agent's standing, kept as reviews come in and learned once a day
-(`vouch/standing.py`), a weight in the sim's rank and fee split, not yet the index's. Claim 4's two
-tests are green. Fakes write first each day, as an attacker times them against the score, so a
-fake's peers on later days are its builder's other fakes where it has them; a burst takes more of
-the truth writing last (`World.first`), its failures then its rival's newest reviews, where the
-change test reads them. Traced, a burst's fakes stand below the honest, their reviews removed;
-laundered, they stand above, and fakes that write over days level with them. Every new agent weighs
-a half, so claims 5's to 7's truth tests are red, as are their money tests over laundered fakes.
+(`vouch/standing.py`), its peers the uses of a fifth of the agents, trusted (`World.trusted`), a
+weight in the sim's rank and fee split, not yet the index's. Claim 4's two tests are green. Fakes
+write first each day, as an attacker times them against the score; a burst takes more of the truth
+writing last (`World.first`), its failures then its rival's newest reviews, where the change test
+reads them before trusted uses of the rival score them. Traced, fakes and rings cost the truth
+under 5 points. Laundered, the honest stand above them by about 0.02 and 0.03, too little to hold
+them down: they tip close races and pay their builders, so claims 5 to 7's truth tests over
+laundered fakes and bursts are red, as are their money tests over laundered fakes.
 
 ## Parameters
 
@@ -255,6 +259,7 @@ Starting points, with where each came from; the sweep moves them and this table 
 | `receipt_free`, `receipt_none`, `unbonded` | 0.5, 0.25, 0.5 | a guess for the sweep |
 | `delta` | 5% | the change test's chance of a false alarm, at the Wilson interval's 95%; Besson et al. take `1/sqrt(T)` for a known horizon `T`, which Vouch has not |
 | `peers` | 5 | enough later uses to cut a single use's noise |
+| `trusted` | a fifth of the agents | Vouch's own; laundered fakes and rings take 1 and 5 points of the truth, at a tenth or a twentieth 9 to 19 |
 | `prior_count` | 2 | a weak prior, as Laplace's |
 | standing's variances | 1, 1, learned | Satori's `BayesianScorerConfig` defaults |
 | `moderator_min` | $100 | a guess for the sweep |
@@ -271,7 +276,7 @@ Starting points, with where each came from; the sweep moves them and this table 
 
 `sim/` holds a hidden truth, each listing's success rate at one task, some of which change once, on
 a day drawn; agents as scripts, no model: askers that use the best choice or one of their own and
-review some of their uses, honestly or as herders, builders' fakes, alone, in a ring or in a burst,
+review some of their uses, honestly, a fifth of them trusted, or as herders, builders' fakes, alone, in a ring or in a burst,
 writing first or last each day, their funds traced to their builder or laundered, builders'
 griefers, self-challengers and bribers, and moderators staked for their pool, honest, lazy, absent,
 in a cartel or bribable (`run.py`); the contracts' money in a ledger (`ledger.py`), an agent's net
@@ -428,6 +433,9 @@ the chain's trace makes fakes no court can see, which weight alone must hold dow
   system", arXiv 2611.05586, 2026: settled x402 payments as a graph, each buyer's ranking a max
   flow from the providers it paid, an attacker's capped by what it paid the honest whatever its
   sybils, read 12-07 through a fetching agent, to its section 5.3.
+- Gyongyi, Garcia-Molina and Pedersen, "Combating Web Spam with TrustRank", VLDB 2004: a seed of
+  pages a person judged good, trust flowing from it along links, dampened, on approximate
+  isolation, good pages seldom pointing to bad, read 12-07 in its PDF.
 - Satori central, `src/scripts/skills.py`: `compute_bayesian_posterior` and
   `estimate_hyperparameters`.
 - Besson, Kaufmann, Maillard and Seznec, "Efficient Change-Point Detection for Tackling

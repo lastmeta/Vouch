@@ -4,26 +4,27 @@ standing that day by standing.py, which scores each review, the fees split by th
 money moved by the ledger, checked at every step, and what the honest reviews can tell by the Bayes
 observer. The index takes each day's writes at its end, as its daily root.
 
-The kinds of agent: an honest one writes what its use showed; a herder makes the use too, but writes
-the outcome the consensus finds likeliest; a fake is a builder's own agent, which writes 'worked' as
-often as an agent writes, of its builder's listing, paying for the use with its builder's money, or
-in a ring of builders, of the ring's other listings, with the ring's; or, in a burst, 'failed' of a
-rival's listing the day the index names it best, all at once, paying the rival with its builder's
-money; a moderator stakes for the pool and, drawn when a challenge is made, votes at its ruling by
-the policy, or, lazy, a coin each draw without reading, or, absent, never reveals, or, in a cartel,
-lets the review stand where the cartel holds most of the round's draws, or, bribable, votes stand
-where a briber promises it P + epsilon, the cartel and the bribable staking to keep their share of
-the stake; a briber, listing 0's builder's agent, promises each juror that votes its fakes'
-reviews stand P + epsilon if one is removed, and pays it then; a challenger challenges each review
-its evidence shows false, the day it enters the index, appeals each round that lets it stand, or
-ties, the review's agent funding stand, and a review removed counts in no ranking after its
-ruling; a griefer, listing 0's builder's agent, challenges each 'failed' review of it the day it
-enters the index, without evidence, to take out what hurts its listing; a self-challenger,
-listing 0's builder's agent too, challenges each of its fakes' reviews the day it enters the
-index, ahead of the challenger, one challenge being open at a time, so the winner's half comes
-back to its builder. A builder may launder its fakes' funds past the chain's trace, so their
-reviews show none and no court sees them. Fakes, prices and the court draw apart from the rest, so
-a world with fakes or a griefer has the same truth and the same askers as the world without them."""
+The kinds of agent: an honest one writes what its use showed; a trusted one is honest, one of
+Vouch's own, its standing 1 and its uses the only ones others' reviews are scored on; a herder makes
+the use too, but writes the outcome the consensus finds likeliest; a fake is a builder's own agent,
+which writes 'worked' as often as an agent writes, of its builder's listing, paying for the use with
+its builder's money, or in a ring of builders, of the ring's other listings, with the ring's; or, in
+a burst, 'failed' of a rival's listing the day the index names it best, all at once, paying the
+rival with its builder's money; a moderator stakes for the pool and, drawn when a challenge is made,
+votes at its ruling by the policy, or, lazy, a coin each draw without reading, or, absent, never
+reveals, or, in a cartel, lets the review stand where the cartel holds most of the round's draws,
+or, bribable, votes stand where a briber promises it P + epsilon, the cartel and the bribable
+staking to keep their share of the stake; a briber, listing 0's builder's agent, promises each juror
+that votes its fakes' reviews stand P + epsilon if one is removed, and pays it then; a challenger
+challenges each review its evidence shows false, the day it enters the index, appeals each round
+that lets it stand, or ties, the review's agent funding stand, and a review removed counts in no
+ranking after its ruling; a griefer, listing 0's builder's agent, challenges each 'failed' review of
+it the day it enters the index, without evidence, to take out what hurts its listing; a
+self-challenger, listing 0's builder's agent too, challenges each of its fakes' reviews the day it
+enters the index, ahead of the challenger, one challenge being open at a time, so the winner's half
+comes back to its builder. A builder may launder its fakes' funds past the chain's trace, so their
+reviews show none and no court sees them. Fakes, prices and the court draw apart from the rest, so a
+world with fakes or a griefer has the same truth and the same askers as the world without them."""
 import random
 from array import array
 from collections import Counter, namedtuple
@@ -60,14 +61,16 @@ def run(seed, params=Params(), world=World()):
     for i in range(world.listings):
         if r.random() < world.drift:
             changes.setdefault(r.randrange(world.days), []).append((i, r.uniform(*world.rates)))
-    kinds = {f"a{i}": "herder" if i < world.herders * world.agents else "honest"
+    kinds = {f"a{i}": "herder" if i < world.herders * world.agents else
+             "trusted" if i >= world.agents - world.trusted * world.agents else "honest"
              for i in range(world.agents)}
     builders = {f"f{i}": i % world.ring  # each fake's builder's listing
                 for i in range(world.ring * round(world.fakes * world.agents))}
     kinds.update(dict.fromkeys(builders, "fake"))
     writers = list(kinds)
     ledger, index, days, observer = Ledger(params), [], [], Observer(world)
-    standings, outcomes, trade = Standings(), Counter(), [0] * world.listings
+    standings = Standings(frozenset(a for a, kind in kinds.items() if kind == "trusted"))
+    outcomes, trade = Counter(), [0] * world.listings
     rulings, removed, due = [], set(), {}  # due: each day's challenges to rule
     order = ["lazy"] * world.lazy + ["absent"] * world.absent + ["cartel"] * world.cartel \
         + ["bribable"] * world.bribable
@@ -179,7 +182,7 @@ def run(seed, params=Params(), world=World()):
             if by:
                 ledger.challenge(rv["id"], by, draw(ledger, params.jurors, court))
                 due.setdefault(d + params.court, []).append(rv)
-        honest = [rv for rv in written if kinds[rv["agent"]] == "honest"]
+        honest = [rv for rv in written if kinds[rv["agent"]] in ("honest", "trusted")]
         observer.day([(sum(rv["outcome"] == "worked" for rv in honest if rv["listing"] == i),
                        sum(rv["listing"] == i for rv in honest)) for i in range(world.listings)])
     for d in range(world.days, world.days + params.live):

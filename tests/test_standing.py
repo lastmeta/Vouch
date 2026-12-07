@@ -112,38 +112,56 @@ def review(i, agent, outcome="worked", listing="L", day=None):
             "day": i if day is None else day}
 
 
-def test_a_review_scores_once_the_next_uses_of_its_listing_by_other_agents_are_in():
-    """Its own agent's later reviews and other listings' are not its peers; with it, its consensus
-    holds it in place of its agent's own counted review."""
+TRUSTED = {f"p{i}" for i in range(PEERS)} | {"q"}  # the agents whose later uses score others'
+
+
+def test_a_review_scores_once_the_next_uses_of_its_listing_by_trusted_agents_are_in():
+    """Its own agent's later reviews, an untrusted agent's and other listings' are not its peers;
+    with it, its consensus holds it in place of its agent's own counted review."""
     shares = prior(["worked", "failed"])
-    standings = Standings()
+    standings = Standings(TRUSTED)
     counts = Counter(worked=3, failed=1)
     standings.write(review(0, "a", "failed"), counts, "worked", shares)
     standings.write(review(1, "a", "worked"), counts, "failed", shares)
     standings.write(review(2, "b", "worked", listing="M"), Counter(), None, shares)
+    standings.write(review(3, "b", "failed"), counts, None, shares)
     later = ["worked", "failed", "worked", "worked"]
     for i, outcome in enumerate(later):
-        standings.write(review(3 + i, f"p{i}", outcome), counts, None, shares)
+        standings.write(review(4 + i, f"p{i}", outcome), counts, None, shares)
     assert "a" not in standings.skills
-    standings.write(review(7, "p4", "failed"), counts, None, shares)
+    standings.write(review(8, "p4", "failed"), counts, None, shares)
     peers = later + ["failed"]
     scores = [score(counts, Counter(worked=2, failed=2), peers, shares),
               score(counts, Counter(worked=4), peers, shares)]
     assert standings.skills["a"] == pytest.approx((sum(scores), sum(s * s for s in scores), 2))
-    assert "p0" not in standings.skills
+    assert set(standings.skills) == {"a", "b"}
 
 
-def test_reviews_written_the_same_day_are_none_of_each_others_peers():
-    """A burst: six agents write 'failed' on day 0, none a peer of another; each scores on the
-    uses written after its day, the five of day 1 (ECONOMICS.md, "Its peers come after it")."""
+def test_a_trusted_agent_stands_at_1_and_its_reviews_are_never_scored():
+    """Its reviews are the labels others' are scored on (ECONOMICS.md, "Trusted agents")."""
     shares, counts = prior(["worked", "failed"]), Counter(worked=3, failed=1)
-    standings = Standings()
+    standings = Standings(TRUSTED)
+    standings.write(review(0, "q", "failed"), counts, None, shares)
+    for i in range(PEERS):
+        standings.write(review(1 + i, f"p{i}", "worked"), counts, None, shares)
+    assert standings.skills == {} and standings.waiting["L"] == []
+    assert standings.of("q") == 1.0 and standings.of("a") == 0.5
+
+
+def test_a_use_written_the_same_day_as_a_review_is_none_of_its_peers():
+    """Six agents write 'failed' on day 0, a burst, and trusted agents use the listing that day
+    too; each review scores on the trusted uses written after its day, the five of day 1
+    (ECONOMICS.md, "Its peers come after it")."""
+    shares, counts = prior(["worked", "failed"]), Counter(worked=3, failed=1)
+    standings = Standings(TRUSTED)
     for i in range(PEERS + 1):
         standings.write(review(i, f"f{i}", "failed", day=0), counts, None, shares)
+    for i in range(PEERS):
+        standings.write(review(PEERS + 1 + i, f"p{i}", "failed", day=0), counts, None, shares)
     assert standings.skills == {}
     later = ["worked", "worked", "failed", "worked", "worked"]
     for i, outcome in enumerate(later):
-        standings.write(review(10 + i, f"p{i}", outcome, day=1), counts, None, shares)
+        standings.write(review(20 + i, f"p{i}", outcome, day=1), counts, None, shares)
     x = score(counts, counts + Counter(["failed"]), later, shares)
     assert standings.skills == {f"f{i}": pytest.approx((x, x * x, 1)) for i in range(PEERS + 1)}
 
@@ -167,12 +185,13 @@ def test_a_removed_review_scores_as_if_every_later_use_contradicted_it():
     """Whether it still waits for its peers or has scored, its score becomes that, once, in place
     of any it had."""
     shares, counts = prior(["worked", "failed"]), Counter(worked=3, failed=1)
-    standings = Standings()
+    standings = Standings(TRUSTED)
     scored, waiting = review(0, "a", "worked"), review(1, "b", "failed")
     standings.write(scored, counts, None, shares)
     standings.write(waiting, counts, None, shares)
+    standings.write(review(2, "q", "worked", day=1), counts, None, shares)  # a's peer, not b's
     for i in range(PEERS - 1):
-        standings.write(review(2 + i, f"p{i}", "worked"), counts, None, shares)
+        standings.write(review(3 + i, f"p{i}", "worked"), counts, None, shares)
     assert "a" in standings.skills and "b" not in standings.skills
     standings.remove(scored)
     standings.remove(waiting)
@@ -184,9 +203,9 @@ def test_a_removed_review_scores_as_if_every_later_use_contradicted_it():
 
 def test_a_removed_review_is_a_peer_of_no_review_still_waiting():
     shares, counts = prior(["worked", "failed"]), Counter(worked=3, failed=1)
-    standings = Standings()
+    standings = Standings(TRUSTED)
     standings.write(review(0, "a", "worked"), counts, None, shares)
-    gone = review(1, "f", "worked")
+    gone = review(1, "q", "worked")
     standings.write(gone, counts, None, shares)
     standings.remove(gone)
     peers = ["failed", "worked", "failed", "failed", "worked"]

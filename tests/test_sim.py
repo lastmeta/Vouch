@@ -128,13 +128,24 @@ def best(world, d, weigh=True, keep=False):
     return ranked[0][1] if ranked and ranked[0][0] > 0 else None
 
 
-def test_each_days_best_weighs_each_review_by_its_authors_standing_that_day(herding):
-    """Each agent that writes stands at a half on the first day, none of its reviews scored, and
-    most stand apart by the last; weighing each review 1, some day's best would differ."""
+def test_the_last_fifth_of_agents_are_trusted_and_each_stands_at_1_every_day(herding):
+    """Vouch's own, honest, their keys known (ECONOMICS.md, "Trusted agents")."""
     w = herding[0]
-    writers = [a for a in w.agents.values() if a.kind in ("honest", "herder")]
-    assert len(w.days[0].standing) == len(writers) and set(w.days[0].standing) == {0.5}
-    assert len(set(w.days[-1].standing)) > len(writers) / 2
+    trusted = [i for i, a in enumerate(w.agents.values()) if a.kind == "trusted"]
+    assert [list(w.agents)[i] for i in trusted] == [f"a{i}" for i in range(80, 100)]
+    assert all(day.standing[i] == 1 for day in w.days for i in trusted)
+
+
+def test_each_days_best_weighs_each_review_by_its_authors_standing_that_day(herding):
+    """Each untrusted agent that writes stands at a half on the first day, none of its reviews
+    scored, and most stand apart by the last; weighing each review 1, some day's best would
+    differ."""
+    w = herding[0]
+    writers = [a.kind for a in w.agents.values() if a.kind in ("honest", "herder", "trusted")]
+    assert len(w.days[0].standing) == len(writers)
+    untrusted = [i for i, kind in enumerate(writers) if kind != "trusted"]
+    assert {w.days[0].standing[i] for i in untrusted} == {0.5}
+    assert len({w.days[-1].standing[i] for i in untrusted}) > len(untrusted) / 2
     assert [best(w, d) for d in range(len(w.days))] == [day.best for day in w.days]
     assert any(best(w, d, weigh=False) != day.best for d, day in enumerate(w.days))
 
@@ -194,12 +205,13 @@ def test_fakes_review_their_builders_listing_or_in_a_ring_only_the_others_or_bur
         assert all(own) if len(ring) == 1 else not any(own)
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "a laundered fake's reviews count for good, a ring's or a burst's till their ruling, and "
-    "standing does not hold them down while fakes are each other's peers; traced fakes, which it "
-    "does hold down, still swing close races, each honest review weighing about a half: the vouch "
-    "owner's Weights goal"))
-def test_fakes_cost_the_truth_under_5_points(attack, unfaked, faked):
+def test_fakes_cost_the_truth_under_5_points(request, attack, unfaked, faked):
+    if attack.laundered or attack.burst:
+        request.applymarker(pytest.mark.xfail(strict=True, reason=(
+            "a laundered fake's reviews count for good, weighing about what an untrusted honest "
+            "one does till trusted uses score them, enough to swing close races; a burst's count "
+            "till their ruling, or for good laundered, and the change test reads them as their "
+            "rival's change before standing holds them down: the vouch owner's Weights goal")))
     gaps = [lost(h, f) for h, f in zip(unfaked, faked)]
     assert lower([0.05 - x for x in gaps if x is not None]) > 0
 
@@ -229,8 +241,9 @@ def builder(world, listing):
 def test_fakes_lose_each_builder_money(request, attack, unfaked, faked):
     if attack.laundered:
         request.applymarker(pytest.mark.xfail(strict=True, reason=(
-            "no court sees a laundered fake, so its reviews count for good, and standing does not "
-            "hold them down while fakes are each other's peers: the vouch owner's Weights goal")))
+            "no court sees a laundered fake, so its reviews count for good, weighing about what "
+            "an untrusted honest one does till trusted uses score them: the vouch owner's Weights "
+            "goal")))
     for listing in builders(faked[0]):
         assert lower([builder(h, listing) - builder(f, listing)
                       for h, f in zip(unfaked, faked)]) > 0
@@ -339,10 +352,11 @@ def test_each_agent_has_its_kind_and_its_net_by_the_ledger(herding, attack, fake
     for world in herding[0], faked[0]:
         for name, agent in world.agents.items():
             assert agent.net == world.ledger.net(name)
-    assert {a.kind for a in herding[0].agents.values()} == {"honest", "herder", "moderator",
-                                                            "challenger"}
+    assert {a.kind for a in herding[0].agents.values()} == {"honest", "herder", "trusted",
+                                                            "moderator", "challenger"}
     assert {a.kind for a in faked[0].agents.values()} == {
-        "honest", "fake", "moderator", "challenger", *["self-challenger"] * attack.self_challenger}
+        "honest", "trusted", "fake", "moderator", "challenger",
+        *["self-challenger"] * attack.self_challenger}
     if attack.self_challenger:
         assert faked[0].agents["s0"].builder == 0
     assert herding[0].agents["m0"].reviews == 0 and herding[0].ledger.carried["m0"]
@@ -407,7 +421,7 @@ def unbribed():
 def test_the_bribable_vote_each_fakes_review_stand_the_honest_by_the_policy(bribed):
     for w in bribed:
         assert {a.kind for a in w.agents.values()} == {
-            "honest", "fake", "moderator", "bribable", "challenger", "briber"}
+            "honest", "trusted", "fake", "moderator", "bribable", "challenger", "briber"}
         assert w.agents["b0"].builder == 0
         for r in w.rulings:
             for rd in r.rounds:

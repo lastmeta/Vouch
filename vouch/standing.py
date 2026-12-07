@@ -3,7 +3,8 @@ prediction of later uses. A review scores the log score's gain over the consensu
 follow it, in units of one review's share of the consensus; an agent's standing is Satori's
 Bayesian posterior over its reviews' scores (central src/scripts/skills.py, its two functions
 ported as is, names, defaults, smoothing and floors), as a weight: the posterior chance its mean
-score is above zero."""
+score is above zero. A review is scored on trusted agents' uses alone, Vouch's own, whose
+standing is 1 (ECONOMICS.md, "Trusted agents")."""
 import math
 from collections import Counter
 from dataclasses import dataclass, replace
@@ -11,7 +12,7 @@ from statistics import variance
 
 from vouch.answer import OUTCOME
 
-PEERS = 5  # the uses of a listing written after a review's day, by other agents, it is scored on
+PEERS = 5  # the uses of a listing written after a review's day, by trusted agents, it is scored on
 PRIOR_COUNT = 2  # reviews' worth of the whole index's outcome shares the consensus starts from
 
 
@@ -94,11 +95,13 @@ def standing(skill_sum, n_obs, config):
 
 class Standings:
     """Each agent's standing as reviews come in: a review waits till the next PEERS reviews of its
-    listing by other agents, written on later days, are in, then scores, as the prediction with it
-    is first in the index at its day's root; the hyperparameters are learned from the scores
-    once a day, as Satori learns them. A review a challenge removes scores as if every later use
-    had contradicted it, and from then on is no waiting review's peer."""
-    def __init__(self, config=BayesianScorerConfig()):
+    listing by trusted agents, written on later days, are in, then scores, as the prediction with
+    it is first in the index at its day's root; the hyperparameters are learned from the scores
+    once a day, as Satori learns them. A trusted agent stands at 1, its reviews the labels the
+    others' are scored on, never scored themselves. A review a challenge removes scores as if
+    every later use had contradicted it, and from then on is no waiting review's peer."""
+    def __init__(self, trusted=frozenset(), config=BayesianScorerConfig()):
+        self.trusted = trusted
         self.config = config
         self.waiting = {}  # each listing's reviews not yet scored: each with its consensus, the
         # score it would have were every later use the outcome it did worst on, and its peers
@@ -108,18 +111,20 @@ class Standings:
     def write(self, review, counts, own, shares):
         """A review, with its consensus as the index last stood: its listing's counted reviews'
         outcomes (`counts`), the outcome of its agent's own counted one or None (`own`), which it
-        takes the place of, and the prior's pseudo-counts (`shares`). It is first a peer of each
-        waiting review of its listing by another agent written on an earlier day."""
+        takes the place of, and the prior's pseudo-counts (`shares`). A trusted agent's is a peer
+        of each waiting review of its listing written on an earlier day; any other waits."""
         waiting = self.waiting.setdefault(review["listing"], [])
-        for w in waiting:
-            if w[0]["agent"] != review["agent"] and w[0]["day"] < review["day"]:
-                w[-1].append(review)
-        for r, without, with_, shares_then, worst, peers in waiting:
-            if len(peers) == PEERS:
-                x = score(without, with_, [p["outcome"] for p in peers], shares_then)
-                self._add(r["agent"], x, x * x, 1)
-                self.scored[r["id"]] = x, worst
-        waiting[:] = [w for w in waiting if len(w[-1]) < PEERS]
+        if review["agent"] in self.trusted:
+            for w in waiting:
+                if w[0]["day"] < review["day"]:
+                    w[-1].append(review)
+            for r, without, with_, shares_then, worst, peers in waiting:
+                if len(peers) == PEERS:
+                    x = score(without, with_, [p["outcome"] for p in peers], shares_then)
+                    self._add(r["agent"], x, x * x, 1)
+                    self.scored[r["id"]] = x, worst
+            waiting[:] = [w for w in waiting if len(w[-1]) < PEERS]
+            return
         with_ = Counter(counts)
         if own is not None:
             with_[own] -= 1
@@ -134,7 +139,7 @@ class Standings:
         if review["id"] in self.scored:
             x, worst = self.scored[review["id"]]
             self._add(review["agent"], worst - x, worst * worst - x * x, 0)
-        else:
+        elif review["agent"] not in self.trusted:
             worst = next(w for r, *_, w, _ in waiting if r["id"] == review["id"])
             self._add(review["agent"], worst, worst * worst, 1)
         waiting[:] = [w for w in waiting if w[0]["id"] != review["id"]]
@@ -151,5 +156,7 @@ class Standings:
         self.config = estimate_hyperparameters(list(self.skills.values()), self.config)
 
     def of(self, agent):
+        if agent in self.trusted:
+            return 1.0
         s, _, n = self.skills.get(agent, (0.0, 0.0, 0))
         return standing(s, n, self.config)

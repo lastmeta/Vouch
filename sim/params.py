@@ -38,6 +38,8 @@ class World:
     explore: float = 0.2  # the share of askers that use a listing of their own choosing
     review: float = 0.5  # the share of uses reviewed
     herders: float = 0.0  # the share of agents that write the consensus's likeliest outcome
+    trusted: float = 0.2  # the share of agents Vouch trusts first, the last ones: Vouch's own,
+    # honest, their keys known; each stands at 1, and their uses alone score others' reviews
     fakes: float = 0.0  # each ring builder's own agents, as a share of agents, added to them
     ring: int = 1  # the builders of listings 0 to ring-1, each with its fakes; with more than
     # one, each one's fakes review only the others' listings
