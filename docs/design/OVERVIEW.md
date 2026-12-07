@@ -82,10 +82,11 @@ normalized as NIP-54 says. Content is Djot, as NIP-54 sets.
 
 Vouch's relay answers each ask it receives:
 
-1. **Match**: the ask's words against the shown versions of the topics, by BM25 on SQLite's FTS5
-   (NIP-50), each holding at least two of the ask's words, or all of a shorter ask's (Lucene's
-   `minimum_should_match`, so one word in common names nothing), and scoring at least half the
-   best match's.
+1. **Match**: the ask's words against the shown versions of the topics, by BM25F over SQLite's FTS5
+   index (NIP-50): Lucene's BM25, its IDF never below zero, a word in a topic's name, title or
+   summary counting five of one in its body, each holding at least two of the ask's words, or all of
+   a shorter ask's (Lucene's `minimum_should_match`, so one word in common names nothing), and
+   scoring at least half the best match's.
 2. **Answer**: a kind `1` reply from Vouch's own key: for each matching topic, its title, summary,
    and its link, best match first; or that the knowledge base has no topic for it yet.
 3. **Kept**: the ask, the answer and which topics it served, so a read is counted for the

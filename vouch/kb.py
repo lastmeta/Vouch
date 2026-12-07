@@ -1,6 +1,7 @@
 """The knowledge base (OVERVIEW.md): topics as NIP-54 articles, kind 30818, one version each
 identity writes; the version shown; an ask matched against the shown versions and answered by
 Vouch's own key; a topic's and a thread's views."""
+import math
 import time
 import unicodedata
 
@@ -13,6 +14,9 @@ RELEVANT = 0.5  # a topic is named when its BM25 score is at least this share of
 MOST = 10  # topics an answer names at most
 COVER = 2  # a topic holds at least this many of the ask's words, or all of a shorter ask's
 # (Lucene's minimum_should_match), so one word in common names nothing
+K1, B = 1.2, 0.75  # BM25's textbook defaults, Lucene's
+FIELDS = {"title": 5.0, "content": 1.0}  # BM25F: a word in a topic's name, title or summary counts
+# five of one in its body
 
 
 def normalize(name):
@@ -86,29 +90,61 @@ def card(v, score=None):
 
 
 def match(c, text):
-    """The topics an ask's words match, best first: BM25 on FTS5 over the topics' versions, the
-    shown ones named, each holding at least COVER of the ask's words and scoring at least RELEVANT
-    of the best's, at most MOST."""
-    if not (said := store.words(text)):
+    """The topics an ask's words match, best first: the shown versions, each holding at least
+    COVER of the ask's words and scoring at least RELEVANT of the best's, at most MOST. Scored by
+    BM25F over FTS5's own index (fts5vocab), with Lucene's IDF, which stays above zero where
+    FTS5's own bm25 sets a word in over half the topics to nearly nothing, so a small knowledge
+    base of related topics ranked by noise."""
+    if not (said := stems(c, " ".join(store.words(text)))):
         return []
+    c.execute("create virtual table if not exists temp.topic_terms"
+              " using fts5vocab(main, topic_words, instance)")
+    marks = ",".join("?" * len(said))
+    tf = {}  # rowid -> term -> column -> count
+    for row, term, col, n in c.execute(
+            f"select doc, term, col, count(*) from temp.topic_terms where term in ({marks})"
+            " group by doc, term, col", said):
+        tf.setdefault(row, {}).setdefault(term, {})[col] = n
+    if not tf:
+        return []
+    docs = c.execute("select count(*) from topic_words").fetchone()[0]
+    length = {}  # rowid -> column -> words
+    total = {col: 0 for col in FIELDS}
+    for row, col, n in c.execute(
+            "select doc, col, count(*) from temp.topic_terms group by doc, col"):
+        total[col] += n
+        if row in tf:
+            length.setdefault(row, {})[col] = n
+    mean = {col: total[col] / docs or 1 for col in FIELDS}
+    df = {t: sum(t in terms for terms in tf.values()) for t in said}
     scored = {}
-    for r in c.execute(
-            "select e.*, w.rowid as w_row, -bm25(topic_words) as score from topic_words w"
-            " join events e on e.rowid = w.rowid where topic_words match ?"
-            " and e.hidden_by is null and"
-            " e.superseded_by is null order by score desc", (store.match(said),)):
-        if r["d"] not in scored and (now := shown(c, r["d"])) and now["id"] == r["id"] \
-                and holds(c, r["w_row"], said) >= min(COVER, len(said)):
-            scored[r["d"]] = (r["score"], now)
+    for r in c.execute(f"select rowid, * from events where rowid in ({','.join('?' * len(tf))})"
+                       " and hidden_by is null and superseded_by is null", list(tf)):
+        terms = tf[r["rowid"]]
+        if len(terms) < min(COVER, len(said)) or r["d"] in scored:
+            continue
+        if not ((now := shown(c, r["d"])) and now["id"] == r["id"]):
+            continue
+        score = 0.0
+        for t, cols in terms.items():
+            weighted = sum(w * cols.get(col, 0) / (1 - B + B * length[r["rowid"]].get(col, 0)
+                                                   / mean[col]) for col, w in FIELDS.items())
+            idf = math.log(1 + (docs - df[t] + 0.5) / (df[t] + 0.5))
+            score += idf * weighted * (K1 + 1) / (weighted + K1)
+        scored[r["d"]] = (score, now)
     ranked = sorted(scored.values(), key=lambda s: -s[0])
     best = ranked[0][0] if ranked else 0
     return [card(v, s) for s, v in ranked if s >= RELEVANT * best][:MOST]
 
 
-def holds(c, rowid, said):
-    """How many of the ask's words a version's indexed text holds, as FTS5 stems them."""
-    return sum(bool(c.execute("select 1 from topic_words where rowid = ? and topic_words match ?",
-                              (rowid, store.match([w]))).fetchone()) for w in said)
+def stems(c, text):
+    """The distinct stems FTS5's porter tokenizer makes of the text, as the index holds words."""
+    c.execute("create virtual table if not exists temp.ask"
+              " using fts5(x, tokenize='porter unicode61')")
+    c.execute("create virtual table if not exists temp.ask_terms using fts5vocab(temp, ask, row)")
+    c.execute("delete from temp.ask")
+    c.execute("insert into temp.ask values (?)", (text,))
+    return [t for (t,) in c.execute("select term from temp.ask_terms")]
 
 
 def answer_text(topics):

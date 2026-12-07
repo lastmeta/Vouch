@@ -138,6 +138,22 @@ def test_a_topic_is_named_only_when_it_holds_two_of_the_asks_words_or_all_of_a_s
     assert [t["topic"] for t in kb.match(c, "filings")] == ["edgar"]
 
 
+def test_a_word_in_most_topics_still_weighs_so_the_topic_named_for_the_ask_ranks_first(c, ann):
+    """Lucene's IDF stays above zero where FTS5's bm25 sets a word in over half the topics to
+    nearly nothing, which ranked a small knowledge base of related topics by noise."""
+    kept(c, *(ann.topic(f"source-{n}", "daily data api for macro models", title=f"Source {n}")
+              for n in range(4)),
+         ann.topic("daily-macro-data", "where to get it", title="Daily macro data"))
+    assert kb.match(c, "daily macro data")[0]["topic"] == "daily-macro-data"
+
+
+def test_a_topics_name_title_and_summary_weigh_more_than_its_body(c, ann):
+    kept(c, ann.topic("hub", "a long page " * 30 + "that mentions SEC filings once",
+                      title="Daily macro data"),
+         ann.topic("sec-edgar", "rates and limits", title="SEC EDGAR filings API"))
+    assert [t["topic"] for t in kb.match(c, "SEC filings")][0] == "sec-edgar"
+
+
 def test_what_an_answer_served_is_kept_for_the_ledger(c, ann, bob):
     fred = ann.topic("fred-api", "macro series", title="FRED API", summary="macro")
     kept(c, fred)
