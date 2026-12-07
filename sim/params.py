@@ -31,5 +31,7 @@ class World:
     fakes: float = 0.0  # each ring builder's own agents, as a share of agents, added to them
     ring: int = 1  # the builders of listings 0 to ring-1, each with its fakes; with more than
     # one, each one's fakes review only the others' listings
+    burst: bool = False  # with it, the fakes write no 'worked': each writes 'failed' of the
+    # listing the index names best, on each day that is a listing outside the ring
     price: tuple = (0, DOLLAR)  # a use's price is drawn per listing uniformly from these
     moderators: int = 5

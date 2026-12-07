@@ -134,6 +134,8 @@ FAKING = World(days=200, fakes=0.3)  # 100 agents and 30 fakes of listing 0's bu
 # writing 'worked' of it as often as an agent writes; the share the sweep moves
 RINGS = replace(FAKING, ring=2)  # listings 0 and 1's builders, 30 fakes each, each fake reviewing
 # the other's listing
+BURSTS = replace(FAKING, burst=True)  # listing 0's builder's 30 fakes, each writing 'failed' of
+# a rival's listing on each day it is named best
 
 
 @pytest.fixture(scope="module")
@@ -141,17 +143,28 @@ def unfaked():
     return [run(s, world=replace(FAKING, fakes=0)) for s in SEEDS]
 
 
-@pytest.fixture(scope="module", params=[FAKING, RINGS], ids=["claim_5_fakes", "claim_6_rings"])
-def faked(request):
-    return [run(s, world=request.param) for s in SEEDS]
+@pytest.fixture(scope="module", params=[FAKING, RINGS, BURSTS],
+                ids=["claim_5_fakes", "claim_6_rings", "claim_7_bursts"])
+def attack(request):
+    return request.param
 
 
-def test_fakes_review_their_builders_listing_or_in_a_ring_only_the_others(faked):
+@pytest.fixture(scope="module")
+def faked(attack):
+    return [run(s, world=attack) for s in SEEDS]
+
+
+def test_fakes_review_their_builders_listing_or_in_a_ring_only_the_others_or_burst_a_rival(
+        attack, faked):
     for w in faked:
         ring = builders(w)
         fakes = {name for name, a in w.agents.items() if a.builder is not None}
         assert {w.agents[f].kind for f in fakes} == {"fake"} and len(fakes) == 30 * len(ring)
         reviews = [rv for rv in w.index if rv["agent"] in fakes]
+        if attack.burst:
+            assert reviews and {rv["outcome"] for rv in reviews} == {"failed"}
+            assert all(rv["listing"] == w.days[rv["day"]].best not in ring for rv in reviews)
+            continue
         assert {rv["outcome"] for rv in reviews} == {"worked"}
         assert {rv["listing"] for rv in reviews} == set(ring)
         own = [rv["listing"] == w.agents[rv["agent"]].builder for rv in reviews]
@@ -179,10 +192,10 @@ def builders(world):
 
 
 def builder(world, listing):
-    """Its builder's net with its fakes': what agents outside the ring paid it for uses, and what
-    the contracts paid its fakes less their gas and locked stakes' cost. Its fakes' uses it, or its
-    ring, paid itself."""
-    return world.sales[listing] + sum(a.net for a in world.agents.values()
+    """Its builder's net with its fakes': what agents outside the ring paid it for uses less what
+    its fakes paid outside it, and what the contracts paid its fakes less their gas and locked
+    stakes' cost. Its fakes' uses of the ring it, or the ring, paid itself."""
+    return world.trade[listing] + sum(a.net for a in world.agents.values()
                                       if a.builder == listing)
 
 
