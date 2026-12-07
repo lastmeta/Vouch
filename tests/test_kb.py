@@ -117,6 +117,18 @@ def test_an_answer_names_each_topic_at_least_half_the_bests_score_best_first(c, 
     assert kb.match(c, "transcribe phone calls") == []
 
 
+def test_an_ask_is_matched_on_the_words_that_tell_topics_apart(c, ann, bob):
+    """Question words are stop words (NLTK's English list), a link's target is not its words, and
+    the conversation's notes do not weigh in the topics' match."""
+    kept(c, ann.topic("fred", "US rates [docs](https://example.org/investing/rates) data"),
+         ann.topic("edgar", "company filings data"), ann.topic("yahoo", "daily prices data"),
+         *(bob.sign(1, "which filings? which filings?") for _ in range(1)))
+    assert kb.match(c, "Which one should I pick, and how?") == []
+    assert kb.match(c, "investing example") == []
+    assert [t["topic"] for t in kb.match(c, "which filings data")] == ["edgar"]
+    assert [e["content"] for e in store.query(c, {"search": "investing"})] == []
+
+
 def test_what_an_answer_served_is_kept_for_the_ledger(c, ann, bob):
     fred = ann.topic("fred-api", "macro series", title="FRED API", summary="macro")
     kept(c, fred)

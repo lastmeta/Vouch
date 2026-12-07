@@ -8,8 +8,19 @@ import re
 from vouch import nostr
 
 MAX_LIMIT = 500  # events a filter returns at most
-STOP = set("""a an and are as at be but by for if in into is it no not of on or such that the
-    their then there these they this to was will with""".split())  # Lucene's English stop words
+WIKI = 30818  # NIP-54's article: the knowledge base's topics, searched apart too (kb.match)
+# NLTK's English stop words (nltk_data, corpora/stopwords/english), the ones \w+ can yield: an
+# ask's question words (which, what, how, should) tell no topic apart
+STOP = set("""a about above after again against ain all am an and any are aren as at be because
+    been before being below between both but by can couldn d did didn do does doesn doing don down
+    during each few for from further had hadn has hasn have haven having he her here hers herself
+    him himself his how i if in into is isn it its itself just ll m ma me mightn more most mustn my
+    myself needn no nor not now o of off on once only or other our ours ourselves out over own re s
+    same shan she should shouldn so some such t than that the their theirs them themselves then
+    there these they this those through to too under until up ve very was wasn we were weren what
+    when where which while who whom why will with won wouldn y you your yours yourself
+    yourselves""".split())
+LINKED = re.compile(r"\]\([^)\s]*\)|^\[[^\]\n]+\]:[ \t]*\S+[ \t]*$", re.M)  # a link's target
 
 
 def accept(c, e):
@@ -48,8 +59,10 @@ def accept(c, e):
                   [(e["id"], t[0], t[1]) for t in e["tags"] if len(t[0]) == 1 and len(t) > 1])
     title = " ".join([(d or "").replace("-", " ")] + [
         t[1] for t in e["tags"] if t[0] in ("title", "summary") and len(t) > 1])
-    c.execute("insert into words (rowid, title, content) values (?, ?, ?)",
-              (cur.lastrowid, title, e["content"]))
+    text = LINKED.sub("]", e["content"])  # a link's words, not its target's
+    for table in ("words", "topic_words") if e["kind"] == WIKI else ("words",):
+        c.execute(f"insert into {table} (rowid, title, content) values (?, ?, ?)",
+                  (cur.lastrowid, title, text))
     if e["kind"] == 5:
         hide(c, e)
     return True, "", True

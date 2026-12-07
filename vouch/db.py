@@ -31,6 +31,10 @@ create index if not exists tags_value on tags (name, value);
 -- NIP-50's search: title (an article's d, title and summary tags) and content, stemmed, BM25
 create virtual table if not exists words using fts5 (
     title, content, content='', tokenize='porter unicode61');
+-- the same of the topics' versions (kind 30818) alone, so the knowledge base's words weigh an ask's
+-- match, not the conversation's
+create virtual table if not exists topic_words using fts5 (
+    title, content, content='', tokenize='porter unicode61');
 create table if not exists answered (   -- each ask and Vouch's answer to it
     ask text primary key references events(id),
     answer text not null references events(id)

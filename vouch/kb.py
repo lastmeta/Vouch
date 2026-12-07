@@ -6,7 +6,7 @@ import unicodedata
 
 from vouch import nostr, store
 
-WIKI = 30818  # NIP-54's article
+WIKI = store.WIKI  # NIP-54's article
 COMMENT = 1111  # NIP-22's
 REACTION = 7  # NIP-25's
 RELEVANT = 0.5  # a topic is named when its BM25 score is at least this share of the best match's
@@ -84,15 +84,15 @@ def card(v, score=None):
 
 
 def match(c, text):
-    """The topics an ask's words match, best first: BM25 on FTS5 over the shown versions alone,
-    each scoring at least RELEVANT of the best's, at most MOST."""
+    """The topics an ask's words match, best first: BM25 on FTS5 over the topics' versions, the
+    shown ones named, each scoring at least RELEVANT of the best's, at most MOST."""
     if not (said := store.words(text)):
         return []
     scored = {}
     for r in c.execute(
-            "select e.*, -bm25(words) as score from words w join events e on e.rowid = w.rowid"
-            " where words match ? and e.kind = ? and e.hidden_by is null and"
-            " e.superseded_by is null order by score desc", (store.match(said), WIKI)):
+            "select e.*, -bm25(topic_words) as score from topic_words w join events e on"
+            " e.rowid = w.rowid where topic_words match ? and e.hidden_by is null and"
+            " e.superseded_by is null order by score desc", (store.match(said),)):
         if r["d"] not in scored and (now := shown(c, r["d"])) and now["id"] == r["id"]:
             scored[r["d"]] = (r["score"], now)
     ranked = sorted(scored.values(), key=lambda s: -s[0])
