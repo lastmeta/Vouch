@@ -68,8 +68,9 @@ def run(seed, params=Params(), world=World()):
                 for i in range(world.ring * round(world.fakes * world.agents))}
     kinds.update(dict.fromkeys(builders, "fake"))
     writers = list(kinds)
-    ledger, index, days, observer = Ledger(params), [], [], Observer(world)
-    standings = Standings(frozenset(a for a, kind in kinds.items() if kind == "trusted"))
+    trusted = frozenset(a for a, kind in kinds.items() if kind == "trusted")
+    ledger, index, days, observer = Ledger(params, trusted), [], [], Observer(world)
+    standings = Standings(trusted)
     outcomes, trade = Counter(), [0] * world.listings
     rulings, removed, due = [], set(), {}  # due: each day's challenges to rule
     order = ["lazy"] * world.lazy + ["absent"] * world.absent + ["cartel"] * world.cartel \

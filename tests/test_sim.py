@@ -37,7 +37,7 @@ def test_claim_1_the_ledger_balances(still, drifting, faked, griefed, lazy, cart
         assert not any(n for (kind, *o), n in ledger.accounts.items()
                        if kind == "moderator" and o[0] not in ledger.moderators)
         assert not any(n for (kind, *_), n in ledger.accounts.items()
-                       if kind in ("held", "fees", "challenge"))
+                       if kind in ("held", "fees", "writes", "challenge"))
         assert ledger.accounts["pool",] < len(ledger.moderators)
 
 
@@ -256,12 +256,10 @@ def builder(world, listing):
                                       if a.builder == listing)
 
 
-def test_fakes_lose_each_builder_money(request, attack, unfaked, faked):
-    if attack.laundered and not attack.burst:
-        request.applymarker(pytest.mark.xfail(strict=True, reason=(
-            "a laundered fake's 'worked' of a listing tied for best is near the truth, 0.08 nats "
-            "a review at 92%, so no weight holds it down before it tips the tie, and its builder "
-            "is ahead by the uses the tie brings: the vouch owner's Ties goal")))
+def test_fakes_lose_each_builder_money(attack, unfaked, faked):
+    """A laundered fake's 'worked' of a listing tied for best is near the truth, so no weight
+    holds it down before it tips the tie: the review's `write`, which the honest take by weight,
+    is what costs it more than the uses the tie brings."""
     for listing in builders(faked[0]):
         assert lower([builder(h, listing) - builder(f, listing)
                       for h, f in zip(unfaked, faked)]) > 0

@@ -38,8 +38,9 @@ class Round:
 
 
 class Ledger:
-    def __init__(self, params):
+    def __init__(self, params, trusted=frozenset()):
         self.p = params
+        self.trusted = trusted  # Vouch's own agents, which pay no `write` and share in none
         self.accounts = Counter()
         self.locked = Counter()  # each reviewer's stake locked by its live reviews' bonds
         self.live = {}  # each live review: its agent and the last day of its window
@@ -82,31 +83,37 @@ class Ledger:
         self.asked[asker] += self.p.fee
 
     def bond(self, review, agent, day):
-        """A review locks a bond of its agent's stake while it is live; an agent whose free stake
-        is short stakes a bond more, by a transaction."""
+        """A review locks a bond of its agent's stake while it is live, and pays `write`; an agent
+        whose free stake is short stakes a bond more, by a transaction."""
         if self.accounts["stake", agent] - self.locked[agent] < self.p.bond:
             self.move(("wallet", agent), ("gas",), self.p.gas)
             self.move(("wallet", agent), ("stake", agent), self.p.bond)
         self.locked[agent] += self.p.bond
         self.live[review] = agent, day + self.p.live - 1
+        if agent not in self.trusted:
+            self.move(("wallet", agent), ("writes",), self.p.write)
 
     def root(self, day, counted):
         """The day's settlement: its fees split, `to_reviews` among the live reviews of those that
         counted in the day's ranking by the weight each counted with there (`counted`, each
-        one's), Vouch's with none weighing, `to_moderators` to their pool and the rest, with what
-        rounding left, to Vouch; the pool paid to the moderators by stake, less those lapsed since
-        its last payout, their shares to the rest; and each review whose window has ended, and no
-        challenge is open against, unlocks its bond and is paid what it earned. A moderator's
-        stake is locked every day, a reviewer's by its live reviews."""
+        one's), and its writes whole among those of them not trusted, each Vouch's with none
+        weighing, `to_moderators` to their pool and the rest, with what rounding left, to Vouch;
+        the pool paid to the moderators by stake, less those lapsed since its last payout, their
+        shares to the rest; and each review whose window has ended, and no challenge is open
+        against, unlocks its bond and is paid what it earned. A moderator's stake is locked every
+        day, a reviewer's by its live reviews."""
         self.carried.update(self.locked)
         self.carried.update({m: self.accounts["moderator", m]
                              for m in [*self.moderators, *self.leaving]})
-        fees = self.accounts["fees",]
+        fees, writes = self.accounts["fees",], self.accounts["writes",]
         share = fees * self.p.to_reviews // BASIS
         bonded = {r: w for r, w in counted.items() if r in self.live}
-        if weights := sum(bonded.values()):
-            for r, w in bonded.items():
-                self.move(("fees",), ("held", r), int(share * w / weights))
+        for pot, amount, by in (("fees", share, bonded), ("writes", writes, {
+                r: w for r, w in bonded.items() if self.live[r][0] not in self.trusted})):
+            if weights := sum(by.values()):
+                for r, w in by.items():
+                    self.move((pot,), ("held", r), int(amount * w / weights))
+        self.move(("writes",), ("vouch",), self.accounts["writes",])
         self.move(("fees",), ("pool",), fees * self.p.to_moderators // BASIS)
         self.move(("fees",), ("vouch",), self.accounts["fees",])
         pool, ready = self.accounts["pool",], [m for m in self.moderators if m not in self.lapsed]

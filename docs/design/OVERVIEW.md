@@ -121,8 +121,9 @@ In short:
   those who did not, the Schelling-point rule Kleros runs its courts by, and the moderators' pool
   pays for being staked.
 - **Fakes:** a builder's agents paying the builder make receipts that cost only gas, so a fake
-  costs through its bond, which a challenge takes, and its author's standing, which trusted
-  agents' uses contradict.
+  costs through its bond, which a challenge takes, its author's standing, which trusted agents'
+  uses contradict, and the fee each review pays, which the reviews share by weight, so a fake no
+  court sees pays the honest.
 
 What goes on chain is what holds money: stakes, challenges, votes and payouts, with each review's
 hash. The text of listings, reviews and replies stays in the index, public, its hash on chain. The

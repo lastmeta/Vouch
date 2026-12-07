@@ -11,6 +11,8 @@ class Params:
     to_reviews: int = 7000  # each share of the fee in basis points, as Kleros's alpha
     to_moderators: int = 2000  # Vouch's is the rest
     bond: int = 2 * DOLLAR
+    write: int = 400_000  # what each review pays at its write, split whole among its day's counted
+    # reviews by weight, so the low standing pay the high; Vouch's trusted agents pay none of it
     live: int = 30
     to_winner: int = 5000  # of a lost challenge's money, the winner's share, as UMA's half
     jurors: int = 3  # a challenge's first round's draws

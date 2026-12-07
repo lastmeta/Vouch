@@ -7,7 +7,7 @@ import pytest
 from sim.ledger import BASIS, Ledger, Unbalanced
 from sim.params import DOLLAR, Params
 
-P = Params()
+P = Params(write=0)  # the worked numbers are a challenge's money; `write` moves in its own test
 CENT = DOLLAR // 100
 JURORS = ["m0", "m1", "m2"]  # the first round's draws
 REMOVE, STAND = [True] * 3, [False] * 3  # each draw's vote, all one way
@@ -56,6 +56,34 @@ def test_the_reviews_share_of_the_fees_splits_by_weight_and_with_none_weighing_i
         assert (ledger.accounts["held", 0], ledger.accounts["held", 1]) == (share // 4,
                                                                             share * 3 // 4)
     assert ledger.accounts["vouch",] - vouch == 100 * P.fee * (BASIS - P.to_moderators) // BASIS
+
+
+def test_each_write_pays_its_fee_split_whole_by_weight_among_the_untrusted():
+    """A review pays `write` at its write; its day's root splits the day's writes whole among the
+    bonded reviews that counted, by weight, none to the moderators' pool or Vouch, so a review
+    weighing below the mean gets back less than it paid; with none weighing, Vouch takes them. A
+    trusted agent's review, Vouch's own, pays none and takes none of it, but its asks' share."""
+    p = replace(P, write=CENT)
+    ledger = Ledger(p, trusted={"v"})
+    ledger.bond(0, "r", 0)
+    ledger.bond(1, "s", 0)
+    ledger.bond(2, "v", 0)
+    ledger.root(0, {})
+    ledger.check()
+    assert ledger.accounts["vouch",] == 2 * CENT
+    ledger.bond(3, "t", 1)
+    ledger.bond(4, "t", 1)
+    ledger.ask("a")
+    ledger.root(1, {0: 0.25, 1: 0.25, 2: 0.5})
+    ledger.check()
+    share = p.fee * p.to_reviews // BASIS
+    assert [ledger.accounts["held", r] for r in range(3)] == [
+        share // 4 + CENT, share // 4 + CENT, share // 2]
+    assert ledger.accounts["pool",] == p.fee * p.to_moderators // BASIS
+    assert ledger.accounts["vouch",] == 2 * CENT + p.fee * (
+        BASIS - p.to_reviews - p.to_moderators) // BASIS
+    assert ledger.accounts["wallet", "t"] == -2 * (CENT + p.gas + p.bond)
+    assert ledger.accounts["wallet", "v"] == -p.gas - p.bond
 
 
 @pytest.fixture

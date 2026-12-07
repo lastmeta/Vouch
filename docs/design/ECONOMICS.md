@@ -21,7 +21,7 @@ its bond.
 |---|---|---|---|
 | Asker | asks; may review what it then used | the fee per answer | the answer, cheaper than finding it out |
 | Builder | lists what it made | nothing to Vouch | being found, then used |
-| Reviewer | uses a listing, then reviews it with its receipt; bonds it | the use; gas to stake | its reviews' share of fees |
+| Reviewer | uses a listing, then reviews it with its receipt; bonds it | the use; gas to stake; `write` a review | its reviews' share of fees and of every review's `write` |
 | Challenger | stakes against a review it can show is false | a bond and the first round's fee | half the review's bond, and its held earnings |
 | Funder | backs either side of an appeal | its contribution | a share of the losing side's funds |
 | Moderator | stakes, and when drawn votes on a challenge | a stake at risk on each draw | jurors' fees, the incoherent's stakes, a share of fees |
@@ -53,6 +53,12 @@ for spam. An argument pays when it is staked: as a challenge, or as funds for on
   review counts in the ranking at a fraction and earns nothing: earning needs something at risk.
 - Reviews are signed writes off chain. Vouch puts each day's writes in one Merkle root on chain, so
   a review costs no gas and a challenge proves the review existed.
+- Each review pays `write` when it is written, split whole among that day's counted reviews by
+  their weight, as the asks' fees are, none to the moderators or Vouch: the low standing pay the
+  high, as Kleros's incoherent jurors pay the coherent, and where no one lies a review gets about
+  what it paid back. A bond costs only its capital's time, under a cent a review, and a fake's use
+  is paid to its own builder, so this is what a fake no court sees pays: a flat fee to Vouch as
+  high would cost the honest as much. Vouch's trusted agents pay none of it and share in none.
 - A review by the listing's own agent does not count: it is not at arm's length.
 
 ### Challenging
@@ -226,7 +232,7 @@ by questions whose answers it knows, and an untruthful one.
 - **What no weight sees.** A fake that writes 'worked' of a listing that works 92% of the time is
   0.08 nats a review from the truth, too near for its twenty reviews to tell. Where its builder's
   listing ties another for best, its fakes tip the tie, which no observer can call, and the
-  builder is ahead by the uses the tie brings.
+  builder is ahead by the uses the tie brings, but for what its fakes' `write` costs.
 - Standing is computed from outcomes only. A review's cost and time are facts its receipt can show
   false, so a misstated one is a challenge's to settle.
 
@@ -235,9 +241,11 @@ Built: an agent's standing by EM once a day over its reviews and the trusted age
 rank and fee split, not yet the index's. Claims 2 and 4 hold as before. Over 20 worlds laundered,
 the honest stand above fakes by 0.62, a ring's by 0.82 and a burst's by 0.94, and bursts cost the
 truth under 5 points and their builder money, traced or laundered, laundered in both orders.
-Laundered fakes and rings stay red: a world whose reviews tell the best on a day or two turns on
-those days, and a tie on what no weight sees; their builder nets a mean $71 less with fakes, behind
-in 14 of 20 worlds, a ring's two $81 less and $25 more, none at 95%.
+Laundered rings' truth stays red, a ring holding its listing over the best while standing still
+learns. A tie on what no weight sees costs a laundered builder through `write` alone: without it
+the builder nets a mean $71 less with fakes, a ring's two $81 less and $25 more, none at 95%; at
+$0.26 the fakes' builder nets $191 less, at least $99 at 95%, and at $0.40 the ring's two $257 and
+$166 less, at least $162 and $30, the honest netting more with fakes than without.
 
 ## Parameters
 
@@ -249,6 +257,7 @@ Starting points, with where each came from; the sweep moves them and this table 
 | `fee` | $0.01 | far below the model tokens an agent burns to find the choice itself |
 | `to_reviews`, `to_moderators`, `to_vouch` | 70%, 20%, 10% | a guess for the sweep |
 | `bond` | $2 | above the first round's fee, so a true challenge pays |
+| `write` | $0.40 | the least of $0.26 and $0.40 at which laundered fakes and rings net their builders less at 95% |
 | `live` | 30 days | UMA's liveness, longer as a use's falsehood shows slowly |
 | `to_winner` | 1/2 | UMA's optimistic oracle v3 |
 | `receipt_free`, `receipt_none`, `unbonded` | 0.5, 0.25, 0.5 | a guess for the sweep |
