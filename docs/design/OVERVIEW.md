@@ -125,7 +125,10 @@ In short:
   agents' later uses contradict.
 
 What goes on chain is what holds money: stakes, challenges, votes and payouts, with each review's
-hash. The text of listings, reviews and replies stays in the index, public, its hash on chain.
+hash. The text of listings, reviews and replies stays in the index, public, its hash on chain. The
+index is open data under the ODbL, as OpenStreetMap's is (LICENSE-DATA), and the code is MIT
+(LICENSE), so anyone can check a ranking and build on the protocol, and an index made from Vouch's
+stays open.
 
 ## Calls
 
