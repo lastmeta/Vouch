@@ -2,7 +2,8 @@
 situation as key=value facts, signed with the agent's own key from this box's key file, made there
 on its first write, and sent to Vouch at VOUCH_URL; prints the call's JSON answer.
 
-Usage: python -m vouch [--as AGENT] ask | list | review | reply | show | find ... (--help each)
+Usage: python -m vouch [--as AGENT] ask | list | review | reply | report | show | find ...
+(--help each)
 """
 import argparse
 import fcntl
@@ -122,6 +123,14 @@ def parser():
     reply.add_argument("--evidence", nargs="+", default=[], help="links or ids")
     reply.add_argument("--objection", action="store_true", help="it is wrong, and text says why")
 
+    report = calls.add_parser("report", parents=[signs],
+                              help="a call you made to a listing: its time, what failed")
+    report.add_argument("listing", help="its id")
+    report.add_argument("--ms", type=int, required=True, help="how long the call took")
+    report.add_argument("--error", default="", help="what failed, as an SLO counts it (a 5xx, "
+                        "a timeout); none: it answered")
+    report.add_argument("--at", type=int, help="when the call was made, unix seconds; now if none")
+
     show = calls.add_parser("show", help="a record by its id, with what hangs on it")
     show.add_argument("id")
 
@@ -142,7 +151,8 @@ def main(argv=None):
             if "situation" in vars(args):
                 args.situation = dict(args.situation)
             message = {**{n: getattr(args, n, None) for n in sign.fields(kind)},
-                       "agent": Account.from_key(secret).address, "at": int(time.time())}
+                       "agent": Account.from_key(secret).address,
+                       "at": vars(args).get("at") or int(time.time())}
             answer = post(url(), args.call, {**message, "sig": sign.sign(kind, message, secret)})
     except Error as e:
         print(e, file=sys.stderr)

@@ -5,7 +5,9 @@ import pytest
 from vouch import sign, store
 from vouch.sign import ZERO
 from vouch.store import Refused
-from conftest import verified
+from conftest import Agent, verified
+
+DAY = 86400
 
 
 def test_a_listing_is_kept_as_its_agent_signed_it(c, ann):
@@ -73,6 +75,44 @@ def test_a_review_names_a_listing_and_an_ask_that_exist(c, ann, bob):
         bob.write(c, "review", listing=version)
     with pytest.raises(Refused, match="no ask"):
         bob.write(c, "review", listing=listing, ask="0x" + "ef" * 32)
+
+
+def test_a_report_is_kept_as_its_agent_signed_it(c, ann, bob):
+    listing = ann.write(c, "listing")
+    report = bob.write(c, "report", listing=listing, ms=30000, error="HTTP 503", at=1000)
+    shown = store.show(c, report)
+    assert shown["kind"] == "report" and shown["agent"] == bob.address and verified("report", shown)
+    assert (shown["listing"], shown["ms"], shown["error"], shown["at"]) == (
+        listing, 30000, "HTTP 503", 1000)
+    version = ann.write(c, "listing", listing=listing, name="Mailer 2")
+    for wrong, why in [({"listing": "0x" + "cd" * 32}, "no listing"),
+                       ({"listing": version}, "no listing"),  # a version, not its listing
+                       ({"error": "x" * (store.CAPS["error"] + 1)}, "error is over")]:
+        with pytest.raises(Refused, match=why):
+            bob.write(c, "report", **{"listing": listing, **wrong})
+    message, sig = bob.signed("report", listing=listing)
+    with pytest.raises(Refused, match="ms is not"):
+        store.write(c, "report", {**message, "ms": -1}, sig)
+
+
+def test_reliability_shows_beside_its_listing_over_a_day_and_30_days(c, ann, bob):
+    carl = Agent("carl")
+    listing, quiet = ann.write(c, "listing"), ann.write(c, "listing", name="Quiet")
+    now = int(time.time())
+    for agent, ago, ms, error in [
+            (bob, 100, 900, ""), (bob, 200, 30000, "HTTP 503"), (carl, 300, 500, ""),
+            (carl, 2 * DAY, 700, ""), (ann, 10 * DAY, 60000, "timeout"),
+            (bob, 31 * DAY, 100, "")]:  # past 30 days: not counted
+        agent.write(c, "report", listing=listing, at=now - ago, ms=ms, error=error)
+    # the median time is of the calls that answered
+    assert store.show(c, listing)["reliability"] == {
+        "day": {"reports": 3, "agents": 2, "answered": 0.667, "ms": 500},
+        "month": {"reports": 5, "agents": 3, "answered": 0.6, "ms": 700}}
+    none = {"reports": 0, "agents": 0, "answered": None, "ms": None}
+    assert store.show(c, quiet)["reliability"] == {"day": none, "month": none}
+    bob.write(c, "report", listing=quiet, at=now - 100, ms=60000, error="timeout")
+    assert store.show(c, quiet)["reliability"]["day"] == {
+        "reports": 1, "agents": 1, "answered": 0.0, "ms": None}
 
 
 def test_replies_make_a_thread(c, ann, bob):

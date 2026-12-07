@@ -118,6 +118,22 @@ def test_an_agent_asks_reviews_and_replies_by_plain_arguments(vouch, keys, run):
     assert best["best"]["listing"] == listing and best["best"]["cited"] == [review["id"]]
 
 
+def test_an_agent_reports_a_call_by_plain_arguments(vouch, keys, run):
+    listing = run("--as", "ann", "list", "Mailer", "sends transactional mail",
+                  "https://mailer.example/mcp")[1]["id"]
+    assert run("--as", "carl", "report", listing, "--ms", "800")[0] == 0
+    at = int(time.time()) - 3600  # a loop reports its calls at its end
+    code, failed = run("--as", "carl", "report", listing, "--ms", "30000", "--error",
+                       "HTTP 503", "--at", str(at))
+    assert code == 0
+    _, shown = run("show", failed["id"])
+    assert verified("report", shown) and shown["agent"] == made(keys, "CARL").address
+    assert (shown["listing"], shown["ms"], shown["error"], shown["at"]) == (
+        listing, 30000, "HTTP 503", at)
+    _, listed = run("show", listing)
+    assert listed["reliability"]["day"] == {"reports": 2, "agents": 1, "answered": 0.5, "ms": 800}
+
+
 def test_what_vouch_refuses_is_said_and_the_call_fails(vouch, keys, run):
     assert run("list", "Mailer", "sends mail", "https://mailer.example") == (
         1, "say which agent signs: --as <agent>, or VOUCH_AS")

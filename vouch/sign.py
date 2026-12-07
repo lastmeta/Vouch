@@ -22,9 +22,13 @@ TYPES = {
     "Reply": [("agent", "address"), ("to", "bytes32"), ("text", "string"),
               ("evidence", "string[]"), ("objection", "bool"), ("at", "uint64")],
     "Ask": [("agent", "address"), ("task", "string"), ("situation", "Fact[]"), ("at", "uint64")],
+    "Report": [("agent", "address"), ("listing", "bytes32"), ("ms", "uint64"), ("error", "string"),
+               ("at", "uint64")],
 }
-KINDS = {"listing": "Listing", "review": "Review", "reply": "Reply", "ask": "Ask"}
-WRITES = {"ask": "ask", "list": "listing", "review": "review", "reply": "reply"}  # call: kind
+KINDS = {"listing": "Listing", "review": "Review", "reply": "Reply", "ask": "Ask",
+         "report": "Report"}
+WRITES = {"ask": "ask", "list": "listing", "review": "review", "reply": "reply",
+          "report": "report"}  # call: kind
 READS = {"show": "id", "find": "url"}  # the calls no one signs: call, its one argument
 
 

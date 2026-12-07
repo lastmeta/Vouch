@@ -55,6 +55,16 @@ create table if not exists replies (    -- to a review, a reply or an ask
     sig text not null
 );
 create index if not exists replies_to on replies ("to");
+create table if not exists reports (    -- an agent called a listing: reliability, never ranked
+    id text primary key,
+    agent text not null,
+    listing text not null references listings(id), -- the listing's id, its first version's
+    ms integer not null,                -- how long the call took
+    error text not null,                -- what failed; '': it answered
+    at integer not null,                -- when the call was made, unix seconds, as signed
+    sig text not null
+);
+create index if not exists reports_of on reports (listing, at);
 -- The words asks are matched on (answer.py), stemmed. A write is never changed or deleted, so a
 -- trigger on insert keeps each in step.
 create virtual table if not exists reviews_words using fts5 (

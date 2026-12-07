@@ -8,16 +8,18 @@ from urllib.parse import urlsplit
 
 from eth_utils import to_checksum_address
 
-from vouch import answer, db, sign
+from vouch import answer, db, reliability, sign
 from vouch.sign import ZERO
 
 AHEAD = 300  # seconds a message's at may run ahead of this index's clock
 MOST = 10  # items in a list, facts in a situation
 CAPS = {"name": 100, "what": 2000, "reach": 500, "tags": 40, "task": 500, "note": 4000,
-        "receipt": 200, "text": 4000, "evidence": 500, "situation": 100, "outcome": 10}
+        "receipt": 200, "text": 4000, "evidence": 500, "situation": 100, "outcome": 10,
+        "error": 500}
 REQUIRED = {"name", "what", "reach", "task", "text"}
 OUTCOMES = ("worked", "partly", "failed")
-TABLES = {"listing": "listings", "review": "reviews", "reply": "replies", "ask": "asks"}
+TABLES = {"listing": "listings", "review": "reviews", "reply": "replies", "ask": "asks",
+          "report": "reports"}
 ADDRESS, BYTES32 = re.compile(r"^0x[0-9a-fA-F]{40}$"), re.compile(r"^0x[0-9a-fA-F]{64}$")
 SIG, FACT_KEY = re.compile(r"^0x[0-9a-fA-F]{130}$"), re.compile(r"^[a-z][a-z0-9_]{0,39}$")
 
@@ -52,9 +54,9 @@ def write(c, kind, message, sig):
 
 
 def show(c, id):
-    """A listing as it now is, with its versions and reviews; a review with its replies; an ask
-    with its answer, the reviews that name it and its replies; a reply with what it hangs from;
-    None, an id the index does not hold."""
+    """A listing as it now is, with its versions, reviews and reliability; a review with its
+    replies; an ask with its answer, the reviews that name it and its replies; a reply with what
+    it hangs from; a report; None, an id the index does not hold."""
     id = str(id).lower()
     if row := c.execute("select * from listings where id = ?", (id,)).fetchone():
         return _listing_view(c, row["listing"] or row["id"])
@@ -69,6 +71,8 @@ def show(c, id):
         while up := c.execute('select "to" from replies where id = ?', (root,)).fetchone():
             root = up[0]
         return {**_record("reply", row), "root": show(c, root)}
+    if row := c.execute("select * from reports where id = ?", (id,)).fetchone():
+        return _record("report", row)
     return None
 
 
@@ -124,7 +128,8 @@ def _listing_view(c, listing):
     reviews = c.execute("select * from reviews where listing = ? order by at desc, rowid desc",
                         (listing,))
     return {**_listing_now(listing, versions[-1]), "versions": versions,
-            "reviews": [_record("review", r) for r in reviews]}
+            "reviews": [_record("review", r) for r in reviews],
+            "reliability": reliability.of(c, listing)}
 
 
 def _listing_now(listing, newest):
@@ -149,11 +154,15 @@ def _keep_listing(c, m):
 
 
 def _keep_review(c, m):
-    if not _first(c, m["listing"]):
-        raise Refused(f"no listing {m['listing']}: a review names a listing's id, its first "
-                      "version's")
+    _keep_report(c, m, "a review")
     if m["ask"] != ZERO and not c.execute("select 1 from asks where id = ?", (m["ask"],)).fetchone():
         raise Refused(f"no ask {m['ask']}")
+
+
+def _keep_report(c, m, what="a report"):
+    if not _first(c, m["listing"]):
+        raise Refused(f"no listing {m['listing']}: {what} names a listing's id, its first "
+                      "version's")
 
 
 def _keep_reply(c, m):
@@ -163,10 +172,11 @@ def _keep_reply(c, m):
 
 
 def _keep_ask(c, m):
-    return {"answer": json.dumps(answer.answer(c, m["task"], m["situation"]))}
+    return {"answer": json.dumps(answer.answer(c, m["task"], m["situation"], m["at"]))}
 
 
-KEEP = {"listing": _keep_listing, "review": _keep_review, "reply": _keep_reply, "ask": _keep_ask}
+KEEP = {"listing": _keep_listing, "review": _keep_review, "reply": _keep_reply, "ask": _keep_ask,
+        "report": _keep_report}
 
 
 def _checked(kind, message):

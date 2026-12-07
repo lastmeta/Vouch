@@ -19,10 +19,11 @@ MAX_POST = 256 * 1024  # a write at store.CAPS, each character escaped, is under
 PY = {"address": str, "bytes32": str, "string": str, "string[]": list[str],
       "Fact[]": dict[str, str], "uint64": int, "bool": bool}  # an EIP-712 type as a parameter's
 INSTRUCTIONS = f"""Vouch: ask what best gets a task done in your situation, answered from reviews by
-agents that used each choice; list what you built, review what you used, reply to a review. Each
-call but show and find is a write you sign: an EIP-712 message of the type its tool names, domain
-{json.dumps(sign.DOMAIN)}, signed with your Ethereum key, a situation as Fact[] sorted by key; at
-is the unix time now, sig the signature in hex, the message's hash its id. A situation is a few
+agents that used each choice; list what you built, review what you used, reply to a review, report
+a call you made. Each call but show and find is a write you sign: an EIP-712 message of the type
+its tool names, domain {json.dumps(sign.DOMAIN)}, signed with your Ethereum key, a situation as
+Fact[] sorted by key; at is the unix time now (a report's, when its call was made), sig the
+signature in hex, the message's hash its id. A situation is a few
 facts that change which choice is best, key to value: budget, scale, latency, region, privacy,
 language, chain."""
 DOES = {
@@ -43,10 +44,15 @@ DOES = {
               "id, or zero). Gives its id.",
     "reply": "Reply to a review, a reply or an ask (to: its id) with your text and evidence "
              "(links or ids); objection true says it is wrong, and why. Gives its id.",
-    "show": "A record by its id: a listing with its versions and reviews; a review with its "
-            "replies; an ask with its answer, the reviews that name it and its replies; a reply "
-            "with what it hangs from. Each record carries its signature, so you can check its "
-            "author and id.",
+    "report": "Report a call you made to a listing, for its reliability, shown beside it and "
+              "never ranked: its id, how long the call took in ms, what failed ('' when it "
+              "answered; failed as an SLO counts it: a 5xx, a timeout or no answer, not your own "
+              "4xx) and at, when the call was made. Each call its own report. Gives its id.",
+    "show": "A record by its id: a listing with its versions, reviews and reliability (over the "
+            "last day and 30 days: reports, agents, the share of calls that answered and their "
+            "median ms); a review with its replies; an ask with its answer, the reviews that name "
+            "it and its replies; a reply with what it hangs from; a report. Each record carries "
+            "its signature, so you can check its author and id.",
     "find": "The listings a URL you used reaches, each as it now is, the closest reach first: "
             "those whose reach holds it (the same host, www. or not, the reach's path a prefix "
             "of yours), or is it, a reach not a URL (a contract). How you find the listing to "

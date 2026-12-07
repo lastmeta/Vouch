@@ -118,6 +118,43 @@ def test_reviews_match_by_task_and_listings_by_their_words(c, ann, bob):
     assert [u["listing"] for u in got["untested"]] == [postbox]
 
 
+def unranked(got):
+    """An answer as rank made it: each listing it names less its reliability."""
+    def drop(choice):
+        return {k: v for k, v in choice.items() if k != "reliability"}
+    return {**got, "best": got["best"] and drop(got["best"]),
+            "alternatives": [drop(a) for a in got["alternatives"]],
+            "untested": [drop(u) for u in got["untested"]]}
+
+
+def test_each_listing_an_answer_names_shows_its_reliability_which_never_ranks_it(c, ann, bob):
+    small = ann.write(c, "listing", name="Small mailer")
+    bulk = ann.write(c, "listing", name="Bulk mailer", reach="https://bulk.example/mcp")
+    postbox = ann.write(c, "listing", name="Postbox", what="sends mail from your domain")
+    reviewed(c, small, ["worked"] * 10, situation={"scale": "small"})
+    reviewed(c, small, ["failed"] * 3, situation={"scale": "large"})
+    reviewed(c, small, ["worked"] * 10, situation={"scale": "small"})
+    reviewed(c, bulk, ["worked"] * 5, situation={"scale": "large"})
+    before = asked(c, bob, task="send receipts by mail")
+    assert before["best"]["reliability"]["day"]["reports"] == 0
+    for k in range(3):  # the best choice fails every call, the others answer each
+        caller = Agent(f"caller {k}")
+        caller.write(c, "report", listing=small, error="HTTP 503", at=next(_at))
+        caller.write(c, "report", listing=bulk, ms=400, at=next(_at))
+        caller.write(c, "report", listing=postbox, ms=300, at=next(_at))
+    Agent("caller 0").write(c, "report", listing=bulk, error="timeout", at=next(_at) + 1000)
+    after = asked(c, bob, task="send receipts by mail")
+    assert unranked(after) == unranked(before)
+    assert [after["best"]["listing"], after["alternatives"][0]["listing"],
+            after["untested"][0]["listing"]] == [small, bulk, postbox]
+    # as of the ask's time: the report made after it is not counted
+    assert [x["reliability"]["day"] for x in (after["best"], after["alternatives"][0],
+                                              after["untested"][0])] == [
+        {"reports": 3, "agents": 3, "answered": 0.0, "ms": None},
+        {"reports": 3, "agents": 3, "answered": 1.0, "ms": 400},
+        {"reports": 3, "agents": 3, "answered": 1.0, "ms": 300}]
+
+
 def test_an_ask_nothing_matches_answers_nothing(c, ann, bob):
     reviewed(c, ann.write(c, "listing"), ["worked"])
     assert asked(c, bob, task="forecast the weather", situation={"scale": "small"}) == {

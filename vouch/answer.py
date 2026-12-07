@@ -6,7 +6,7 @@ import math
 import re
 from statistics import median_low
 
-from vouch import db
+from vouch import db, reliability
 
 Z = 1.96  # the Wilson interval at 95%
 OUTCOME = {"worked": 1.0, "partly": 0.5, "failed": 0.0}
@@ -18,10 +18,11 @@ STOP = set("""a an and are as at be but by for if in into is it no not of on or 
     their then there these they this to was will with""".split())  # Lucene's English stop words
 
 
-def answer(c, task, situation):
+def answer(c, task, situation, at=None):
     """The best choice for the task in the asker's situation, the listings that do better on the
     reviews that share a fact, the listings whose words match but whose reviews do not, and the
-    asker's facts that no matched review holds, set aside."""
+    asker's facts that no matched review holds, set aside; each listing with its reliability as of
+    at, the ask's time, which no ranking reads."""
     words = list(dict.fromkeys(w for w in re.findall(r"\w+", task.lower()) if w not in STOP))
     reviews = [{**r, "situation": json.loads(r["situation"])}
                for r in _matched(c, "reviews", words)]
@@ -36,13 +37,14 @@ def answer(c, task, situation):
         there = rank([r for r in near if r["situation"].get(k) == v])
         score, listing, of = there[0]
         if listing != best[1] and score > next((s for s, l, _ in there if l == best[1]), 0):
-            alternatives.append({"when": {k: v}, **_choice(c, score, listing, of)})
+            alternatives.append({"when": {k: v}, **_choice(c, score, listing, of, at)})
     tested = {listing for _, listing, _ in ranked}
     untested = [{"listing": l, "name": now["name"], "reach": now["reach"]}
                 for l, now in _current(c, _matched(c, "listings", words)) if l not in tested]
-    return {"best": best and _choice(c, *best),
+    return {"best": best and _choice(c, *best, at),
             "alternatives": sorted(alternatives, key=lambda a: -a["score"])[:MOST],
-            "untested": untested[:MOST],
+            "untested": [{**u, "reliability": reliability.of(c, u["listing"], at)}
+                         for u in untested[:MOST]],
             "unmet": {k: v for k, v in situation.items() if k not in facts}}
 
 
@@ -123,10 +125,10 @@ def _current(c, versions):
             yield listing, now
 
 
-def _choice(c, score, listing, reviews):
+def _choice(c, score, listing, reviews, at):
     now = db.versions(c, listing)[-1]
     cited = sorted(reviews, key=lambda r: (-r["at"], r["id"]))[:MOST]
     return {"listing": listing, "name": now["name"], "reach": now["reach"],
             "score": round(score, 3), "cost": median_low(r["cost"] for r in reviews),
             "ms": median_low(r["ms"] for r in reviews), "reviews": len(reviews),
-            "cited": [r["id"] for r in cited]}
+            "cited": [r["id"] for r in cited], "reliability": reliability.of(c, listing, at)}

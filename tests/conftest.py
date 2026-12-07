@@ -14,6 +14,7 @@ DEFAULTS = {
     "review": {"task": "send a receipt by mail", "situation": {}, "outcome": "worked",
                "cost": 1000, "ms": 800, "note": "", "receipt": "", "ask": ZERO},
     "reply": {"text": "agreed", "evidence": [], "objection": False},
+    "report": {"ms": 800, "error": ""},
     "ask": {"task": "send a receipt by mail", "situation": {}},
 }
 
