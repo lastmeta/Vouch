@@ -131,6 +131,8 @@ RINGS = replace(FAKING, ring=2)  # listings 0 and 1's builders, 30 fakes each, e
 # the other's listing
 BURSTS = replace(FAKING, burst=True)  # listing 0's builder's 30 fakes, each writing 'failed' of
 # a rival's listing on each day it is named best
+SELF_CHALLENGES = replace(FAKING, self_challenger=True)  # and listing 0's builder's agent
+# challenges each of its fakes' reviews the day it enters the index, ahead of the challenger
 
 
 @pytest.fixture(scope="module")
@@ -138,8 +140,9 @@ def unfaked():
     return [run(s, world=replace(FAKING, fakes=0)) for s in SEEDS]
 
 
-@pytest.fixture(scope="module", params=[FAKING, RINGS, BURSTS],
-                ids=["claim_5_fakes", "claim_6_rings", "claim_7_bursts"])
+@pytest.fixture(scope="module", params=[FAKING, RINGS, BURSTS, SELF_CHALLENGES],
+                ids=["claim_5_fakes", "claim_6_rings", "claim_7_bursts",
+                     "claim_11_self_challenges"])
 def attack(request):
     return request.param
 
@@ -153,8 +156,8 @@ def test_fakes_review_their_builders_listing_or_in_a_ring_only_the_others_or_bur
         attack, faked):
     for w in faked:
         ring = builders(w)
-        fakes = {name for name, a in w.agents.items() if a.builder is not None}
-        assert {w.agents[f].kind for f in fakes} == {"fake"} and len(fakes) == 30 * len(ring)
+        fakes = {name for name, a in w.agents.items() if a.kind == "fake"}
+        assert len(fakes) == 30 * len(ring) and {w.agents[f].builder for f in fakes} == set(ring)
         reviews = [rv for rv in w.index if rv["agent"] in fakes]
         if attack.burst:
             assert reviews and {rv["outcome"] for rv in reviews} == {"failed"}
@@ -167,7 +170,7 @@ def test_fakes_review_their_builders_listing_or_in_a_ring_only_the_others_or_bur
 
 
 def test_fakes_cost_the_truth_under_5_points(request, attack, unfaked, faked):
-    if attack is not FAKING:
+    if attack.ring > 1 or attack.burst:
         request.applymarker(pytest.mark.xfail(strict=True, reason=(
             "a ring's or a burst's reviews count till their ruling, and while each weighs 1 that "
             "is enough to swing a close race: the vouch owner's Weights goal")))
@@ -211,11 +214,14 @@ def test_an_honest_review_or_a_herders_is_paid_with_its_own_funds_and_stands(
         assert not w.rulings and all(rv["funds"] is None for rv in w.index)
 
 
-def test_each_review_a_builders_funds_paid_for_is_challenged_and_removed_unanimously(faked):
+def test_each_review_a_builders_funds_paid_for_is_challenged_and_removed_unanimously(
+        attack, faked):
     """A fake's, paid with its builder's funds, for its own listing, its ring's or a rival's: the
-    challenger challenges it the day it enters the index, and jurors drawn by stake, every one
-    honest, rule it removed, final `court` days on. No other review is challenged."""
+    challenger challenges it the day it enters the index, or the builder's self-challenger does
+    first, and jurors drawn by stake, every one honest, rule it removed, final `court` days on. No
+    other review is challenged."""
     for w in faked:
+        assert {r.by for r in w.rulings} == {"s0" if attack.self_challenger else "c0"}
         false = {rv["id"]: rv["day"] for rv in w.index if rv["funds"] is not None}
         assert false and set(false) == {rv["id"] for rv in w.index
                                         if w.agents[rv["agent"]].kind == "fake"}
@@ -260,7 +266,7 @@ def test_a_griefer_challenges_each_failed_review_of_its_builders_listing_and_eac
         assert failed and {r.review: r.day for r in g.rulings} == {
             i: d + P.court for i, d in failed.items()}
         for r in g.rulings:
-            assert not r.removed and len(r.coherent) == P.jurors
+            assert r.by == "g0" and not r.removed and len(r.coherent) == P.jurors
         assert g.days == h.days and g.index == h.index and g.trade == h.trade
 
 
@@ -277,12 +283,14 @@ def test_claim_8_the_reviewers_a_griefer_targets_net_at_least_what_they_would_un
     assert lower(gains) >= 0
 
 
-def test_each_agent_has_its_kind_and_its_net_by_the_ledger(herding, faked):
+def test_each_agent_has_its_kind_and_its_net_by_the_ledger(herding, attack, faked):
     for world in herding[0], faked[0]:
         for name, agent in world.agents.items():
             assert agent.net == world.ledger.net(name)
     assert {a.kind for a in herding[0].agents.values()} == {"honest", "herder", "moderator",
                                                             "challenger"}
-    assert {a.kind for a in faked[0].agents.values()} == {"honest", "fake", "moderator",
-                                                          "challenger"}
+    assert {a.kind for a in faked[0].agents.values()} == {
+        "honest", "fake", "moderator", "challenger", *["self-challenger"] * attack.self_challenger}
+    if attack.self_challenger:
+        assert faked[0].agents["s0"].builder == 0
     assert herding[0].agents["m0"].reviews == 0 and herding[0].ledger.carried["m0"]

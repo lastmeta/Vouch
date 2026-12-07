@@ -43,3 +43,5 @@ class World:
     challenger: bool = True  # with it, an agent challenges each review its evidence shows false
     griefer: bool = False  # with it, listing 0's builder's agent challenges each 'failed' review
     # of it, without evidence
+    self_challenger: bool = False  # with it, listing 0's builder's agent challenges each of its
+    # fakes' reviews, ahead of the challenger

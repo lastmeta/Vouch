@@ -73,11 +73,12 @@ reviews is never grounds: a true minority report is the evidence Vouch exists to
 - **Stands:** of the challenger's bond, `to_winner` goes to the reviewer and the remainder to
   Vouch; its jurors' fee paid the jurors.
 - `to_winner` is a half, as in UMA's optimistic oracle, so a faker that challenges its own review
-  through another address still loses half, and gains nothing by beating an honest challenger to
-  it.
+  through another address still loses half of its bond and the first round's fee together,
+  however it is ruled. Beating an honest challenger to it saves it only the winner's half, and
+  half the review's held earnings.
 - With the starting numbers ($2 bond, 3 jurors at $0.20), a true challenge nets the challenger
-  $0.70, a false one costs it $2.60, a fake that challenges itself loses $1.30, and an honest
-  reviewer falsely challenged gains $1.00.
+  $0.70, a false one costs it $2.60, a fake that challenges itself loses $1.30 (removed) or $1.60
+  (it stands), and an honest reviewer falsely challenged gains $1.00.
 
 ### Moderating
 
@@ -214,13 +215,13 @@ Starting points, with where each came from; the sweep moves them and this table 
 `sim/` holds a hidden truth, each listing's success rate at one task, some of which change once, on
 a day drawn; agents as scripts, no model: askers that use the best choice or one of their own and
 review some of their uses, honestly or as herders, builders' fakes, alone, in a ring or in a burst,
-builders' griefers, and moderators staked for their pool (`run.py`); the contracts' money in a
-ledger (`ledger.py`), an agent's net being what its money gained, its stakes in them still its own,
-less its locked stake's cost, as the uses and asks it paid for are alike for every kind; it ranks by
-`answer.py`'s own `rank`, the index taking each day's writes at its end, as its daily root, and
-scores each review by `standing.py`; and it judges a ranking by what the honest reviews can tell, by
-a Bayes observer (`observe.py`). Each claim is a test over many worlds, one a seed, at 95%
-(`tests/test_sim.py`).
+builders' griefers and self-challengers, and moderators staked for their pool (`run.py`); the
+contracts' money in a ledger (`ledger.py`), an agent's net being what its money gained, its stakes
+in them still its own, less its locked stake's cost, as the uses and asks it paid for are alike for
+every kind; it ranks by `answer.py`'s own `rank`, the index taking each day's writes at its end, as
+its daily root, and scores each review by `standing.py`; and it judges a ranking by what the honest
+reviews can tell, by a Bayes observer (`observe.py`). Each claim is a test over many worlds, one a
+seed, at 95% (`tests/test_sim.py`).
 
 The court rules on the evidence the simulation gives a review (`court.py`). Every receipt shows a
 use and none its outcome, a judgment of the reviewer's; the chain shows whose funds paid for the
@@ -233,7 +234,10 @@ ruling is final `court` days on, a day for each of evidence, commit, reveal and 
 moves the money as "Challenging" says (`tests/test_ledger.py`, its worked numbers). A griefer, a
 builder's own agent, challenges each 'failed' review of its builder's listing the day it enters the
 index, to take out what hurts it, with no evidence the review is false; with every juror honest,
-each such challenge stands. A builder that launders its fakes' funds past the chain's trace makes
+each such challenge stands. A self-challenger, a builder's own agent too, challenges each of its
+fakes' reviews the day it enters the index, ahead of the challenger, as a review takes one
+challenge at a time: each is removed, and the winner's half and half the review's held earnings
+come back to its builder. A builder that launders its fakes' funds past the chain's trace makes
 fakes no court can see, which weight alone must hold down.
 
 1. **The ledger balances:** every dollar paid in is paid out or held, at every step; no account in
@@ -275,7 +279,10 @@ fakes no court can see, which weight alone must hold down.
    appeals, are under 5% of challenges; buying a wrong final ruling (the P + epsilon attack) costs
    more than the bond it takes or saves.
 11. **A self-challenge costs:** a faker that challenges its own review loses at least half of its
-    bond and the first round's fee together.
+    bond and the first round's fee together, by the moves of the review's bond and the challenge's
+    deposit, however it is ruled (`tests/test_ledger.py`). Half the review's held earnings come
+    back to it besides, so whether faking pays with it is claim 5's money test, over a world where
+    the builder's agent challenges each of its fakes' reviews ahead of the challenger.
 
 ## Sources
 

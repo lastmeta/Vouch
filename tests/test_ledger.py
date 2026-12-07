@@ -50,11 +50,15 @@ def test_a_true_challenge_nets_the_challenger_70_cents_and_takes_the_reviewers_b
     assert 0 not in ledger.live and not +ledger.locked
 
 
-def test_a_fake_that_challenges_itself_loses_1_30(ledger):
-    """Its review removed, as it would rather than lose its challenge's bond."""
+@pytest.mark.parametrize("removed, lost", [(True, 130), (False, 160)])
+def test_claim_11_a_fake_that_challenges_itself_loses_at_least_1_30_whichever_way_ruled(
+        ledger, removed, lost):
+    """Half of its bond and the first round's fee together, by the moves of its review's bond and
+    its challenge's deposit: removed, 1.30; standing, half its bond and all the fee, 1.60."""
     ledger.challenge(0, "c")
-    ledger.rule(0, removed=True, coherent=JURORS)
-    assert ledger.net("r") + ledger.net("c") == -130 * CENT - 2 * P.gas
+    ledger.rule(0, removed=removed, coherent=JURORS)
+    ledger.check()
+    assert ledger.net("r") + ledger.net("c") == -lost * CENT - 2 * P.gas
 
 
 def test_a_false_challenge_costs_the_challenger_2_60_and_pays_the_reviewer_1(ledger):
