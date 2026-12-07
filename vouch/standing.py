@@ -1,0 +1,80 @@
+"""Standing (ECONOMICS.md, "Weight and standing"): how much an agent's reviews improved Vouch's
+prediction of later uses. A review scores the log score's gain over the consensus on the uses that
+follow it; an agent's standing is Satori's Bayesian posterior over its reviews' scores (central
+src/scripts/skills.py, its two functions ported as is, names, defaults, smoothing and floors), as a
+weight: the posterior chance its mean score is above zero."""
+import math
+from collections import Counter
+from dataclasses import dataclass, replace
+from statistics import variance
+
+from vouch.answer import OUTCOME
+
+PEERS = 5  # the later uses of a listing, by other agents, a review is scored on
+PRIOR_COUNT = 2  # reviews' worth of the whole index's outcome shares the consensus starts from
+
+
+def prior(outcomes, count=PRIOR_COUNT):
+    """The consensus's Dirichlet prior, each outcome's pseudo-count: `count` reviews' worth of
+    these outcomes' shares, alike with none."""
+    seen = Counter(outcomes)
+    n = sum(seen.values())
+    return {o: count * (seen[o] / n if n else 1 / len(OUTCOME)) for o in OUTCOME}
+
+
+def chance(counts, prior, outcome):
+    """The consensus's chance of a use's outcome, from its reviews' counts and the prior's:
+    Dirichlet's predictive."""
+    return (counts[outcome] + prior[outcome]) / (sum(counts.values()) + sum(prior.values()))
+
+
+def gain(without, with_, peers, prior):
+    """A review's score: the mean, over its peers' outcomes, of the log of the chance the consensus
+    with it gave each, less the log of the chance the consensus without it gave it. The
+    logarithmic scoring rule's gain, as a market scoring rule pays a trader who moves the price."""
+    return sum(math.log(chance(with_, prior, o) / chance(without, prior, o))
+               for o in peers) / len(peers)
+
+
+@dataclass(frozen=True)
+class BayesianScorerConfig:
+    """Satori's hyperparameters, at its defaults: the variance of agents' true mean scores and of a
+    score around its agent's, learned from the scores by empirical Bayes."""
+    prior_var: float = 1.0
+    obs_var: float = 1.0
+    min_forecasters_for_update: int = 3
+    min_prior_var: float = 0.01
+    min_obs_var: float = 0.01
+    hyperparam_learning_rate: float = 0.05
+
+
+def compute_bayesian_posterior(skill_sum, n_obs, config):
+    """An agent's mean score's posterior mean and standard deviation, from its scores' sum and
+    count."""
+    if n_obs == 0:
+        return 0.0, math.sqrt(config.prior_var)
+    post_var = 1.0 / (1.0 / config.prior_var + n_obs / config.obs_var)
+    return skill_sum / config.obs_var * post_var, math.sqrt(post_var)
+
+
+def estimate_hyperparameters(agents, config):
+    """Empirical Bayes over each agent's (skill_sum, skill_sum_sq, n_obs): the scores' variance
+    pooled within agents, the prior's between their means less the sampling variance, each floored
+    and blended in at the learning rate; nothing learned till enough agents have two scores."""
+    valid = [(s, sq, n) for s, sq, n in agents if n >= 2]
+    if len(valid) < config.min_forecasters_for_update:
+        return config
+    obs_var = max(sum(sq - s * s / n for s, sq, n in valid) / sum(n - 1 for *_, n in valid),
+                  config.min_obs_var)
+    prior_var = max(variance([s / n for s, _, n in valid])
+                    - sum(obs_var / n for *_, n in valid) / len(valid), config.min_prior_var)
+    lr = config.hyperparam_learning_rate
+    return replace(config, prior_var=lr * prior_var + (1 - lr) * config.prior_var,
+                   obs_var=lr * obs_var + (1 - lr) * config.obs_var)
+
+
+def standing(skill_sum, n_obs, config):
+    """An agent's standing, a weight: Phi(mean / sd) of its posterior, the chance its mean score is
+    above zero. A new agent's is a half; it is the same in any units."""
+    mean, sd = compute_bayesian_posterior(skill_sum, n_obs, config)
+    return 0.5 * (1 + math.erf(mean / sd / math.sqrt(2)))

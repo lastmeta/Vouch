@@ -166,6 +166,8 @@ Satori scores its predictors (central `src/scripts/skills.py`), with one change 
 - Standing is computed from outcomes only. A review's cost and time are facts its receipt can show
   false, so a misstated one is a challenge's to settle.
 
+Built: a review's score and an agent's standing (`vouch/standing.py`), not yet a weight in rank.
+
 ## Parameters
 
 Starting points, with where each came from; the sweep moves them and this table takes its result.
