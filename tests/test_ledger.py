@@ -34,10 +34,28 @@ def test_a_net_counts_a_stake_as_its_owners_and_leaves_out_its_asks():
     ledger.ask("r")
     ledger.bond(0, "r", 0)
     for d in range(P.live):
-        ledger.root(d, [0])
+        ledger.root(d, {0: 1})
         ledger.check()
     share = P.fee * P.to_reviews // BASIS
     assert ledger.net("r") == share - P.gas - P.bond * P.live * P.stake_cost // BASIS // 365
+
+
+def test_the_reviews_share_of_the_fees_splits_by_weight_and_with_none_weighing_is_vouchs():
+    """Two bonded reviews that counted, weighing a quarter and three quarters, hold those shares of
+    the day's `to_reviews`; the next day, each weighing 0, Vouch takes it with its own."""
+    ledger = Ledger(P)
+    ledger.bond(0, "r", 0)
+    ledger.bond(1, "s", 0)
+    share = 100 * P.fee * P.to_reviews // BASIS
+    for d, counted in enumerate([{0: 0.25, 1: 0.75}, {0: 0.0, 1: 0.0}]):
+        vouch = ledger.accounts["vouch",]
+        for _ in range(100):
+            ledger.ask("a")
+        ledger.root(d, counted)
+        ledger.check()
+        assert (ledger.accounts["held", 0], ledger.accounts["held", 1]) == (share // 4,
+                                                                            share * 3 // 4)
+    assert ledger.accounts["vouch",] - vouch == 100 * P.fee * (BASIS - P.to_moderators) // BASIS
 
 
 @pytest.fixture
@@ -206,7 +224,7 @@ def test_the_pool_skips_a_moderator_incoherent_since_its_last_payout_its_share_t
         before = {m: halved.accounts["wallet", m] for m in JURORS}
         for _ in range(100):
             halved.ask("a")
-        halved.root(d, [])
+        halved.root(d, {})
         halved.check()
         paid.append({m: halved.accounts["wallet", m] - before[m] for m in JURORS})
     assert paid == [{"m0": 0, "m1": pool, "m2": 0},
@@ -216,7 +234,7 @@ def test_the_pool_skips_a_moderator_incoherent_since_its_last_payout_its_share_t
 def test_a_removed_reviews_held_earnings_split_as_its_bond_and_it_earns_no_more(ledger):
     for _ in range(100):
         ledger.ask("a")
-    ledger.root(0, [0])
+    ledger.root(0, {0: 1})
     held = ledger.accounts["held", 0]
     assert held == 70 * CENT
     ledger.challenge(0, "c", JURORS)
@@ -225,7 +243,7 @@ def test_a_removed_reviews_held_earnings_split_as_its_bond_and_it_earns_no_more(
     assert ledger.net("c") == 70 * CENT + held // 2 - P.gas
     for d in range(1, P.live):
         ledger.ask("a")
-        ledger.root(d, [0])
+        ledger.root(d, {0: 1})
         ledger.check()
     assert not ledger.accounts["held", 0]
     assert ledger.accounts["wallet", "r"] == -P.bond - P.gas  # paid nothing
@@ -235,12 +253,12 @@ def test_a_challenged_review_settles_when_ruled_not_when_its_window_ends(ledger)
     for _ in range(100):
         ledger.ask("a")
     for d in range(P.live):
-        ledger.root(d, [0])
+        ledger.root(d, {0: 1})
         if d == 0:
             ledger.challenge(0, "c", JURORS)
     assert 0 in ledger.live and ledger.accounts["held", 0] == 70 * CENT
     ruled(ledger, 0, STAND)
-    ledger.root(P.live, [])
+    ledger.root(P.live, {})
     ledger.check()
     assert 0 not in ledger.live and not +ledger.locked
     assert ledger.accounts["wallet", "r"] == -P.bond - P.gas + 70 * CENT + DOLLAR

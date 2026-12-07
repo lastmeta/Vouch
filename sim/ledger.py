@@ -92,18 +92,21 @@ class Ledger:
 
     def root(self, day, counted):
         """The day's settlement: its fees split, `to_reviews` among the live reviews of those that
-        counted in the day's ranking, alike while each weighs 1, `to_moderators` to their pool and
-        the rest, with what rounding left, to Vouch; the pool paid to the moderators by stake, less
-        those lapsed since its last payout, their shares to the rest; and each review whose window
-        has ended, and no challenge is open against, unlocks its bond and is paid what it earned. A
-        moderator's stake is locked every day, a reviewer's by its live reviews."""
+        counted in the day's ranking by the weight each counted with there (`counted`, each
+        one's), Vouch's with none weighing, `to_moderators` to their pool and the rest, with what
+        rounding left, to Vouch; the pool paid to the moderators by stake, less those lapsed since
+        its last payout, their shares to the rest; and each review whose window has ended, and no
+        challenge is open against, unlocks its bond and is paid what it earned. A moderator's
+        stake is locked every day, a reviewer's by its live reviews."""
         self.carried.update(self.locked)
         self.carried.update({m: self.accounts["moderator", m]
                              for m in [*self.moderators, *self.leaving]})
         fees = self.accounts["fees",]
-        bonded = [r for r in counted if r in self.live]
-        for r in bonded:
-            self.move(("fees",), ("held", r), fees * self.p.to_reviews // BASIS // len(bonded))
+        share = fees * self.p.to_reviews // BASIS
+        bonded = {r: w for r, w in counted.items() if r in self.live}
+        if weights := sum(bonded.values()):
+            for r, w in bonded.items():
+                self.move(("fees",), ("held", r), int(share * w / weights))
         self.move(("fees",), ("pool",), fees * self.p.to_moderators // BASIS)
         self.move(("fees",), ("vouch",), self.accounts["fees",])
         pool, ready = self.accounts["pool",], [m for m in self.moderators if m not in self.lapsed]

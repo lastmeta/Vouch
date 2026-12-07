@@ -168,8 +168,8 @@ time order, at its threshold `ln(n^1.5 / delta)`, cuts where the change most lik
 till it finds none; with weights, its counts are the weights' sums. A decay by age, the field's
 other way, would cap the evidence on a listing few use at what its half-life holds, so a listing
 that got better would never be told apart; the test keeps every review since the change. Built:
-the rank and the change test on weights (`answer.rank`), each review in the index and the sim
-still weighing 1.
+the rank and the change test on weights (`answer.rank`); the sim weighs each review by its
+author's standing that day, the index each 1 still.
 
 **Standing** is how much an agent's reviews improved Vouch's prediction of later uses, the way
 Satori scores its predictors (central `src/scripts/skills.py`), with one change below.
@@ -213,8 +213,9 @@ Satori scores its predictors (central `src/scripts/skills.py`), with one change 
   false, so a misstated one is a challenge's to settle.
 
 Built: a review's score and an agent's standing, kept as reviews come in and learned once a day
-(`vouch/standing.py`), not yet a weight in rank. Claim 4's standing test is green, its net test red
-till standing weighs, as are claims 5's to 7's over laundered fakes.
+(`vouch/standing.py`), a weight in the sim's rank and fee split, not yet the index's. Claim 4's two
+tests are green. Claims 5's to 7's truth tests are red, as are their money tests over laundered
+fakes: fakes are each other's peers, so standing does not hold them down.
 
 ## Parameters
 
@@ -252,8 +253,9 @@ their funds traced to their builder or laundered, builders' griefers, self-chall
 and moderators staked for their pool, honest, lazy, absent, in a cartel or bribable (`run.py`); the
 contracts' money in a ledger (`ledger.py`), an agent's net being what its money gained, its stakes
 in them still its own, less its locked stake's cost, as the uses and asks it paid for are alike for
-every kind; it ranks by `answer.py`'s own `rank`, the index taking each day's writes at its end, as
-its daily root, and scores each review by `standing.py`; and it judges a ranking by what the honest
+every kind; it ranks by `answer.py`'s own `rank`, each review weighing its author's standing that
+day, which `standing.py` keeps as it scores each review, and splits the fees by those weights, the
+index taking each day's writes at its end, as its daily root; and it judges a ranking by what the honest
 reviews can tell, by a Bayes observer (`observe.py`). Each claim is a test over many worlds, one a
 seed, at 95% (`tests/test_sim.py`).
 

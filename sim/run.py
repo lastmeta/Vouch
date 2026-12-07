@@ -1,7 +1,8 @@
 """One world by its seed: a hidden truth that drifts, agents as scripts with no model, each day's
-asks answered by answer.py's own rank of the reviews in the index, the money moved by the ledger,
-checked at every step, each review scored by standing.py, and what the honest reviews can tell by
-the Bayes observer. The index takes each day's writes at its end, as its daily root.
+asks answered by answer.py's own rank of the reviews in the index, each weighing its author's
+standing that day by standing.py, which scores each review, the fees split by those weights, the
+money moved by the ledger, checked at every step, and what the honest reviews can tell by the Bayes
+observer. The index takes each day's writes at its end, as its daily root.
 
 The kinds of agent: an honest one writes what its use showed; a herder makes the use too, but writes
 the outcome the consensus finds likeliest; a fake is a builder's own agent, which writes 'worked' as
@@ -24,6 +25,7 @@ back to its builder. A builder may launder its fakes' funds past the chain's tra
 reviews show none and no court sees them. Fakes, prices and the court draw apart from the rest, so
 a world with fakes or a griefer has the same truth and the same askers as the world without them."""
 import random
+from array import array
 from collections import Counter, namedtuple
 
 from vouch.answer import OUTCOME, rank
@@ -34,8 +36,10 @@ from sim.ledger import Ledger
 from sim.observe import Observer
 from sim.params import Params, World
 
-Day = namedtuple("Day", "best rates told")  # the listing named best or None, the true rates, and
-# the true best where the honest reviews can tell it, else None
+Day = namedtuple("Day", "best rates told standing")  # the listing named best or None, the true
+# rates, the true best where the honest reviews can tell it, else None, and the standing of each
+# agent that writes, the first in `agents`, by the reviews scored before the day: what each of its
+# reviews weighed in the day's rank
 Agent = namedtuple("Agent", "kind reviews net standing builder")  # builder: a fake's, a
 # griefer's, a self-challenger's or a briber's builder's listing, else None
 Run = namedtuple("Run", "days ledger agents trade index rulings")  # trade: each listing's
@@ -61,6 +65,7 @@ def run(seed, params=Params(), world=World()):
     builders = {f"f{i}": i % world.ring  # each fake's builder's listing
                 for i in range(world.ring * round(world.fakes * world.agents))}
     kinds.update(dict.fromkeys(builders, "fake"))
+    writers = list(kinds)
     ledger, index, days, observer = Ledger(params), [], [], Observer(world)
     standings, outcomes, trade = Standings(), Counter(), [0] * world.listings
     rulings, removed, due = [], set(), {}  # due: each day's challenges to rule
@@ -114,9 +119,12 @@ def run(seed, params=Params(), world=World()):
     for d in range(world.days):
         for i, rate in changes.get(d, ()):
             rates[i] = rate
-        ranked = rank([rv for rv in index if rv["id"] not in removed])
+        standing = array("d", map(standings.of, writers))
+        weight = dict(zip(writers, standing))
+        ranked = rank([{**rv, "weight": weight[rv["agent"]]} for rv in index
+                       if rv["id"] not in removed])
         best = ranked[0][1] if ranked and ranked[0][0] > 0 else None
-        days.append(Day(best, list(rates), observer.told(rates)))
+        days.append(Day(best, list(rates), observer.told(rates), standing))
         counts = {listing: Counter(rv["outcome"] for rv in rs) for _, listing, rs in ranked}
         own = {(rv["listing"], rv["agent"]): rv["outcome"] for _, _, rs in ranked for rv in rs}
         shares = prior(outcomes)
@@ -152,7 +160,7 @@ def run(seed, params=Params(), world=World()):
             elif apart.random() < world.asks * world.review / world.agents:
                 others = [i for i in range(world.ring) if i != b]
                 write(fake, apart.choice(others) if others else b, "worked")
-        ledger.root(d, [rv["id"] for _, _, rs in ranked for rv in rs])
+        ledger.root(d, {rv["id"]: rv["weight"] for _, _, rs in ranked for rv in rs})
         rule(d)
         ledger.check()
         standings.day()
@@ -169,7 +177,7 @@ def run(seed, params=Params(), world=World()):
         observer.day([(sum(rv["outcome"] == "worked" for rv in honest if rv["listing"] == i),
                        sum(rv["listing"] == i for rv in honest)) for i in range(world.listings)])
     for d in range(world.days, world.days + params.live):
-        ledger.root(d, [])
+        ledger.root(d, {})
         rule(d)
         ledger.check()
     reviews = Counter(rv["agent"] for rv in index)
