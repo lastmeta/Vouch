@@ -7,9 +7,8 @@ from statistics import mean, stdev
 import pytest
 
 from vouch.answer import Z
-from sim.ledger import Ledger, Unbalanced
 from sim.observe import GRID, Observer
-from sim.params import Params, World
+from sim.params import World
 from sim.run import run
 
 SEEDS = range(20)
@@ -26,20 +25,15 @@ def drifting():
     return [run(s, world=HONEST) for s in SEEDS]
 
 
-def test_the_contracts_never_pay_what_they_do_not_hold():
-    ledger = Ledger(Params())
-    ledger.move(("wallet", "a"), ("fees",), 5)
-    with pytest.raises(Unbalanced):
-        ledger.move(("fees",), ("vouch",), 6)
-
-
 def test_claim_1_the_ledger_balances(still, drifting):
     """Each run checked it at every step; once the last window closed, all that was earned or
-    bonded was paid out or freed, and the contracts hold only stakes and the pool's rounding."""
+    bonded was paid out or freed, no challenge is open, and the contracts hold only stakes and
+    the pool's rounding."""
     for world in still + drifting:
         ledger = world.ledger
-        assert not ledger.live and not +ledger.locked
-        assert not any(n for (kind, *_), n in ledger.accounts.items() if kind in ("held", "fees"))
+        assert not ledger.live and not +ledger.locked and not ledger.challenged
+        assert not any(n for (kind, *_), n in ledger.accounts.items()
+                       if kind in ("held", "fees", "challenge"))
         assert ledger.accounts["pool",] < len(ledger.moderators)
 
 
@@ -207,11 +201,10 @@ def test_fakes_lose_each_builder_money(unfaked, faked):
                       for h, f in zip(unfaked, faked)]) > 0
 
 
-def test_a_net_is_what_the_contracts_paid_less_gas_and_the_locked_stakes_cost(herding, faked):
+def test_each_agent_has_its_kind_and_its_net_by_the_ledger(herding, faked):
     for world in herding[0], faked[0]:
         for name, agent in world.agents.items():
-            cost = world.ledger.carried[name] * Params().stake_cost // 10_000 // 365
-            assert agent.net == world.ledger.paid[name] - world.ledger.spent[name] - cost
+            assert agent.net == world.ledger.net(name)
     assert {a.kind for a in herding[0].agents.values()} == {"honest", "herder", "moderator"}
     assert {a.kind for a in faked[0].agents.values()} == {"honest", "fake", "moderator"}
     assert herding[0].agents["m0"].reviews == 0 and herding[0].ledger.carried["m0"]

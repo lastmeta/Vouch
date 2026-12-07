@@ -12,6 +12,9 @@ class Params:
     to_moderators: int = 2000  # Vouch's is the rest
     bond: int = 2 * DOLLAR
     live: int = 30
+    to_winner: int = 5000  # of a lost challenge's money, the winner's share, as UMA's half
+    jurors: int = 3  # a challenge's first round's draws
+    juror_fee: int = DOLLAR // 5
     moderator_min: int = 100 * DOLLAR
     gas: int = DOLLAR // 500  # outside: a transaction on Base
     stake_cost: int = 500  # outside: a locked stake's cost, basis points a year
