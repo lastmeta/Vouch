@@ -28,12 +28,14 @@ def drifting():
 
 def test_claim_1_the_ledger_balances(still, drifting, faked, griefed, lazy):
     """Each run checked it at every step; once the last window closed, all that was earned or
-    bonded was paid out or freed, every challenge was ruled, and the contracts hold only stakes
-    and the pool's rounding."""
+    bonded was paid out or freed, every challenge was ruled, and the contracts hold only stakes,
+    none of a moderator unstaked, and the pool's rounding."""
     for world in still + drifting + faked + griefed + lazy:
         ledger = world.ledger
         assert not ledger.live and not +ledger.locked and not ledger.challenged
-        assert not ledger.rounds
+        assert not ledger.rounds and not +ledger.drawn and not ledger.leaving
+        assert not any(n for (kind, *o), n in ledger.accounts.items()
+                       if kind == "moderator" and o[0] not in ledger.moderators)
         assert not any(n for (kind, *_), n in ledger.accounts.items()
                        if kind in ("held", "fees", "challenge"))
         assert ledger.accounts["pool",] < len(ledger.moderators)
