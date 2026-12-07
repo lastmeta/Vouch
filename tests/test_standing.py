@@ -106,8 +106,10 @@ def test_standing_is_the_chance_an_agents_mean_score_is_above_zero():
     assert standing(40.0, 80, config) > 0.99
 
 
-def review(i, agent, outcome="worked", listing="L"):
-    return {"id": i, "agent": agent, "listing": listing, "outcome": outcome}
+def review(i, agent, outcome="worked", listing="L", day=None):
+    """Each on its own day, the day its id, unless given one."""
+    return {"id": i, "agent": agent, "listing": listing, "outcome": outcome,
+            "day": i if day is None else day}
 
 
 def test_a_review_scores_once_the_next_uses_of_its_listing_by_other_agents_are_in():
@@ -129,6 +131,21 @@ def test_a_review_scores_once_the_next_uses_of_its_listing_by_other_agents_are_i
               score(counts, Counter(worked=4), peers, shares)]
     assert standings.skills["a"] == pytest.approx((sum(scores), sum(s * s for s in scores), 2))
     assert "p0" not in standings.skills
+
+
+def test_reviews_written_the_same_day_are_none_of_each_others_peers():
+    """A burst: six agents write 'failed' on day 0, none a peer of another; each scores on the
+    uses written after its day, the five of day 1 (ECONOMICS.md, "Its peers come after it")."""
+    shares, counts = prior(["worked", "failed"]), Counter(worked=3, failed=1)
+    standings = Standings()
+    for i in range(PEERS + 1):
+        standings.write(review(i, f"f{i}", "failed", day=0), counts, None, shares)
+    assert standings.skills == {}
+    later = ["worked", "worked", "failed", "worked", "worked"]
+    for i, outcome in enumerate(later):
+        standings.write(review(10 + i, f"p{i}", outcome, day=1), counts, None, shares)
+    x = score(counts, counts + Counter(["failed"]), later, shares)
+    assert standings.skills == {f"f{i}": pytest.approx((x, x * x, 1)) for i in range(PEERS + 1)}
 
 
 def test_standing_learns_satoris_hyperparameters_once_a_day():

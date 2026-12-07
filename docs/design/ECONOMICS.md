@@ -178,12 +178,25 @@ Satori scores its predictors (central `src/scripts/skills.py`), with one change 
   reviews' worth of the whole index's outcome shares as its prior (a Dirichlet prior), each share
   smoothed by Laplace's add-one so no outcome starts impossible. With `r` added, in place of its
   agent's own counted review of `L`, it predicts again. Once the next `peers` reviews of `L` that
-  match `r`, by other agents with checked receipts, are in, `r`'s gain is the mean, over them, of
+  match `r`, by other agents with checked receipts, written after the daily root that took `r` in,
+  are in, `r`'s gain is the mean, over them, of
   the log of the probability the prediction with `r` gave their outcome less the log of the
   probability the one without `r` gave it. This is the logarithmic scoring rule's gain, as a market
   scoring rule pays a trader who moves the price, and the logarithmic Peer Truth Serum (Radanovic
   and Faltings, AAMAS 2015) scores a report by how much more common it proves among its peers than
   expected.
+- **Its peers come after it.** The prediction with `r` is first in the index at the root that
+  takes `r` in, so `r` is scored on the uses written after it, as a market scoring rule scores a
+  trade on the outcome that follows it; reviews written the same day are none of each other's
+  peers. Agents that write at once without seeing each other could be one builder's fakes, a
+  burst, and each would have the others as its peers. Fakes that write over days are each other's
+  peers still: a laundered fake is an identity no chain trace ties to its builder, and no
+  reputation that treats every identity alike can be proof against them (Cheng and Friedman).
+  The field's way around it is trust from a root the attacker cannot make, a seed or each asker's
+  own payments (Anduin's), which Vouch has not taken: weighing peers by standing, from a seed of a
+  twentieth of the agents, flattened every standing to a half and the herders' with it. What holds
+  such fakes down is what a new agent's review weighs: the influence limiter bounds the harm of `n`
+  identities by `n` times a newcomer's influence (Resnick and Sami).
 - **In one review's share.** `r` scores its gain times the consensus's count without it, its
   reviews and the prior's pseudo-counts. One review moves a consensus of `n` by about `1/n`, so the
   gain's spread falls as `1/n`, a hundredfold from a listing of a few reviews to one of a hundred,
@@ -214,8 +227,9 @@ Satori scores its predictors (central `src/scripts/skills.py`), with one change 
 
 Built: a review's score and an agent's standing, kept as reviews come in and learned once a day
 (`vouch/standing.py`), a weight in the sim's rank and fee split, not yet the index's. Claim 4's two
-tests are green. Claims 5's to 7's truth tests are red, as are their money tests over laundered
-fakes: fakes are each other's peers, so standing does not hold them down.
+tests are green. A burst's fakes stand below the honest; fakes that write over days stand level
+with them, and every new agent weighs a half, so claims 5's to 7's truth tests are red, as are
+their money tests over laundered fakes.
 
 ## Parameters
 
@@ -388,6 +402,18 @@ the chain's trace makes fakes no court can see, which weight alone must hold dow
   juror's worst case, the lone voice of reason's share of the round's other locks, in every round
   that may be appealed, so it must lock on the order of the jurors squared; in the pilot jurors
   mostly refused the bribe, read 12-07 through a fetching agent.
+- Resnick and Sami, "The Influence Limiter: Provably Manipulation-Resistant Recommender
+  Systems", RecSys 2007 (its SIGecom Exchanges version): each rater starts at reputation
+  `e^-lambda`, moves the prediction by `min(1, R)` of its rating's move, and gains that share of
+  the market scoring rule on the target's later label, so `n` sybils harm the predictions by at
+  most `n e^-lambda`; the bound assumes the label is one the raters do not make, read 12-07.
+- Cheng and Friedman, "Sybilproof Reputation Mechanisms", P2PECON 2005: no symmetric reputation
+  function is sybilproof, and asymmetric ones, flowing from a source, can be, read 12-07 as its
+  citing papers give it.
+- Ramji, Vander Vos, Zeng and Le, "Anduin: A sybil-resistant agentic marketplace reputation
+  system", arXiv 2611.05586, 2026: settled x402 payments as a graph, each buyer's ranking a max
+  flow from the providers it paid, an attacker's capped by what it paid the honest whatever its
+  sybils, read 12-07 through a fetching agent, to its section 5.3.
 - Satori central, `src/scripts/skills.py`: `compute_bayesian_posterior` and
   `estimate_hyperparameters`.
 - Besson, Kaufmann, Maillard and Seznec, "Efficient Change-Point Detection for Tackling

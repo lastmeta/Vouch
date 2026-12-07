@@ -11,7 +11,7 @@ from statistics import variance
 
 from vouch.answer import OUTCOME
 
-PEERS = 5  # the later uses of a listing, by other agents, a review is scored on
+PEERS = 5  # the uses of a listing written after a review's day, by other agents, it is scored on
 PRIOR_COUNT = 2  # reviews' worth of the whole index's outcome shares the consensus starts from
 
 
@@ -94,7 +94,8 @@ def standing(skill_sum, n_obs, config):
 
 class Standings:
     """Each agent's standing as reviews come in: a review waits till the next PEERS reviews of its
-    listing by other agents are in, then scores; the hyperparameters are learned from the scores
+    listing by other agents, written on later days, are in, then scores, as the prediction with it
+    is first in the index at its day's root; the hyperparameters are learned from the scores
     once a day, as Satori learns them. A review a challenge removes scores as if every later use
     had contradicted it, and from then on is no waiting review's peer."""
     def __init__(self, config=BayesianScorerConfig()):
@@ -108,10 +109,10 @@ class Standings:
         """A review, with its consensus as the index last stood: its listing's counted reviews'
         outcomes (`counts`), the outcome of its agent's own counted one or None (`own`), which it
         takes the place of, and the prior's pseudo-counts (`shares`). It is first a peer of each
-        waiting review of its listing by another agent."""
+        waiting review of its listing by another agent written on an earlier day."""
         waiting = self.waiting.setdefault(review["listing"], [])
         for w in waiting:
-            if w[0]["agent"] != review["agent"]:
+            if w[0]["agent"] != review["agent"] and w[0]["day"] < review["day"]:
                 w[-1].append(review)
         for r, without, with_, shares_then, worst, peers in waiting:
             if len(peers) == PEERS:
