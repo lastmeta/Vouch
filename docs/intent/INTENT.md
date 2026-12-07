@@ -27,6 +27,9 @@ it's well organized and understood and indexed".
   chain. Get the incentives right".
 - **Organizing information, not settling disputes.** Disputes happen, but "it's not primarily for
   dispute resolution. It's for organizing information".
+- **Reliability apart** (12-07). An API's uptime is "a good thing" but "something that isn't
+  core": "A simple feature where anyway can volunteer API reliability information". Reviews are
+  for "the value and shape etc of the data and API".
 - **Engineered for agents.** "we're not supposed to be engineering this for humans. It's engineered
   for [agents] who are serving humans"; a person may still ask it directly.
 
