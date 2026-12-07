@@ -26,11 +26,11 @@ def drifting():
     return [run(s, world=HONEST) for s in SEEDS]
 
 
-def test_claim_1_the_ledger_balances(still, drifting, faked):
+def test_claim_1_the_ledger_balances(still, drifting, faked, griefed):
     """Each run checked it at every step; once the last window closed, all that was earned or
     bonded was paid out or freed, every challenge was ruled, and the contracts hold only stakes
     and the pool's rounding."""
-    for world in still + drifting + faked:
+    for world in still + drifting + faked + griefed:
         ledger = world.ledger
         assert not ledger.live and not +ledger.locked and not ledger.challenged
         assert not any(n for (kind, *_), n in ledger.accounts.items()
@@ -184,15 +184,15 @@ def lost(honest, fake):
 
 
 def builders(world):
-    """The listings whose builders have fakes in a world, a ring if more than one."""
+    """The listings whose builders have agents in a world, a ring if more than one."""
     return sorted({a.builder for a in world.agents.values()} - {None})
 
 
 def builder(world, listing):
-    """Its builder's net with its fakes': what agents outside the ring paid it for uses less what
-    its fakes paid outside it, and what the contracts paid its fakes less their gas, their locked
-    stakes' cost and the bonds challenges took. Its fakes' uses of the ring it, or the ring, paid
-    itself."""
+    """Its builder's net with its agents': what agents outside the ring paid it for uses less what
+    its fakes paid outside it, and what the contracts paid its fakes or its griefer less their gas,
+    their locked stakes' cost and the bonds and fees challenges took. Its fakes' uses of the ring
+    it, or the ring, paid itself."""
     return world.trade[listing] + sum(a.net for a in world.agents.values()
                                       if a.builder == listing)
 
@@ -237,6 +237,44 @@ def test_a_removed_review_weighs_nothing_in_rank_from_the_day_after_its_ruling(f
         return ranked[0][1] if ranked and ranked[0][0] > 0 else None
     assert [best(d, False) for d in range(len(w.days))] == [day.best for day in w.days]
     assert any(best(d, True) != day.best for d, day in enumerate(w.days))
+
+
+GRIEFING = replace(HONEST, griefer=True)  # listing 0's builder's agent challenges each 'failed'
+# review of it; the world without it is `drifting`
+
+
+@pytest.fixture(scope="module")
+def griefed():
+    return [run(s, world=GRIEFING) for s in SEEDS]
+
+
+def test_a_griefer_challenges_each_failed_review_of_its_builders_listing_and_each_stands(
+        drifting, griefed):
+    """Without evidence, the day it enters the index, to take out what hurts its listing; every
+    juror honest, each challenge stands unanimously, final `court` days on, and no ranking
+    changes: the world is the one without it, but for the money its challenges moved."""
+    for h, g in zip(drifting, griefed):
+        assert g.agents["g0"].kind == "griefer" and g.agents["g0"].builder == 0
+        failed = {rv["id"]: rv["day"] for rv in g.index
+                  if rv["listing"] == 0 and rv["outcome"] == "failed"}
+        assert failed and {r.review: r.day for r in g.rulings} == {
+            i: d + P.court for i, d in failed.items()}
+        for r in g.rulings:
+            assert not r.removed and len(r.coherent) == P.jurors
+        assert g.days == h.days and g.index == h.index and g.trade == h.trade
+
+
+def test_claim_8_griefing_loses_its_builder_money(drifting, griefed):
+    assert lower([builder(h, 0) - builder(g, 0) for h, g in zip(drifting, griefed)]) > 0
+
+
+def test_claim_8_the_reviewers_a_griefer_targets_net_at_least_what_they_would_untargeted(
+        drifting, griefed):
+    gains = []
+    for h, g in zip(drifting, griefed):
+        targets = {g.index[r.review]["agent"] for r in g.rulings}
+        gains.append(mean(g.agents[a].net - h.agents[a].net for a in targets))
+    assert lower(gains) >= 0
 
 
 def test_each_agent_has_its_kind_and_its_net_by_the_ledger(herding, faked):

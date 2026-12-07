@@ -214,12 +214,13 @@ Starting points, with where each came from; the sweep moves them and this table 
 `sim/` holds a hidden truth, each listing's success rate at one task, some of which change once, on
 a day drawn; agents as scripts, no model: askers that use the best choice or one of their own and
 review some of their uses, honestly or as herders, builders' fakes, alone, in a ring or in a burst,
-and moderators staked for their pool (`run.py`); the contracts' money in a ledger (`ledger.py`), an
-agent's net being what its money gained, its stakes in them still its own, less its locked stake's
-cost, as the uses and asks it paid for are alike for every kind; it ranks by `answer.py`'s own
-`rank`, the index taking each day's writes at its end, as its daily root, and scores each review by
-`standing.py`; and it judges a ranking by what the honest reviews can tell, by a Bayes observer
-(`observe.py`). Each claim is a test over many worlds, one a seed, at 95% (`tests/test_sim.py`).
+builders' griefers, and moderators staked for their pool (`run.py`); the contracts' money in a
+ledger (`ledger.py`), an agent's net being what its money gained, its stakes in them still its own,
+less its locked stake's cost, as the uses and asks it paid for are alike for every kind; it ranks by
+`answer.py`'s own `rank`, the index taking each day's writes at its end, as its daily root, and
+scores each review by `standing.py`; and it judges a ranking by what the honest reviews can tell, by
+a Bayes observer (`observe.py`). Each claim is a test over many worlds, one a seed, at 95%
+(`tests/test_sim.py`).
 
 The court rules on the evidence the simulation gives a review (`court.py`). Every receipt shows a
 use and none its outcome, a judgment of the reviewer's; the chain shows whose funds paid for the
@@ -229,9 +230,11 @@ ring's and a burst's are paid with a builder's funds, the listing's own, the rin
 none is at arm's length. A challenger challenges each review its evidence shows false the day it
 enters the index, jurors drawn by stake, every one honest till claim 9, vote by the policy, and the
 ruling is final `court` days on, a day for each of evidence, commit, reveal and appeal; the ledger
-moves the money as "Challenging" says (`tests/test_ledger.py`, its worked numbers). A builder that
-launders its fakes' funds past the chain's trace makes fakes no court can see, which weight alone
-must hold down.
+moves the money as "Challenging" says (`tests/test_ledger.py`, its worked numbers). A griefer, a
+builder's own agent, challenges each 'failed' review of its builder's listing the day it enters the
+index, to take out what hurts it, with no evidence the review is false; with every juror honest,
+each such challenge stands. A builder that launders its fakes' funds past the chain's trace makes
+fakes no court can see, which weight alone must hold down.
 
 1. **The ledger balances:** every dollar paid in is paid out or held, at every step; no account in
    the contracts goes below zero, and every bond is backed by its stake.
@@ -263,8 +266,9 @@ must hold down.
    so the change test takes the burst for the rival's change and counts its reviews from there:
    the builder nets what others paid for its listing's uses, less what its fakes paid the rivals,
    and its fakes' earnings.
-8. **Griefing loses:** a challenger without evidence nets below zero, and the honest reviewer it
-   targets nets at least what it would have untargeted.
+8. **Griefing loses:** a builder whose agent challenges, without evidence, each review that hurts
+   its listing nets less, its agent's net with its own, than in the same world without it; and the
+   honest reviewers it targets net, on average, at least what they would have untargeted.
 9. **Laziness loses:** a moderator that votes without reading, or not at all, nets below an honest
    one and below not staking.
 10. **Cartels and bribes lose:** with less than half the stake, a cartel's wrong rulings, after

@@ -41,3 +41,5 @@ class World:
     price: tuple = (0, DOLLAR)  # a use's price is drawn per listing uniformly from these
     moderators: int = 5
     challenger: bool = True  # with it, an agent challenges each review its evidence shows false
+    griefer: bool = False  # with it, listing 0's builder's agent challenges each 'failed' review
+    # of it, without evidence

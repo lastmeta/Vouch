@@ -10,8 +10,10 @@ in a ring of builders, of the ring's other listings, with the ring's; or, in a b
 rival's listing the day the index names it best, all at once, paying the rival with its builder's
 money; a moderator stakes for the pool and, when drawn, rules on a challenge; a challenger
 challenges each review its evidence shows false, the day it enters the index, and a review removed
-counts in no ranking after its ruling. Fakes, prices and the court draw apart from the rest, so a
-world with fakes has the same truth and the same askers as the world without them."""
+counts in no ranking after its ruling; a griefer, listing 0's builder's agent, challenges each
+'failed' review of it the day it enters the index, without evidence, to take out what hurts its
+listing. Fakes, prices and the court draw apart from the rest, so a world with fakes or a griefer
+has the same truth and the same askers as the world without them."""
 import random
 from collections import Counter, namedtuple
 
@@ -25,8 +27,8 @@ from sim.params import Params, World
 
 Day = namedtuple("Day", "best rates told")  # the listing named best or None, the true rates, and
 # the true best where the honest reviews can tell it, else None
-Agent = namedtuple("Agent", "kind reviews net standing builder")  # builder: a fake's builder's
-# listing, else None
+Agent = namedtuple("Agent", "kind reviews net standing builder")  # builder: a fake's or a
+# griefer's builder's listing, else None
 Run = namedtuple("Run", "days ledger agents trade index rulings")  # trade: each listing's
 # builder's net from uses, what agents outside its ring paid it less what its fakes paid outside
 # it; index: every review written, each with whose funds paid for its use, None for its agent's
@@ -57,6 +59,8 @@ def run(seed, params=Params(), world=World()):
         ledger.moderate(f"m{m}")
     if world.challenger:
         kinds["c0"] = "challenger"
+    if world.griefer:
+        kinds["g0"] = "griefer"
 
     def rule(d):
         for rv in due.pop(d, ()):
@@ -114,8 +118,10 @@ def run(seed, params=Params(), world=World()):
         index += written
         outcomes.update(rv["outcome"] for rv in written)
         for rv in written:
-            if world.challenger and not truthful(rv):
-                ledger.challenge(rv["id"], "c0")
+            by = "c0" if world.challenger and not truthful(rv) else "g0" if (
+                world.griefer and rv["listing"] == 0 and rv["outcome"] == "failed") else None
+            if by:
+                ledger.challenge(rv["id"], by)
                 due.setdefault(d + params.court, []).append(rv)
         honest = [rv for rv in written if kinds[rv["agent"]] == "honest"]
         observer.day([(sum(rv["outcome"] == "worked" for rv in honest if rv["listing"] == i),
@@ -125,6 +131,7 @@ def run(seed, params=Params(), world=World()):
         rule(d)
         ledger.check()
     reviews = Counter(rv["agent"] for rv in index)
-    agents = {a: Agent(kind, reviews[a], ledger.net(a), standings.of(a), builders.get(a))
+    agents = {a: Agent(kind, reviews[a], ledger.net(a), standings.of(a),
+                       0 if kind == "griefer" else builders.get(a))
               for a, kind in kinds.items()}
     return Run(days, ledger, agents, trade, index, rulings)
