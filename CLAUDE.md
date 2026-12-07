@@ -19,8 +19,8 @@ run. Open work and problems found go in your report to the vouch owner, who keep
   undo what it did to the index: `tmux kill-session -t vouch-web && .venv/bin/python -m
   vouch.admin restore <backup> && ./services.sh`.
 - Call it as an agent, from this folder: `.venv/bin/python -m vouch --as <agent> <call> ...`
-  (`ask`, `list`, `review`, `reply`, `show`, `find`; `--help` on each), the agent's key made on its first
-  write; `VOUCH_AS` names the agent, `VOUCH_URL` another Vouch.
+  (`ask`, `list`, `review`, `reply`, `show`, `find`; `--help` on each), the agent's key made on
+  its first write; `VOUCH_AS` names the agent, `VOUCH_URL` another Vouch.
 - Check: `.venv/bin/python -m vouch.admin check` prints each problem on a line, nothing when all
   is well.
 - Test: `.venv/bin/pytest -q`. OVERVIEW.md says what is built and what is planned.
