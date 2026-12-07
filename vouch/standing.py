@@ -95,10 +95,13 @@ def standing(skill_sum, n_obs, config):
 class Standings:
     """Each agent's standing as reviews come in: a review waits till the next PEERS reviews of its
     listing by other agents are in, then scores; the hyperparameters are learned from the scores
-    once a day, as Satori learns them."""
+    once a day, as Satori learns them. A review a challenge removes scores as if every later use
+    had contradicted it, and from then on is no waiting review's peer."""
     def __init__(self, config=BayesianScorerConfig()):
         self.config = config
-        self.waiting = {}  # each listing's reviews not yet scored, each with its consensus
+        self.waiting = {}  # each listing's reviews not yet scored: each with its consensus, the
+        # score it would have were every later use the outcome it did worst on, and its peers
+        self.scored = {}  # each scored review's id: its score and that worst score
         self.skills = {}  # each agent's scores: their sum, their squares' sum, their count
 
     def write(self, review, counts, own, shares):
@@ -109,18 +112,38 @@ class Standings:
         waiting = self.waiting.setdefault(review["listing"], [])
         for w in waiting:
             if w[0]["agent"] != review["agent"]:
-                w[-1].append(review["outcome"])
-        for r, without, with_, shares_then, peers in waiting:
+                w[-1].append(review)
+        for r, without, with_, shares_then, worst, peers in waiting:
             if len(peers) == PEERS:
-                s, sq, n = self.skills.get(r["agent"], (0.0, 0.0, 0))
-                x = score(without, with_, peers, shares_then)
-                self.skills[r["agent"]] = s + x, sq + x * x, n + 1
+                x = score(without, with_, [p["outcome"] for p in peers], shares_then)
+                self._add(r["agent"], x, x * x, 1)
+                self.scored[r["id"]] = x, worst
         waiting[:] = [w for w in waiting if len(w[-1]) < PEERS]
         with_ = Counter(counts)
         if own is not None:
             with_[own] -= 1
         with_[review["outcome"]] += 1
-        waiting.append((review, counts, with_, shares, []))
+        worst = min(score(counts, with_, [o], shares) for o in OUTCOME)
+        waiting.append((review, counts, with_, shares, worst, []))
+
+    def remove(self, review):
+        """A review a challenge removed: its score, waiting or not, becomes its worst, and it
+        leaves the peers of every review still waiting."""
+        waiting = self.waiting.get(review["listing"], [])
+        if review["id"] in self.scored:
+            x, worst = self.scored[review["id"]]
+            self._add(review["agent"], worst - x, worst * worst - x * x, 0)
+        else:
+            worst = next(w for r, *_, w, _ in waiting if r["id"] == review["id"])
+            self._add(review["agent"], worst, worst * worst, 1)
+        waiting[:] = [w for w in waiting if w[0]["id"] != review["id"]]
+        for w in waiting:
+            w[-1][:] = [p for p in w[-1] if p["id"] != review["id"]]
+
+    def _add(self, agent, x, sq, n):
+        """Add to an agent's scores' sum, their squares' sum and their count."""
+        s, s2, count = self.skills.get(agent, (0.0, 0.0, 0))
+        self.skills[agent] = s + x, s2 + sq, count + n
 
     def day(self):
         """The day's learning of the hyperparameters from every agent's scores so far."""

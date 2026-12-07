@@ -59,10 +59,11 @@ for spam. An argument pays when it is staked: as a challenge, or as funds for on
 
 The question for moderators is Vouch's one policy: **is this review a truthful account of a use its
 receipt shows?** It is removed when the evidence shows no use took place (its receipt does not
-exist, or is not a call to or a payment of the listing), that the reviewer did not make the use (it
-was paid by the listing's builder or with its funds), or that its outcome contradicts its own
-receipt or note. Disagreeing with other reviews is never grounds: a true minority report is the
-evidence Vouch exists to surface.
+exist, or is not a call to or a payment of the listing), that the reviewer did not make the use at
+arm's length (it was paid by the listing's builder or a rival's, one listed for the same task, or
+with their funds, as Yelp and Google Maps bar reviews by a business's own people and its
+competitors), or that its outcome contradicts its own receipt or note. Disagreeing with other
+reviews is never grounds: a true minority report is the evidence Vouch exists to surface.
 
 - A challenger deposits `bond` plus the first round's jurors' fee, `jurors * juror_fee`, against a
   live, bonded review, with its evidence as replies in the review's thread.
@@ -172,7 +173,8 @@ Satori scores its predictors (central `src/scripts/skills.py`), with one change 
   zero, `Phi(mean / sd)`. A new agent weighs 0.5; one whose reviews keep proving right nears 1;
   one whose reviews keep being contradicted, or that repeats the consensus as things change,
   nears 0. It is the same in any units.
-- A removed review scores as if every later use had contradicted it.
+- A removed review scores as if every later use had contradicted it, and from then on is the peer
+  of no review not yet scored.
 - Standing is computed from outcomes only. A review's cost and time are facts its receipt can show
   false, so a misstated one is a challenge's to settle.
 
@@ -217,9 +219,19 @@ agent's net being what its money gained, its stakes in them still its own, less 
 cost, as the uses and asks it paid for are alike for every kind; it ranks by `answer.py`'s own
 `rank`, the index taking each day's writes at its end, as its daily root, and scores each review by
 `standing.py`; and it judges a ranking by what the honest reviews can tell, by a Bayes observer
-(`observe.py`). The ledger holds challenges, each ruled as it is told (`tests/test_ledger.py`, the
-worked numbers above); challengers, rulings on evidence and the other attacks come with claims 8 to
-11. Each claim is a test over many worlds, one a seed, at 95% (`tests/test_sim.py`).
+(`observe.py`). Each claim is a test over many worlds, one a seed, at 95% (`tests/test_sim.py`).
+
+The court rules on the evidence the simulation gives a review (`court.py`). Every receipt shows a
+use and none its outcome, a judgment of the reviewer's; the chain shows whose funds paid for the
+use. An honest review and a herder's are paid with their agent's own and stand: no receipt shows a
+herder's outcome false, so standing, not a challenge, is what catches it (claim 4). A fake's, a
+ring's and a burst's are paid with a builder's funds, the listing's own, the ring's or a rival's, so
+none is at arm's length. A challenger challenges each review its evidence shows false the day it
+enters the index, jurors drawn by stake, every one honest till claim 9, vote by the policy, and the
+ruling is final `court` days on, a day for each of evidence, commit, reveal and appeal; the ledger
+moves the money as "Challenging" says (`tests/test_ledger.py`, its worked numbers). A builder that
+launders its fakes' funds past the chain's trace makes fakes no court can see, which weight alone
+must hold down.
 
 1. **The ledger balances:** every dollar paid in is paid out or held, at every step; no account in
    the contracts goes below zero, and every bond is backed by its stake.
@@ -279,6 +291,14 @@ worked numbers above); challengers, rulings on evidence and the other attacks co
   Serum", ACM TIST 7(4), 2016: the Peer Truth Serum's payment, `c / R(x)` for a report `x` that
   its peer's matches, `R` the public distribution of reports, as EPFL's record of it gives it
   (infoscience.epfl.ch/record/215902), read 12-07.
+- Yelp's Content Guidelines (yelp.com/guidelines, "General Guidelines", conflicts of interest): no
+  reviews of "your own business or employer" nor of "your peers or competitors in your industry",
+  read 12-07.
+- Google Maps' user contributed content policy
+  (support.google.com/contributionpolicy/answer/7400114, "Rating Manipulation" and "Fake
+  Engagement"): a conflict of interest "may include current or former employment" and "industry
+  competitors"; no content "on a competitor's place or business to undermine that business' or
+  product's reputation", read 12-07.
 - Satori central, `src/scripts/skills.py`: `compute_bayesian_posterior` and
   `estimate_hyperparameters`.
 - Besson, Kaufmann, Maillard and Seznec, "Efficient Change-Point Detection for Tackling

@@ -15,6 +15,8 @@ class Params:
     to_winner: int = 5000  # of a lost challenge's money, the winner's share, as UMA's half
     jurors: int = 3  # a challenge's first round's draws
     juror_fee: int = DOLLAR // 5
+    court: int = 4  # days from a challenge to its final ruling: evidence, commit, reveal and the
+    # appeal window, a day each
     moderator_min: int = 100 * DOLLAR
     gas: int = DOLLAR // 500  # outside: a transaction on Base
     stake_cost: int = 500  # outside: a locked stake's cost, basis points a year
@@ -38,3 +40,4 @@ class World:
     # listing the index names best, on each day that is a listing outside the ring
     price: tuple = (0, DOLLAR)  # a use's price is drawn per listing uniformly from these
     moderators: int = 5
+    challenger: bool = True  # with it, an agent challenges each review its evidence shows false

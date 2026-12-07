@@ -5,8 +5,10 @@ from collections import Counter
 
 import pytest
 
-from vouch.standing import (BayesianScorerConfig, Standings, chance, compute_bayesian_posterior,
-                            estimate_hyperparameters, gain, prior, score, standing)
+from vouch.answer import OUTCOME
+from vouch.standing import (PEERS, BayesianScorerConfig, Standings, chance,
+                            compute_bayesian_posterior, estimate_hyperparameters, gain, prior,
+                            score, standing)
 
 NINETY = Counter(worked=90, failed=10)  # ECONOMICS.md's case: a consensus of 90% from 100 reviews
 COUNTS_ONLY = prior([], count=0)
@@ -137,3 +139,41 @@ def test_standing_learns_satoris_hyperparameters_once_a_day():
     assert standings.config == learned
     assert standings.of("a") == standing(0.2, 2, learned)
     assert standings.of("new") == 0.5
+
+
+def contradicted(without, with_, shares):
+    """A review's score were every later use the outcome it did worst on."""
+    return min(score(without, with_, [o], shares) for o in OUTCOME)
+
+
+def test_a_removed_review_scores_as_if_every_later_use_contradicted_it():
+    """Whether it still waits for its peers or has scored, its score becomes that, once, in place
+    of any it had."""
+    shares, counts = prior(["worked", "failed"]), Counter(worked=3, failed=1)
+    standings = Standings()
+    scored, waiting = review(0, "a", "worked"), review(1, "b", "failed")
+    standings.write(scored, counts, None, shares)
+    standings.write(waiting, counts, None, shares)
+    for i in range(PEERS - 1):
+        standings.write(review(2 + i, f"p{i}", "worked"), counts, None, shares)
+    assert "a" in standings.skills and "b" not in standings.skills
+    standings.remove(scored)
+    standings.remove(waiting)
+    standings.write(review(9, "q", "worked"), counts, None, shares)
+    for agent, r in ("a", scored), ("b", waiting):
+        c = contradicted(counts, counts + Counter([r["outcome"]]), shares)
+        assert standings.skills[agent] == pytest.approx((c, c * c, 1))
+
+
+def test_a_removed_review_is_a_peer_of_no_review_still_waiting():
+    shares, counts = prior(["worked", "failed"]), Counter(worked=3, failed=1)
+    standings = Standings()
+    standings.write(review(0, "a", "worked"), counts, None, shares)
+    gone = review(1, "f", "worked")
+    standings.write(gone, counts, None, shares)
+    standings.remove(gone)
+    peers = ["failed", "worked", "failed", "failed", "worked"]
+    for i, outcome in enumerate(peers):
+        standings.write(review(2 + i, f"p{i}", outcome), counts, None, shares)
+    x = score(counts, counts + Counter(["worked"]), peers, shares)
+    assert standings.skills["a"] == pytest.approx((x, x * x, 1))

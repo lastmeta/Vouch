@@ -6,11 +6,12 @@ from statistics import mean, stdev
 
 import pytest
 
-from vouch.answer import Z
+from vouch.answer import Z, rank
 from sim.observe import GRID, Observer
-from sim.params import World
+from sim.params import Params, World
 from sim.run import run
 
+P = Params()
 SEEDS = range(20)
 HONEST = World(days=200, agents=1000)  # a review an agent's only one of a listing, mostly
 
@@ -25,11 +26,11 @@ def drifting():
     return [run(s, world=HONEST) for s in SEEDS]
 
 
-def test_claim_1_the_ledger_balances(still, drifting):
+def test_claim_1_the_ledger_balances(still, drifting, faked):
     """Each run checked it at every step; once the last window closed, all that was earned or
-    bonded was paid out or freed, no challenge is open, and the contracts hold only stakes and
-    the pool's rounding."""
-    for world in still + drifting:
+    bonded was paid out or freed, every challenge was ruled, and the contracts hold only stakes
+    and the pool's rounding."""
+    for world in still + drifting + faked:
         ledger = world.ledger
         assert not ledger.live and not +ledger.locked and not ledger.challenged
         assert not any(n for (kind, *_), n in ledger.accounts.items()
@@ -165,9 +166,11 @@ def test_fakes_review_their_builders_listing_or_in_a_ring_only_the_others_or_bur
         assert all(own) if len(ring) == 1 else not any(own)
 
 
-@pytest.mark.xfail(strict=True, reason="each review weighs 1, so fakes outvote the honest "
-                   "reviews of a close race: the vouch owner's Weights goal")
-def test_fakes_cost_the_truth_under_5_points(unfaked, faked):
+def test_fakes_cost_the_truth_under_5_points(request, attack, unfaked, faked):
+    if attack is not FAKING:
+        request.applymarker(pytest.mark.xfail(strict=True, reason=(
+            "a ring's or a burst's reviews count till their ruling, and while each weighs 1 that "
+            "is enough to swing a close race: the vouch owner's Weights goal")))
     gaps = [lost(h, f) for h, f in zip(unfaked, faked)]
     assert lower([0.05 - x for x in gaps if x is not None]) > 0
 
@@ -187,24 +190,61 @@ def builders(world):
 
 def builder(world, listing):
     """Its builder's net with its fakes': what agents outside the ring paid it for uses less what
-    its fakes paid outside it, and what the contracts paid its fakes less their gas and locked
-    stakes' cost. Its fakes' uses of the ring it, or the ring, paid itself."""
+    its fakes paid outside it, and what the contracts paid its fakes less their gas, their locked
+    stakes' cost and the bonds challenges took. Its fakes' uses of the ring it, or the ring, paid
+    itself."""
     return world.trade[listing] + sum(a.net for a in world.agents.values()
                                       if a.builder == listing)
 
 
-@pytest.mark.xfail(strict=True, reason="each review weighs 1, so fakes make their builders' "
-                   "listings the best choice of more asks: the vouch owner's Weights goal")
 def test_fakes_lose_each_builder_money(unfaked, faked):
     for listing in builders(faked[0]):
         assert lower([builder(h, listing) - builder(f, listing)
                       for h, f in zip(unfaked, faked)]) > 0
 
 
+def test_an_honest_review_or_a_herders_is_paid_with_its_own_funds_and_stands(
+        still, drifting, herding):
+    """A herder's outcome is a judgment no receipt shows: standing is what catches it, not a
+    challenge."""
+    for w in still + drifting + herding:
+        assert not w.rulings and all(rv["funds"] is None for rv in w.index)
+
+
+def test_each_review_a_builders_funds_paid_for_is_challenged_and_removed_unanimously(faked):
+    """A fake's, paid with its builder's funds, for its own listing, its ring's or a rival's: the
+    challenger challenges it the day it enters the index, and jurors drawn by stake, every one
+    honest, rule it removed, final `court` days on. No other review is challenged."""
+    for w in faked:
+        false = {rv["id"]: rv["day"] for rv in w.index if rv["funds"] is not None}
+        assert false and set(false) == {rv["id"] for rv in w.index
+                                        if w.agents[rv["agent"]].kind == "fake"}
+        assert {r.review: r.day for r in w.rulings} == {i: d + P.court for i, d in false.items()}
+        for r in w.rulings:
+            assert r.removed and len(r.coherent) == P.jurors
+            assert {w.agents[m].kind for m in r.coherent} == {"moderator"}
+
+
+def test_a_removed_review_weighs_nothing_in_rank_from_the_day_after_its_ruling(faked):
+    """Each day's best is answer.py's rank of the reviews written before it, less those removed
+    before it; with those, some day's would differ."""
+    w = faked[0]
+    gone = {r.review: r.day for r in w.rulings if r.removed}
+
+    def best(d, keep):
+        ranked = rank([rv for rv in w.index
+                       if rv["day"] < d and (keep or gone.get(rv["id"], d) >= d)])
+        return ranked[0][1] if ranked and ranked[0][0] > 0 else None
+    assert [best(d, False) for d in range(len(w.days))] == [day.best for day in w.days]
+    assert any(best(d, True) != day.best for d, day in enumerate(w.days))
+
+
 def test_each_agent_has_its_kind_and_its_net_by_the_ledger(herding, faked):
     for world in herding[0], faked[0]:
         for name, agent in world.agents.items():
             assert agent.net == world.ledger.net(name)
-    assert {a.kind for a in herding[0].agents.values()} == {"honest", "herder", "moderator"}
-    assert {a.kind for a in faked[0].agents.values()} == {"honest", "fake", "moderator"}
+    assert {a.kind for a in herding[0].agents.values()} == {"honest", "herder", "moderator",
+                                                            "challenger"}
+    assert {a.kind for a in faked[0].agents.values()} == {"honest", "fake", "moderator",
+                                                          "challenger"}
     assert herding[0].agents["m0"].reviews == 0 and herding[0].ledger.carried["m0"]
