@@ -136,6 +136,8 @@ BURSTS = replace(FAKING, burst=True)  # listing 0's builder's 30 fakes, each wri
 # a rival's listing on each day it is named best
 SELF_CHALLENGES = replace(FAKING, self_challenger=True)  # and listing 0's builder's agent
 # challenges each of its fakes' reviews the day it enters the index, ahead of the challenger
+LAUNDERED = [replace(w, laundered=True) for w in (FAKING, RINGS, BURSTS)]  # each, its fakes'
+# funds past the chain's trace, so no court sees whose they are
 
 
 @pytest.fixture(scope="module")
@@ -143,9 +145,10 @@ def unfaked():
     return [run(s, world=replace(FAKING, fakes=0)) for s in SEEDS]
 
 
-@pytest.fixture(scope="module", params=[FAKING, RINGS, BURSTS, SELF_CHALLENGES],
+@pytest.fixture(scope="module", params=[FAKING, RINGS, BURSTS, SELF_CHALLENGES, *LAUNDERED],
                 ids=["claim_5_fakes", "claim_6_rings", "claim_7_bursts",
-                     "claim_11_self_challenges"])
+                     "claim_11_self_challenges", "claim_5_laundered_fakes",
+                     "claim_6_laundered_rings", "claim_7_laundered_bursts"])
 def attack(request):
     return request.param
 
@@ -173,10 +176,11 @@ def test_fakes_review_their_builders_listing_or_in_a_ring_only_the_others_or_bur
 
 
 def test_fakes_cost_the_truth_under_5_points(request, attack, unfaked, faked):
-    if attack.ring > 1 or attack.burst:
+    if attack.laundered or attack.ring > 1 or attack.burst:
         request.applymarker(pytest.mark.xfail(strict=True, reason=(
-            "a ring's or a burst's reviews count till their ruling, and while each weighs 1 that "
-            "is enough to swing a close race: the vouch owner's Weights goal")))
+            "a laundered fake's reviews count for good, a ring's or a burst's till their ruling, "
+            "and while each weighs 1 that is enough to swing a close race: the vouch owner's "
+            "Weights goal")))
     gaps = [lost(h, f) for h, f in zip(unfaked, faked)]
     assert lower([0.05 - x for x in gaps if x is not None]) > 0
 
@@ -203,7 +207,11 @@ def builder(world, listing):
                                       if a.builder == listing)
 
 
-def test_fakes_lose_each_builder_money(unfaked, faked):
+def test_fakes_lose_each_builder_money(request, attack, unfaked, faked):
+    if attack.laundered:
+        request.applymarker(pytest.mark.xfail(strict=True, reason=(
+            "no court sees a laundered fake, so its reviews count for good, and while each weighs "
+            "1 they bring its builder more than they cost: the vouch owner's Weights goal")))
     for listing in builders(faked[0]):
         assert lower([builder(h, listing) - builder(f, listing)
                       for h, f in zip(unfaked, faked)]) > 0
@@ -222,8 +230,11 @@ def test_each_review_a_builders_funds_paid_for_is_challenged_and_removed_unanimo
     """A fake's, paid with its builder's funds, for its own listing, its ring's or a rival's: the
     challenger challenges it the day it enters the index, or the builder's self-challenger does
     first, and jurors drawn by stake, every one honest, rule it removed, final `court` days on. No
-    other review is challenged."""
+    other review is challenged, and none where the builder launders its fakes' funds."""
     for w in faked:
+        if attack.laundered:
+            assert not w.rulings and all(rv["funds"] is None for rv in w.index)
+            continue
         assert {r.by for r in w.rulings} == {"s0" if attack.self_challenger else "c0"}
         false = {rv["id"]: rv["day"] for rv in w.index if rv["funds"] is not None}
         assert false and set(false) == {rv["id"] for rv in w.index
@@ -234,7 +245,7 @@ def test_each_review_a_builders_funds_paid_for_is_challenged_and_removed_unanimo
             assert {w.agents[m].kind for m in r.coherent} == {"moderator"}
 
 
-def test_a_removed_review_weighs_nothing_in_rank_from_the_day_after_its_ruling(faked):
+def test_a_removed_review_weighs_nothing_in_rank_from_the_day_after_its_ruling(attack, faked):
     """Each day's best is answer.py's rank of the reviews written before it, less those removed
     before it; with those, some day's would differ."""
     w = faked[0]
@@ -245,7 +256,7 @@ def test_a_removed_review_weighs_nothing_in_rank_from_the_day_after_its_ruling(f
                        if rv["day"] < d and (keep or gone.get(rv["id"], d) >= d)])
         return ranked[0][1] if ranked and ranked[0][0] > 0 else None
     assert [best(d, False) for d in range(len(w.days))] == [day.best for day in w.days]
-    assert any(best(d, True) != day.best for d, day in enumerate(w.days))
+    assert attack.laundered or any(best(d, True) != day.best for d, day in enumerate(w.days))
 
 
 GRIEFING = replace(HONEST, griefer=True)  # listing 0's builder's agent challenges each 'failed'

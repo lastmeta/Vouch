@@ -20,7 +20,8 @@ ruling; a griefer, listing 0's builder's agent, challenges each 'failed' review 
 enters the index, without evidence, to take out what hurts its listing; a self-challenger,
 listing 0's builder's agent too, challenges each of its fakes' reviews the day it enters the
 index, ahead of the challenger, one challenge being open at a time, so the winner's half comes
-back to its builder. Fakes, prices and the court draw apart from the rest, so
+back to its builder. A builder may launder its fakes' funds past the chain's trace, so their
+reviews show none and no court sees them. Fakes, prices and the court draw apart from the rest, so
 a world with fakes or a griefer has the same truth and the same askers as the world without them."""
 import random
 from collections import Counter, namedtuple
@@ -39,8 +40,8 @@ Agent = namedtuple("Agent", "kind reviews net standing builder")  # builder: a f
 # griefer's, a self-challenger's or a briber's builder's listing, else None
 Run = namedtuple("Run", "days ledger agents trade index rulings")  # trade: each listing's
 # builder's net from uses, what agents outside its ring paid it less what its fakes paid outside
-# it; index: every review written, each with whose funds paid for its use, None for its agent's
-# own, else the listing whose builder's
+# it; index: every review written, each with whose funds the chain shows paid for its use, None
+# for its agent's own or laundered, else the listing whose builder's
 Ruling = namedtuple("Ruling", "review by day removed coherent rounds")  # a challenge's, by its
 # challenger, final that day, and its rounds
 
@@ -125,7 +126,8 @@ def run(seed, params=Params(), world=World()):
             review = len(index) + len(written)
             ledger.bond(review, agent, d)
             written.append({"id": review, "at": review, "listing": used, "agent": agent,
-                            "outcome": outcome, "day": d, "funds": builders.get(agent)})
+                            "outcome": outcome, "day": d,
+                            "funds": None if world.laundered else builders.get(agent)})
             standings.write(written[-1], counts.get(used, Counter()), own.get((used, agent)),
                             shares)
         for _ in range(world.asks):

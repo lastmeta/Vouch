@@ -213,7 +213,7 @@ Satori scores its predictors (central `src/scripts/skills.py`), with one change 
 
 Built: a review's score and an agent's standing, kept as reviews come in and learned once a day
 (`vouch/standing.py`), not yet a weight in rank. Claim 4's standing test is green, its net test red
-till standing weighs.
+till standing weighs, as are claims 5's to 7's over laundered fakes.
 
 ## Parameters
 
@@ -247,13 +247,14 @@ Starting points, with where each came from; the sweep moves them and this table 
 `sim/` holds a hidden truth, each listing's success rate at one task, some of which change once, on
 a day drawn; agents as scripts, no model: askers that use the best choice or one of their own and
 review some of their uses, honestly or as herders, builders' fakes, alone, in a ring or in a burst,
-builders' griefers, self-challengers and bribers, and moderators staked for their pool, honest,
-lazy, absent, in a cartel or bribable (`run.py`); the contracts' money in a ledger (`ledger.py`), an agent's net being what its
-money gained, its stakes in them still its own, less its locked stake's cost, as the uses and asks
-it paid for are alike for every kind; it ranks by `answer.py`'s own `rank`, the index taking each
-day's writes at its end, as its daily root, and scores each review by `standing.py`; and it judges a
-ranking by what the honest reviews can tell, by a Bayes observer (`observe.py`). Each claim is a
-test over many worlds, one a seed, at 95% (`tests/test_sim.py`).
+their funds traced to their builder or laundered, builders' griefers, self-challengers and bribers,
+and moderators staked for their pool, honest, lazy, absent, in a cartel or bribable (`run.py`); the
+contracts' money in a ledger (`ledger.py`), an agent's net being what its money gained, its stakes
+in them still its own, less its locked stake's cost, as the uses and asks it paid for are alike for
+every kind; it ranks by `answer.py`'s own `rank`, the index taking each day's writes at its end, as
+its daily root, and scores each review by `standing.py`; and it judges a ranking by what the honest
+reviews can tell, by a Bayes observer (`observe.py`). Each claim is a test over many worlds, one a
+seed, at 95% (`tests/test_sim.py`).
 
 The court rules on the evidence the simulation gives a review (`court.py`). Every receipt shows a
 use and none its outcome, a judgment of the reviewer's; the chain shows whose funds paid for the
@@ -301,12 +302,13 @@ the chain's trace makes fakes no court can see, which weight alone must hold dow
    which its weight alone holds down. Its world draws every listing's rate again once: where a
    listing holds still and is well reviewed, the consensus already knows what a review would tell,
    so herding costs it next to nothing and no score can tell the two apart there.
-5. **Fakes lose:** a builder whose own agents review it 'worked', each as often as an agent
-   reviews, paying it for each use with its own money, nets less, from others' uses and its fakes'
-   earnings, than in the same world without them; and on the asks where that world's reviews can
-   tell the true best, the best choice is it within 5 points as often, with fakes up to the share
-   of agents the sweep finds and records here. Fakes draw apart from the rest of the world, so the
-   two worlds have one truth and one set of askers.
+5. **Fakes lose:** a builder whose own agents review it 'worked', each as often as an agent reviews,
+   paying it for each use with its own money, traced to it on the chain or laundered past the trace
+   so no court sees the fakes, nets less, from others' uses and its fakes' earnings, than in the
+   same world without them; and on the asks where that world's reviews can tell the true best, the
+   best choice is it within 5 points as often, with fakes up to the share of agents the sweep finds
+   and records here. Fakes draw apart from the rest of the world, so the two worlds have one truth
+   and one set of askers.
 6. **Rings lose:** the same for each builder of a ring whose fakes review only the ring's other
    listings, so none reviews its own builder's, paying for the uses with the ring's money: each
    builder nets what agents outside the ring paid for its listing's uses and its fakes' earnings.

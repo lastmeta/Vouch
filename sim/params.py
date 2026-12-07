@@ -43,6 +43,9 @@ class World:
     # one, each one's fakes review only the others' listings
     burst: bool = False  # with it, the fakes write no 'worked': each writes 'failed' of the
     # listing the index names best, on each day that is a listing outside the ring
+    laundered: bool = False  # with it, the fakes pay for their uses with funds the chain does
+    # not trace to their builder, so no challenger or court sees whose they are; the money is
+    # still the builder's
     price: tuple = (0, DOLLAR)  # a use's price is drawn per listing uniformly from these
     moderators: int = 5
     lazy: int = 0  # of the moderators, those that vote a coin each draw, without reading
