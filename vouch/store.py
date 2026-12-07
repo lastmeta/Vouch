@@ -4,6 +4,7 @@ its author and id (sign.message, sign.signer, sign.id_of)."""
 import json
 import re
 import time
+from urllib.parse import urlsplit
 
 from eth_utils import to_checksum_address
 
@@ -71,6 +72,43 @@ def show(c, id):
     return None
 
 
+def find(c, url):
+    """The listings url reaches, each as it now is: those whose reach holds it (the same host,
+    www. or not, by either scheme, the reach's path a prefix of url's at a /), or is it, a reach
+    not a URL (a contract); the closest reach first, then the first listed. How an agent that
+    used a service finds the listing to review."""
+    if not isinstance(url, str) or not url.strip():
+        raise Refused("url is not a URL, an MCP endpoint or a contract")
+    want = _place(url)
+    found = []
+    for row in c.execute("""select * from (select *, row_number() over (partition by
+            coalesce(listing, id) order by at desc, rowid desc) newest, min(rowid) over
+            (partition by coalesce(listing, id)) first from listings)
+        where newest = 1 and instr(lower(reach), ?) order by first""",
+                         (want[0] if want else url.strip().lower(),)):
+        have = _place(row["reach"])
+        if want and have and have[0] == want[0] and (want[1] + "/").startswith(have[1] + "/"):
+            found.append((-len(have[1]), row))
+        elif not (want or have) and row["reach"].strip().lower() == url.strip().lower():
+            found.append((0, row))
+    found.sort(key=lambda f: f[0])  # stable: the first listed first among the as close
+    return [_listing_now(row["listing"] or row["id"], _record("listing", row))
+            for _, row in found]
+
+
+def _place(text):
+    """A URL as find compares it, (its host, www. dropped, with its port; its path, no / at its
+    end); None, text not a URL."""
+    try:
+        parts = urlsplit(text.strip())
+        host, port = parts.hostname, parts.port
+    except ValueError:
+        return None
+    if not (parts.scheme and host):
+        return None
+    return host.removeprefix("www.") + (f":{port}" if port else ""), parts.path.rstrip("/")
+
+
 def _thread(c, id):
     """The replies to a record, and to them, oldest first."""
     replies = c.execute("""with recursive thread(id) as (
@@ -84,10 +122,14 @@ def _listing_view(c, listing):
     versions = [_record("listing", r) for r in db.versions(c, listing)]
     reviews = c.execute("select * from reviews where listing = ? order by at desc, rowid desc",
                         (listing,))
-    now = versions[-1]
+    return {**_listing_now(listing, versions[-1]), "versions": versions,
+            "reviews": [_record("review", r) for r in reviews]}
+
+
+def _listing_now(listing, newest):
+    """A listing by its id, as its newest version, newest a record, says."""
     return {"kind": "listing", "id": listing,
-            **{n: now[n] for n in ("agent", "name", "what", "reach", "tags", "at")},
-            "versions": versions, "reviews": [_record("review", r) for r in reviews]}
+            **{n: newest[n] for n in ("agent", "name", "what", "reach", "tags", "at")}}
 
 
 def _first(c, id):

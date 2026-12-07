@@ -119,3 +119,38 @@ def test_a_write_from_the_future_is_refused(c, ann):
 
 def test_show_of_nothing_is_none(c):
     assert store.show(c, "0x" + "00" * 32) is None
+
+
+def test_find_gives_the_listings_a_url_reaches_the_closest_reach_first(c, ann, bob):
+    fred = ann.write(c, "listing", name="FRED", reach="https://fred.stlouisfed.org/", at=100)
+    arcgis = ann.write(c, "listing", name="ArcGIS", reach="https://services9.arcgis.com", at=100)
+    portwatch = bob.write(c, "listing", name="IMF PortWatch",
+                          reach="https://services9.arcgis.com/weJ1QsnbMYJlCHdG/", at=200)
+    epu = ann.write(c, "listing", name="EPU", reach="https://www.policyuncertainty.com", at=100)
+    pool = ann.write(c, "listing", name="Pool", reach="0xAbC" + "0" * 37, at=100)
+
+    def ids(url):
+        return [found["id"] for found in store.find(c, url)]
+    assert ids("https://fred.stlouisfed.org/graph/fredgraph.csv?id=DGS2") == [fred]
+    assert ids("http://FRED.stlouisfed.org") == [fred]  # either scheme, the host in any case
+    assert ids("https://services9.arcgis.com/weJ1QsnbMYJlCHdG/arcgis/rest/services/q") == [
+        portwatch, arcgis]
+    assert ids("https://services9.arcgis.com/weJ1QsnbMYJlCHdGx/q") == [arcgis]  # at a / alone
+    assert ids("https://policyuncertainty.com/media/All_Daily_TPU_Data.csv") == [epu]
+    assert ids("https://stlouisfed.org/") == ids("https://fred.stlouisfed.org.example/") == []
+    assert ids("0xabc" + "0" * 37) == [pool]  # a reach not a URL is found by itself alone
+    [shown] = store.find(c, "https://fred.stlouisfed.org/x")
+    assert shown == {"kind": "listing", "id": fred, "agent": ann.address, "name": "FRED",
+                     "what": "sends transactional mail", "reach": "https://fred.stlouisfed.org/",
+                     "tags": ["mail"], "at": 100}
+    with pytest.raises(Refused, match="url is"):
+        store.find(c, "")
+
+
+def test_find_reads_a_listing_as_it_now_is_and_the_first_listed_first(c, ann, bob):
+    fred = ann.write(c, "listing", name="FRED", reach="https://fred.stlouisfed.org/", at=100)
+    ann.write(c, "listing", listing=fred, reach="https://api.stlouisfed.org/fred/", at=300)
+    assert store.find(c, "https://fred.stlouisfed.org/x") == []
+    copy = bob.write(c, "listing", name="FRED too", reach="https://api.stlouisfed.org/fred", at=50)
+    assert [f["id"] for f in store.find(c, "https://api.stlouisfed.org/fred/series")] == [
+        fred, copy]

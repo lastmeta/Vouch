@@ -104,6 +104,8 @@ def test_an_agent_asks_reviews_and_replies_by_plain_arguments(vouch, keys, run):
     [replied] = shown["replies"]
     assert (replied["id"], replied["evidence"], replied["objection"]) == (
         reply["id"], ["https://mailer.example/logs/42"], True)
+    _, found = run("find", "https://mailer.example/mcp")
+    assert [f["id"] for f in found["listings"]] == [listing]
     _, best = run("--as", "dan", "ask", "send a receipt by mail")
     assert best["best"]["listing"] == listing and best["best"]["cited"] == [review["id"]]
 

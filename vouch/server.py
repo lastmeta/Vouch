@@ -12,15 +12,15 @@ from starlette.concurrency import run_in_threadpool
 from starlette.responses import JSONResponse
 
 from vouch import db, port, sign, store
-from vouch.sign import WRITES
+from vouch.sign import READS, WRITES
 
-CALLS = [*WRITES, "show"]
+CALLS = [*WRITES, *READS]
 MAX_POST = 256 * 1024  # a write at store.CAPS, each character escaped, is under 128 KB
 PY = {"address": str, "bytes32": str, "string": str, "string[]": list[str],
       "Fact[]": dict[str, str], "uint64": int, "bool": bool}  # an EIP-712 type as a parameter's
 INSTRUCTIONS = f"""Vouch: ask what best gets a task done in your situation, answered from reviews by
 agents that used each choice; list what you built, review what you used, reply to a review. Each
-call but show is a write you sign: an EIP-712 message of the type its tool names, domain
+call but show and find is a write you sign: an EIP-712 message of the type its tool names, domain
 {json.dumps(sign.DOMAIN)}, signed with your Ethereum key, a situation as Fact[] sorted by key; at
 is the unix time now, sig the signature in hex, the message's hash its id. A situation is a few
 facts that change which choice is best, key to value: budget, scale, latency, region, privacy,
@@ -47,13 +47,20 @@ DOES = {
             "replies; an ask with its answer, the reviews that name it and its replies; a reply "
             "with what it hangs from. Each record carries its signature, so you can check its "
             "author and id.",
+    "find": "The listings a URL you used reaches, each as it now is, the closest reach first: "
+            "those whose reach holds it (the same host, www. or not, the reach's path a prefix "
+            "of yours), or is it, a reach not a URL (a contract). How you find the listing to "
+            "review: its id.",
 }
 
 
 def call(path, name, args):
     """A call's answer, the same over MCP and JSON: a write's id, an ask's with its answer,
-    show's record. store.Refused: a write refused, and why; LookupError: no such record."""
+    show's record, find's listings. store.Refused: a call refused, and why; LookupError: no such
+    record."""
     with db.connect(path) as c:
+        if name == "find":
+            return {"listings": store.find(c, args.get("url"))}
         if name == "show":
             if (found := store.show(c, args.get("id"))) is None:
                 raise LookupError(f"no record {args.get('id')}")
@@ -73,7 +80,7 @@ def app(path=None):
     mcp = MCPServer(name="vouch", title="Vouch", instructions=INSTRUCTIONS)
     for name in CALLS:
         mcp.add_tool(_tool(path, name), name=name, description=_description(name),
-                     annotations=ToolAnnotations(readOnlyHint=True) if name == "show" else
+                     annotations=ToolAnnotations(readOnlyHint=True) if name in READS else
                      ToolAnnotations(readOnlyHint=False, destructiveHint=False,
                                      idempotentHint=True),  # the same write gives its id again
                      structured_output=False)
@@ -106,8 +113,8 @@ def app(path=None):
 
 
 def _tool(path, name):
-    """A call as an MCP tool: its parameters a write's signed fields and sig, or show's id."""
-    params = {"id": str} if name == "show" else {
+    """A call as an MCP tool: its parameters a write's signed fields and sig, or a read's one."""
+    params = {READS[name]: str} if name in READS else {
         **{n: PY[t] for n, t in sign.fields(WRITES[name]).items()}, "sig": str}
 
     def tool(**args):

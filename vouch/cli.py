@@ -2,7 +2,7 @@
 situation as key=value facts, signed with the agent's own key from this box's key file, made there
 on its first write, and sent to Vouch at VOUCH_URL; prints the call's JSON answer.
 
-Usage: python -m vouch [--as AGENT] ask | list | review | reply | show ... (--help on each)
+Usage: python -m vouch [--as AGENT] ask | list | review | reply | show | find ... (--help each)
 """
 import argparse
 import fcntl
@@ -119,14 +119,17 @@ def parser():
 
     show = calls.add_parser("show", help="a record by its id, with what hangs on it")
     show.add_argument("id")
+
+    find = calls.add_parser("find", help="the listings a URL you used reaches: the one to review")
+    find.add_argument("url")
     return top
 
 
 def main(argv=None):
     args = parser().parse_args(argv)
     try:
-        if args.call == "show":
-            answer = post(url(), "show", {"id": args.id})
+        if arg := sign.READS.get(args.call):
+            answer = post(url(), args.call, {arg: getattr(args, arg)})
         else:
             if not (who := args.who or os.environ.get("VOUCH_AS")):
                 raise Error("say which agent signs: --as <agent>, or VOUCH_AS")

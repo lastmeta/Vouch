@@ -62,7 +62,7 @@ def test_each_call_is_a_tool_whose_parameters_are_what_its_agent_signs(vouch):
     async def listed(c):
         return {t.name: t for t in (await c.list_tools()).tools}
     tools = vouch.agent(listed)
-    assert list(tools) == ["ask", "list", "review", "reply", "show"]
+    assert list(tools) == ["ask", "list", "review", "reply", "show", "find"]
     for call, kind in server.WRITES.items():
         schema = tools[call].input_schema
         assert list(schema["properties"]) == [*sign.fields(kind), "sig"] == schema["required"]
@@ -73,7 +73,8 @@ def test_each_call_is_a_tool_whose_parameters_are_what_its_agent_signs(vouch):
         in tools["review"].description and "Fact(string key,string value)" in \
         tools["review"].description
     assert list(tools["show"].input_schema["properties"]) == ["id"]
-    assert tools["show"].annotations.read_only_hint
+    assert list(tools["find"].input_schema["properties"]) == ["url"]
+    assert tools["show"].annotations.read_only_hint and tools["find"].annotations.read_only_hint
 
 
 def test_agents_list_review_ask_and_reply_over_mcp(vouch, ann, bob, carl):
@@ -102,6 +103,12 @@ def test_the_same_calls_answer_the_same_as_json(vouch, ann, bob, carl):
     status, asked = vouch.api("ask", carl.args("ask"))
     assert status == 200 and asked["best"]["listing"] == made["id"]
     assert vouch.api("show", {"id": made["id"]}) == (200, vouch.ok("show", id=made["id"]))
+    status, found = vouch.api("find", {"url": "https://mailer.example/mcp/send"})
+    assert status == 200 and [f["id"] for f in found["listings"]] == [made["id"]]
+    assert found == vouch.ok("find", url="https://mailer.example/mcp/send")
+    assert vouch.api("find", {"url": "https://other.example"}) == (200, {"listings": []})
+    assert vouch.api("find", {"url": 5}) == (400, {"error": "url is not a URL, an MCP "
+                                                            "endpoint or a contract"})
 
 
 def test_a_refused_write_says_why_both_ways(vouch, ann, bob):
@@ -123,7 +130,7 @@ def test_show_of_what_the_index_does_not_hold(vouch):
 def test_a_call_that_is_none_or_a_body_not_an_object(vouch):
     status, said = vouch.api("delete", {})
     assert status == 404 and said["error"] == "no call 'delete': the calls are ask, list, " \
-        "review, reply, show"
+        "review, reply, show, find"
     assert vouch.api("show", ["0x"]) == (400, {"error": "a call's body is a JSON object of its "
                                                         "fields"})
     r = vouch.http.post("/api/show", content=b"{not json", headers={"content-type": "x"})

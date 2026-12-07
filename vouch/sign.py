@@ -25,6 +25,7 @@ TYPES = {
 }
 KINDS = {"listing": "Listing", "review": "Review", "reply": "Reply", "ask": "Ask"}
 WRITES = {"ask": "ask", "list": "listing", "review": "review", "reply": "reply"}  # call: kind
+READS = {"show": "id", "find": "url"}  # the calls no one signs: call, its one argument
 
 
 def fields(kind):
