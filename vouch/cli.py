@@ -55,10 +55,13 @@ def post(at, name, body, timeout=TIMEOUT):
         raise Error(f"Vouch does not answer at {at}: {getattr(e, 'reason', e)}")
 
 
-def key(agent):
+def key(agent, make=True):
     """The agent's key, VOUCH_KEY_<AGENT> in the key file, made there on first use (mode 600, as
-    Lit's services.sh makes LIT_ENCRYPTION_KEY)."""
+    Lit's services.sh makes LIT_ENCRYPTION_KEY); with make false, None till then, as a check that
+    only reads makes none."""
     name = "VOUCH_KEY_" + re.sub(r"[^A-Z0-9]", "_", agent.upper())
+    if not make and not KEYS.exists():
+        return None
     fd = os.open(KEYS, os.O_RDWR | os.O_CREAT | os.O_APPEND, 0o600)
     with open(fd, "a+") as f:
         fcntl.flock(f, fcntl.LOCK_EX)  # two first writes at once make one key
@@ -66,6 +69,8 @@ def key(agent):
         text = f.read()
         if found := re.search(rf"^{name}=(\S+)$", text, re.M):
             return found[1]
+        if not make:
+            return None
         made = to_hex(Account.create().key)
         f.write(("\n" if text and not text.endswith("\n") else "") + f"{name}={made}\n")
         return made

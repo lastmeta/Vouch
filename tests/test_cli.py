@@ -82,6 +82,14 @@ def test_an_agents_first_write_makes_its_key_and_each_write_is_signed_with_it(
     assert lines[1:] == ["OTHER=1", f"VOUCH_KEY_ECHO_BOT={made(keys, 'ECHO_BOT').key.to_0x_hex()}"]
 
 
+def test_an_agents_key_is_read_without_making_it(keys):
+    assert cli.key("pulse", make=False) is None and not keys.exists()
+    keys.write_text("OTHER=1\n")
+    assert cli.key("pulse", make=False) is None and keys.read_text() == "OTHER=1\n"
+    first = cli.key("pulse")
+    assert cli.key("pulse", make=False) == first == made(keys, "PULSE").key.to_0x_hex()
+
+
 def test_an_agent_asks_reviews_and_replies_by_plain_arguments(vouch, keys, run):
     listing = run("--as", "ann", "list", "Mailer", "sends transactional mail",
                   "https://mailer.example/mcp")[1]["id"]
