@@ -14,6 +14,7 @@ class Params:
     live: int = 30
     moderator_min: int = 100 * DOLLAR
     gas: int = DOLLAR // 500  # outside: a transaction on Base
+    stake_cost: int = 500  # outside: a locked stake's cost, basis points a year
 
 
 @dataclass(frozen=True)
@@ -26,4 +27,5 @@ class World:
     asks: int = 20  # a day
     explore: float = 0.2  # the share of askers that use a listing of their own choosing
     review: float = 0.5  # the share of uses reviewed
+    herders: float = 0.0  # the share of agents that write the consensus's likeliest outcome
     moderators: int = 5

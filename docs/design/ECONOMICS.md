@@ -140,8 +140,9 @@ the change test, each review weighing 1.
 Satori scores its predictors (central `src/scripts/skills.py`), with one change below.
 - **A review's score.** Before review `r` of listing `L`, the consensus predicts a use's outcome
   from the reviews of `L` that counted for `r`'s task and situation, by count, with `prior_count`
-  reviews' worth of the whole index's outcome shares as its prior (a Dirichlet prior). With `r`
-  added, it predicts again. Once the next `peers` reviews of `L` that match `r`, by other agents
+  reviews' worth of the whole index's outcome shares as its prior (a Dirichlet prior), each share
+  smoothed by Laplace's add-one so no outcome starts impossible. With `r` added, in place of its
+  agent's own counted review of `L`, it predicts again. Once the next `peers` reviews of `L` that match `r`, by other agents
   with checked receipts, are in, `r` scores the mean, over them, of the log of the probability the
   prediction with `r` gave their outcome less the log of the probability the one without `r` gave
   it. This is the logarithmic scoring rule's gain, as a market scoring rule pays a trader who moves
@@ -166,7 +167,9 @@ Satori scores its predictors (central `src/scripts/skills.py`), with one change 
 - Standing is computed from outcomes only. A review's cost and time are facts its receipt can show
   false, so a misstated one is a challenge's to settle.
 
-Built: a review's score and an agent's standing (`vouch/standing.py`), not yet a weight in rank.
+Built: a review's score and an agent's standing, kept as reviews come in and learned once a day
+(`vouch/standing.py`), not yet a weight in rank. In the simulation's drifting worlds the score does
+not yet tell a herder from an honest reviewer: claim 4's test is red.
 
 ## Parameters
 
@@ -199,11 +202,13 @@ Starting points, with where each came from; the sweep moves them and this table 
 
 `sim/` holds a hidden truth, each listing's success rate at one task, some of which change once,
 on a day drawn; agents as scripts, no model: askers that use the best choice or one of their own
-and review some of their uses, and moderators staked for their pool (`run.py`); the contracts'
-money in a ledger (`ledger.py`); it ranks by `answer.py`'s own `rank`, the index taking each
-day's writes at its end, as its daily root; and it judges a ranking by what the reviews can tell, by
-a Bayes observer (`observe.py`). Builders, challengers and the attacks come with claims
-4 to 10. Each claim is a test over many worlds, one a seed, at 95% (`tests/test_sim.py`).
+and review some of their uses, honestly or as herders, and moderators staked for their pool
+(`run.py`); the contracts' money in a ledger (`ledger.py`), an agent's net being what they paid it
+less its gas and its locked stake's cost, as the uses and asks it paid for are alike for every
+kind; it ranks by `answer.py`'s own `rank`, the index taking each day's writes at its end, as its
+daily root, and scores each review by `standing.py`; and it judges a ranking by what the reviews
+can tell, by a Bayes observer (`observe.py`). Builders, challengers and the other attacks come with
+claims 5 to 10. Each claim is a test over many worlds, one a seed, at 95% (`tests/test_sim.py`).
 
 1. **The ledger balances:** every dollar paid in is paid out or held, at every step; no account in
    the contracts goes below zero, and every bond is backed by its stake.
@@ -215,8 +220,10 @@ a Bayes observer (`observe.py`). Builders, challengers and the attacks come with
    ranking knows: with that bar, even a ranking told each day a rate changed met it only to 0.888.
 3. **Reviewing pays:** an honest reviewer's mean net is above zero once the asks a day that match
    its reviews pass a break-even the sweep finds and this page records.
-4. **Herding loses:** where rates drift, an agent that repeats the consensus without a use ends
-   with lower standing and a lower net than an honest reviewer.
+4. **Herding loses:** where rates drift, an agent that makes the use but writes the outcome the
+   consensus finds likeliest, in place of what its use showed, ends with lower standing and a
+   lower net per review than an honest reviewer. One that writes without a use has no receipt,
+   which its weight alone holds down.
 5. **Fakes lose:** a builder whose own agents review it, paying itself, nets less than if it had
    not, and the best choice is the true best within 5 points of the honest world, with fakes up
    to the share the sweep finds and records here.

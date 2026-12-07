@@ -81,3 +81,53 @@ def test_claim_2_the_truth_wins_where_rates_hold_still(still):
 
 def test_claim_2_the_truth_wins_where_rates_change(drifting):
     assert right_share(drifting) >= 0.9
+
+
+
+HERDING = World(days=200, herders=0.2)  # 100 agents, each with a record of reviews to stand on
+
+
+@pytest.fixture(scope="module")
+def herding():
+    return [run(s, world=HERDING) for s in SEEDS]
+
+
+def ahead(worlds, measure):
+    """The lower bound at 95% on the mean, over worlds, of how far honest reviewers are ahead of
+    herders by a measure of each kind's agents that reviewed."""
+    gaps = []
+    for w in worlds:
+        of = {k: [a for a in w.agents.values() if a.kind == k and a.reviews]
+              for k in ("honest", "herder")}
+        gaps.append(measure(of["honest"]) - measure(of["herder"]))
+    return mean(gaps) - Z * stdev(gaps) / math.sqrt(len(gaps))
+
+
+def standing(agents):
+    return mean(a.standing for a in agents)
+
+
+def net(agents):
+    """Their net per review."""
+    return sum(a.net for a in agents) / sum(a.reviews for a in agents)
+
+
+@pytest.mark.xfail(strict=True, reason="a review's log gain over the consensus scores a herder's "
+                   "as an honest one's here: the vouch owner's Score goal")
+def test_claim_4_herding_loses_standing(herding):
+    assert ahead(herding, standing) > 0
+
+
+@pytest.mark.xfail(strict=True, reason="each review weighs 1, so a herder's earns as an honest "
+                   "one's: the vouch owner's Weights goal")
+def test_claim_4_herding_loses_net(herding):
+    assert ahead(herding, net) > 0
+
+
+def test_a_net_is_what_the_contracts_paid_less_gas_and_the_locked_stakes_cost(herding):
+    world = herding[0]
+    for name, agent in world.agents.items():
+        cost = world.ledger.carried[name] * Params().stake_cost // 10_000 // 365
+        assert agent.net == world.ledger.paid[name] - world.ledger.spent[name] - cost
+    assert {a.kind for a in world.agents.values()} == {"honest", "herder", "moderator"}
+    assert world.agents["m0"].reviews == 0 and world.ledger.carried["m0"]

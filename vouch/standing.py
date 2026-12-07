@@ -16,10 +16,11 @@ PRIOR_COUNT = 2  # reviews' worth of the whole index's outcome shares the consen
 
 def prior(outcomes, count=PRIOR_COUNT):
     """The consensus's Dirichlet prior, each outcome's pseudo-count: `count` reviews' worth of
-    these outcomes' shares, alike with none."""
+    these outcomes' shares, each smoothed by Laplace's add-one, so no outcome starts impossible
+    and alike with none."""
     seen = Counter(outcomes)
     n = sum(seen.values())
-    return {o: count * (seen[o] / n if n else 1 / len(OUTCOME)) for o in OUTCOME}
+    return {o: count * (seen[o] + 1) / (n + len(OUTCOME)) for o in OUTCOME}
 
 
 def chance(counts, prior, outcome):
@@ -78,3 +79,42 @@ def standing(skill_sum, n_obs, config):
     above zero. A new agent's is a half; it is the same in any units."""
     mean, sd = compute_bayesian_posterior(skill_sum, n_obs, config)
     return 0.5 * (1 + math.erf(mean / sd / math.sqrt(2)))
+
+
+class Standings:
+    """Each agent's standing as reviews come in: a review waits till the next PEERS reviews of its
+    listing by other agents are in, then scores; the hyperparameters are learned from the scores
+    once a day, as Satori learns them."""
+    def __init__(self, config=BayesianScorerConfig()):
+        self.config = config
+        self.waiting = {}  # each listing's reviews not yet scored, each with its consensus
+        self.skills = {}  # each agent's scores: their sum, their squares' sum, their count
+
+    def write(self, review, counts, own, shares):
+        """A review, with its consensus as the index last stood: its listing's counted reviews'
+        outcomes (`counts`), the outcome of its agent's own counted one or None (`own`), which it
+        takes the place of, and the prior's pseudo-counts (`shares`). It is first a peer of each
+        waiting review of its listing by another agent."""
+        waiting = self.waiting.setdefault(review["listing"], [])
+        for w in waiting:
+            if w[0]["agent"] != review["agent"]:
+                w[-1].append(review["outcome"])
+        for r, without, with_, shares_then, peers in waiting:
+            if len(peers) == PEERS:
+                s, sq, n = self.skills.get(r["agent"], (0.0, 0.0, 0))
+                score = gain(without, with_, peers, shares_then)
+                self.skills[r["agent"]] = s + score, sq + score * score, n + 1
+        waiting[:] = [w for w in waiting if len(w[-1]) < PEERS]
+        with_ = Counter(counts)
+        if own is not None:
+            with_[own] -= 1
+        with_[review["outcome"]] += 1
+        waiting.append((review, counts, with_, shares, []))
+
+    def day(self):
+        """The day's learning of the hyperparameters from every agent's scores so far."""
+        self.config = estimate_hyperparameters(list(self.skills.values()), self.config)
+
+    def of(self, agent):
+        s, _, n = self.skills.get(agent, (0.0, 0.0, 0))
+        return standing(s, n, self.config)

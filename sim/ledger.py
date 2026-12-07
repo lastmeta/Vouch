@@ -19,6 +19,9 @@ class Ledger:
         self.locked = Counter()  # each reviewer's stake locked by its live reviews' bonds
         self.live = {}  # each live review: its agent and the last day of its window
         self.moderators = []
+        self.paid = Counter()  # what the contracts paid each owner
+        self.spent = Counter()  # each owner's gas
+        self.carried = Counter()  # each owner's locked stake, summed over the days it was locked
 
     def move(self, frm, to, amount):
         if amount < 0:
@@ -27,6 +30,16 @@ class Ledger:
         self.accounts[to] += amount
         if frm[0] not in OUTSIDE and self.accounts[frm] < 0:
             raise Unbalanced(f"{frm} overdrawn by {-self.accounts[frm]}")
+        if to[0] == "wallet" and frm[0] not in OUTSIDE:
+            self.paid[to[1]] += amount
+        if to == ("gas",):
+            self.spent[frm[1]] += amount
+
+    def net(self, owner):
+        """What the contracts paid an owner, less its gas and its locked stake's cost: the uses and
+        asks it paid for are left out, alike whatever its kind."""
+        cost = self.carried[owner] * self.p.stake_cost // BASIS // 365
+        return self.paid[owner] - self.spent[owner] - cost
 
     def moderate(self, m):
         """A moderator stakes the least it may, by a transaction."""
@@ -51,7 +64,10 @@ class Ledger:
         """The day's settlement: its fees split, `to_reviews` among the live reviews of those that
         counted in the day's ranking, alike while each weighs 1, `to_moderators` to their pool and
         the rest, with what rounding left, to Vouch; the pool paid to the moderators by stake; and
-        each review whose window ends today unlocks its bond and is paid what it earned."""
+        each review whose window ends today unlocks its bond and is paid what it earned. A
+        moderator's stake is locked every day, a reviewer's by its live reviews."""
+        self.carried.update(self.locked)
+        self.carried.update({m: self.accounts["moderator", m] for m in self.moderators})
         fees = self.accounts["fees",]
         bonded = [r for r in counted if r in self.live]
         for r in bonded:

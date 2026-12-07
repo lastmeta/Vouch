@@ -5,7 +5,7 @@ from collections import Counter
 
 import pytest
 
-from vouch.standing import (BayesianScorerConfig, chance, compute_bayesian_posterior,
+from vouch.standing import (BayesianScorerConfig, Standings, chance, compute_bayesian_posterior,
                             estimate_hyperparameters, gain, prior, standing)
 
 NINETY = Counter(worked=90, failed=10)  # ECONOMICS.md's case: a consensus of 90% from 100 reviews
@@ -42,12 +42,14 @@ def test_a_review_scores_the_mean_over_its_peers():
 
 
 def test_the_consensus_starts_from_the_whole_indexs_shares():
-    """PRIOR_COUNT reviews' worth of the index's outcome shares, a Dirichlet prior: with no
-    reviews of a listing its chances are the index's shares, and each review moves them."""
+    """PRIOR_COUNT reviews' worth of the index's outcome shares, smoothed by add-one, a
+    Dirichlet prior: with no reviews of a listing its chances are the index's smoothed shares,
+    and each review moves them; an outcome the index never saw is unlikely, not impossible."""
     shares = prior(["worked"] * 3 + ["failed"])
-    assert shares == {"worked": 1.5, "partly": 0.0, "failed": 0.5}
-    assert chance(Counter(), shares, "worked") == 0.75
-    assert chance(Counter(failed=1), shares, "failed") == 0.5
+    assert shares == pytest.approx({"worked": 8 / 7, "partly": 2 / 7, "failed": 4 / 7})
+    assert chance(Counter(), shares, "worked") == pytest.approx(4 / 7)
+    assert chance(Counter(failed=1), shares, "failed") == pytest.approx((1 + 4 / 7) / 3)
+    assert chance(Counter(worked=5), prior(["worked"] * 9), "failed") > 0
     assert prior([]) == {o: pytest.approx(2 / 3) for o in ("worked", "partly", "failed")}
 
 
@@ -87,3 +89,38 @@ def test_standing_is_the_chance_an_agents_mean_score_is_above_zero():
     assert standing(2.0, 4, config) == pytest.approx(0.5 * (1 + math.erf(mean / sd / math.sqrt(2))))
     assert standing(-2.0, 4, config) == pytest.approx(1 - standing(2.0, 4, config))
     assert standing(40.0, 80, config) > 0.99
+
+
+def review(i, agent, outcome="worked", listing="L"):
+    return {"id": i, "agent": agent, "listing": listing, "outcome": outcome}
+
+
+def test_a_review_scores_once_the_next_uses_of_its_listing_by_other_agents_are_in():
+    """Its own agent's later reviews and other listings' are not its peers; with it, its consensus
+    holds it in place of its agent's own counted review."""
+    shares = prior(["worked", "failed"])
+    standings = Standings()
+    counts = Counter(worked=3, failed=1)
+    standings.write(review(0, "a", "failed"), counts, "worked", shares)
+    standings.write(review(1, "a", "worked"), counts, "failed", shares)
+    standings.write(review(2, "b", "worked", listing="M"), Counter(), None, shares)
+    later = ["worked", "failed", "worked", "worked"]
+    for i, outcome in enumerate(later):
+        standings.write(review(3 + i, f"p{i}", outcome), counts, None, shares)
+    assert "a" not in standings.skills
+    standings.write(review(7, "p4", "failed"), counts, None, shares)
+    peers = later + ["failed"]
+    scores = [gain(counts, Counter(worked=2, failed=2), peers, shares),
+              gain(counts, Counter(worked=4), peers, shares)]
+    assert standings.skills["a"] == pytest.approx((sum(scores), sum(s * s for s in scores), 2))
+    assert "p0" not in standings.skills
+
+
+def test_standing_learns_satoris_hyperparameters_once_a_day():
+    standings = Standings()
+    standings.skills = {"a": (0.2, 0.03, 2), "b": (-0.1, 0.01, 2), "c": (0.0, 0.02, 3)}
+    learned = estimate_hyperparameters(list(standings.skills.values()), BayesianScorerConfig())
+    standings.day()
+    assert standings.config == learned
+    assert standings.of("a") == standing(0.2, 2, learned)
+    assert standings.of("new") == 0.5
