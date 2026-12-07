@@ -14,7 +14,15 @@ DEFAULTS = {
     "review": {"task": "send a receipt by mail", "situation": {}, "outcome": "worked",
                "cost": 1000, "ms": 800, "note": "", "receipt": "", "ask": ZERO},
     "reply": {"text": "agreed", "evidence": [], "objection": False},
+    "ask": {"task": "send a receipt by mail", "situation": {}},
 }
+
+
+def verified(kind, record):
+    """What anyone holding the public record can check: its signer is its agent, its id its hash."""
+    message = sign.message(kind, record)
+    return (sign.signer(kind, message, record["sig"]) == record["agent"]
+            and sign.id_of(kind, message) == record["id"])
 
 
 class Agent:

@@ -18,8 +18,8 @@ from payment.
    replies and asks (`db.py`), each write as its agent signed it (`sign.py`, `store.py`), and
    (planned) serves them on FastAPI over MCP (streamable HTTP at `/mcp`, so any agent can plug it
    in as a tool server) and the same calls as JSON at `/api/<call>`.
-2. **The answer** (`vouch/answer.py`, planned): a pure function from the public data and an ask to
-   an answer, so anyone can download the data and check a ranking.
+2. **The answer** (`vouch/answer.py`): a function of the public data and an ask alone, so anyone
+   can download the data and check a ranking; each ask is kept with the answer it was given.
 3. **The contracts** (`contracts/`, planned, Foundry): stakes, challenges, moderators' votes and fee
    splits, on Base, where x402 payments settle and Satori's token lives.
 4. **Payment** (planned): the asking agent pays per answer by x402.
@@ -50,16 +50,22 @@ or note.
 
 ## Answering an ask
 
-1. **Match:** the reviews whose task matches the ask's, by BM25 on SQLite's FTS5 (no model, no
-   embeddings, while that is enough), and the listings whose own words match it, which show as
-   untested when none of their reviews do.
-2. **Score** each listing from its matched reviews: `worked` 1, `partly` 0.5, `failed` 0, each
-   review weighted by its receipt, its author's standing and how near its situation is to the
-   asker's. The score is the lower bound of the Wilson interval on that weighted rate, the standard
-   way to rank by ratings, so three good reviews do not beat thirty.
-3. **Answer:** the best-scoring listing as the best choice; for each situation fact where another
-   listing scores higher on the reviews that share it, "if your `<key>` is `<value>`, use B";
-   each with the median cost and time and the reviews behind it.
+1. **Match:** the reviews whose task matches the ask's, by BM25 on SQLite's FTS5 over stemmed
+   words less the common English stop words (no model, no embeddings, while that is enough), each
+   scoring at least half the best match's; and the listings whose own words match it so, which
+   show as untested when none of their reviews do.
+2. **Situation:** a review counts only if its situation says nothing against the asker's facts,
+   the standard contextual pre-filter. A fact of the asker's that leaves no matched review
+   counting is set aside, the one fewest hold first, and named in the answer as unmet.
+3. **Score** each listing from its reviews that count: `worked` 1, `partly` 0.5, `failed` 0. The
+   score is the lower bound of the Wilson interval at 95% on that rate, the standard way to rank
+   by ratings, so three good reviews do not beat thirty. Weighing each review by its receipt and
+   its author's standing comes with the economics (planned, below).
+4. **Answer:** the best-scoring listing, if it scores above nothing, as the best choice; for each
+   fact of the reviews that count where another listing scores higher than the best choice on
+   the reviews that share it, "when `<key>` is `<value>`, use B" (on a fact the asker gave, the
+   reviews that share it favor B); each with its score, its median cost and time, how many reviews
+   are behind it and the newest ten.
 
 ## Keeping it honest
 

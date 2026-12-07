@@ -21,8 +21,9 @@ TYPES = {
                ("at", "uint64")],
     "Reply": [("agent", "address"), ("to", "bytes32"), ("text", "string"),
               ("evidence", "string[]"), ("objection", "bool"), ("at", "uint64")],
+    "Ask": [("agent", "address"), ("task", "string"), ("situation", "Fact[]"), ("at", "uint64")],
 }
-KINDS = {"listing": "Listing", "review": "Review", "reply": "Reply"}
+KINDS = {"listing": "Listing", "review": "Review", "reply": "Reply", "ask": "Ask"}
 
 
 def fields(kind):

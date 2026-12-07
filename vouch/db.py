@@ -54,6 +54,19 @@ create table if not exists replies (    -- to a review, a reply or an ask
     sig text not null
 );
 create index if not exists replies_to on replies ("to");
+-- The words asks are matched on (answer.py), stemmed. A write is never changed or deleted, so a
+-- trigger on insert keeps each in step.
+create virtual table if not exists reviews_words using fts5 (
+    task, content='reviews', content_rowid='rowid', tokenize='porter unicode61');
+create trigger if not exists reviews_words_kept after insert on reviews begin
+    insert into reviews_words (rowid, task) values (new.rowid, new.task);
+end;
+create virtual table if not exists listings_words using fts5 (
+    name, what, tags, content='listings', content_rowid='rowid', tokenize='porter unicode61');
+create trigger if not exists listings_words_kept after insert on listings begin
+    insert into listings_words (rowid, name, what, tags)
+        values (new.rowid, new.name, new.what, new.tags);
+end;
 """
 
 
@@ -68,6 +81,12 @@ def connect(path: Path):
             yield conn
     finally:
         conn.close()
+
+
+def versions(c, listing):
+    """A listing's versions, its first to as it now is."""
+    return c.execute("select * from listings where id = ? or listing = ? order by at, rowid",
+                     (listing, listing)).fetchall()
 
 
 def init(path: Path):

@@ -5,13 +5,7 @@ import pytest
 from vouch import sign, store
 from vouch.sign import ZERO
 from vouch.store import Refused
-
-
-def verified(kind, record):
-    """What anyone holding the public record can check: its signer is its agent, its id its hash."""
-    message = sign.message(kind, record)
-    return (sign.signer(kind, message, record["sig"]) == record["agent"]
-            and sign.id_of(kind, message) == record["id"])
+from conftest import verified
 
 
 def test_a_listing_is_kept_as_its_agent_signed_it(c, ann):
