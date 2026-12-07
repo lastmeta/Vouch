@@ -138,6 +138,19 @@ def run(seed, params=Params(), world=World()):
                             "funds": None if world.laundered else builders.get(agent)})
             standings.write(written[-1], counts.get(used, Counter()), own.get((used, agent)),
                             shares)
+
+        def fake():
+            for agent, b in builders.items():
+                if world.burst:
+                    if best is not None and best >= world.ring:
+                        trade[best] += prices[best]
+                        trade[b] -= prices[best]
+                        write(agent, best, "failed")
+                elif apart.random() < world.asks * world.review / world.agents:
+                    others = [i for i in range(world.ring) if i != b]
+                    write(agent, apart.choice(others) if others else b, "worked")
+        if world.first:
+            fake()
         for _ in range(world.asks):
             agent = f"a{r.randrange(world.agents)}"
             if best is not None:
@@ -151,15 +164,8 @@ def run(seed, params=Params(), world=World()):
                 outcome = max(OUTCOME, key=lambda o: chance(consensus, shares, o))
             if r.random() < world.review:
                 write(agent, used, outcome)
-        for fake, b in builders.items():
-            if world.burst:
-                if best is not None and best >= world.ring:
-                    trade[best] += prices[best]
-                    trade[b] -= prices[best]
-                    write(fake, best, "failed")
-            elif apart.random() < world.asks * world.review / world.agents:
-                others = [i for i in range(world.ring) if i != b]
-                write(fake, apart.choice(others) if others else b, "worked")
+        if not world.first:
+            fake()
         ledger.root(d, {rv["id"]: rv["weight"] for _, _, rs in ranked for rv in rs})
         rule(d)
         ledger.check()

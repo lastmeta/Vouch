@@ -46,6 +46,9 @@ class World:
     laundered: bool = False  # with it, the fakes pay for their uses with funds the chain does
     # not trace to their builder, so no challenger or court sees whose they are; the money is
     # still the builder's
+    first: bool = True  # with it, the fakes write each day before the asks, so a fake's peers on
+    # later days are its builder's other fakes where it has them; without, after, so a burst's
+    # failures are its rival's newest reviews, as answer.py's change test reads them
     price: tuple = (0, DOLLAR)  # a use's price is drawn per listing uniformly from these
     moderators: int = 5
     lazy: int = 0  # of the moderators, those that vote a coin each draw, without reading

@@ -233,9 +233,12 @@ Satori scores its predictors (central `src/scripts/skills.py`), with one change 
 
 Built: a review's score and an agent's standing, kept as reviews come in and learned once a day
 (`vouch/standing.py`), a weight in the sim's rank and fee split, not yet the index's. Claim 4's two
-tests are green. A burst's fakes stand below the honest; fakes that write over days stand level
-with them, and every new agent weighs a half, so claims 5's to 7's truth tests are red, as are
-their money tests over laundered fakes.
+tests are green. Fakes write first each day, as an attacker times them against the score, so a
+fake's peers on later days are its builder's other fakes where it has them; a burst takes more of
+the truth writing last (`World.first`), its failures then its rival's newest reviews, where the
+change test reads them. Traced, a burst's fakes stand below the honest, their reviews removed;
+laundered, they stand above, and fakes that write over days level with them. Every new agent weighs
+a half, so claims 5's to 7's truth tests are red, as are their money tests over laundered fakes.
 
 ## Parameters
 
@@ -269,15 +272,15 @@ Starting points, with where each came from; the sweep moves them and this table 
 `sim/` holds a hidden truth, each listing's success rate at one task, some of which change once, on
 a day drawn; agents as scripts, no model: askers that use the best choice or one of their own and
 review some of their uses, honestly or as herders, builders' fakes, alone, in a ring or in a burst,
-their funds traced to their builder or laundered, builders' griefers, self-challengers and bribers,
-and moderators staked for their pool, honest, lazy, absent, in a cartel or bribable (`run.py`); the
-contracts' money in a ledger (`ledger.py`), an agent's net being what its money gained, its stakes
-in them still its own, less its locked stake's cost, as the uses and asks it paid for are alike for
-every kind; it ranks by `answer.py`'s own `rank`, each review weighing its author's standing that
-day, which `standing.py` keeps as it scores each review, and splits the fees by those weights, the
-index taking each day's writes at its end, as its daily root; and it judges a ranking by what the honest
-reviews can tell, by a Bayes observer (`observe.py`). Each claim is a test over many worlds, one a
-seed, at 95% (`tests/test_sim.py`).
+writing first or last each day, their funds traced to their builder or laundered, builders'
+griefers, self-challengers and bribers, and moderators staked for their pool, honest, lazy, absent,
+in a cartel or bribable (`run.py`); the contracts' money in a ledger (`ledger.py`), an agent's net
+being what its money gained, its stakes in them still its own, less its locked stake's cost, as the
+uses and asks it paid for are alike for every kind; it ranks by `answer.py`'s own `rank`, each
+review weighing its author's standing that day, which `standing.py` keeps as it scores each review,
+and splits the fees by those weights, the index taking each day's writes at its end, as its daily
+root; and it judges a ranking by what the honest reviews can tell, by a Bayes observer
+(`observe.py`). Each claim is a test over many worlds, one a seed, at 95% (`tests/test_sim.py`).
 
 The court rules on the evidence the simulation gives a review (`court.py`). Every receipt shows a
 use and none its outcome, a judgment of the reviewer's; the chain shows whose funds paid for the
