@@ -227,9 +227,10 @@ def test_fakes_review_their_builders_listing_or_in_a_ring_only_the_others_or_bur
 def test_fakes_cost_the_truth_under_5_points(request, attack, unfaked, faked):
     if attack.laundered and attack.ring > 1:
         request.applymarker(pytest.mark.xfail(strict=True, reason=(
-            "a laundered ring's fakes hold a listing's history after its rate fell: seeds 16 "
-            "and 17 lose 27 of 42 and 29 of 155 told asks, picks up to 15.5 points of rate "
-            "below the best: the vouch owner's Ties goal, Rings' masked change")))
+            "a laundered ring holds its listing over the best while standing still weighs its "
+            "fakes near the prior (seed 17, days 13 to 41, 29 of 155 told asks), and its early "
+            "tilt among near-tied listings leaves one that rose little used, so its change is "
+            "found later (seed 16, 27 of 42): the vouch owner's Ties goal, Rings' early days")))
     assert pooled([lost(h, f) for h, f in zip(unfaked, faked)])[1] < 0.05
 
 
