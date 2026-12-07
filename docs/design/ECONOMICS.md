@@ -168,7 +168,8 @@ time order, at its threshold `ln(n^1.5 / delta)`, cuts where the change most lik
 till it finds none; with weights, its counts are the weights' sums. A decay by age, the field's
 other way, would cap the evidence on a listing few use at what its half-life holds, so a listing
 that got better would never be told apart; the test keeps every review since the change. Built:
-the change test, each review weighing 1.
+the rank and the change test on weights (`answer.rank`), each review in the index and the sim
+still weighing 1.
 
 **Standing** is how much an agent's reviews improved Vouch's prediction of later uses, the way
 Satori scores its predictors (central `src/scripts/skills.py`), with one change below.

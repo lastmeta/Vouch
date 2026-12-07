@@ -52,7 +52,8 @@ def rank(reviews):
     """Each listing with its score and the reviews that count, best first: each agent's newest
     of these reviews of a listing, once, the field's rule (one rating per user per item, a newer
     one replacing it), so one agent reviewing daily does not outweigh thirty; and of those, the
-    ones since the listing last changed."""
+    ones since the listing last changed. A review weighs its "weight", 1 when it has none, and
+    counts as that much of one (ECONOMICS.md, "Rank")."""
     newest = {}
     for r in sorted(reviews, key=lambda r: (r["at"], r["id"])):
         newest[r["listing"], r["agent"]] = r
@@ -60,35 +61,42 @@ def rank(reviews):
     for r in sorted(newest.values(), key=lambda r: (r["at"], r["id"])):
         of.setdefault(r["listing"], []).append(r)
     of = {listing: since(rs) for listing, rs in of.items()}
-    scored = [(wilson(sum(OUTCOME[r["outcome"]] for r in rs), len(rs)), listing, rs)
-              for listing, rs in of.items()]
-    return sorted(scored, key=lambda s: (-s[0], -len(s[2]), s[1]))
+    scored = [(wilson(sum(weight(r) * OUTCOME[r["outcome"]] for r in rs), sum(map(weight, rs))),
+               listing, rs) for listing, rs in of.items()]
+    return sorted(scored, key=lambda s: (-s[0], -sum(map(weight, s[2])), s[1]))
+
+
+def weight(review):
+    return review.get("weight", 1)
 
 
 def since(reviews):
     """Of a listing's reviews in time order, those since its last change, so reviews of a service
     as it was do not speak for it as it is: the Bernoulli GLR change-point test (Besson,
     Kaufmann, Maillard and Seznec, JMLR 2022) at their threshold ln(n^1.5 / DELTA), cut where the
-    change most likely came, again till it finds none."""
+    change most likely came, again till it finds none; its counts the weights' sums."""
     while len(reviews) > 1:
-        x = [OUTCOME[r["outcome"]] for r in reviews]
-        n, total, head, most, cut = len(x), sum(x), 0, 0, 0
-        for s in range(1, n):
-            head += x[s - 1]
-            z = s * kl(head / s, total / n) + (n - s) * kl((total - head) / (n - s), total / n)
-            if z > most:
-                most, cut = z, s
-        if most < math.log(n ** 1.5 / DELTA):
+        w = [weight(r) for r in reviews]
+        x = [a * OUTCOME[r["outcome"]] for a, r in zip(w, reviews)]
+        n, total, s, head, most, cut = sum(w), sum(x), 0, 0, 0, 0
+        for k in range(1, len(reviews)):
+            s, head = s + w[k - 1], head + x[k - 1]
+            if 0 < s < n:
+                z = s * kl(head / s, total / n) + (n - s) * kl((total - head) / (n - s), total / n)
+                if z > most:
+                    most, cut = z, k
+        if not most or most < math.log(n ** 1.5 / DELTA):
             break
         reviews = reviews[cut:]
     return reviews
 
 
-def kl(p, q):
-    """The Kullback-Leibler divergence between Bernoulli distributions of means p and q."""
-    if p == q:
-        return 0.0
-    return sum(a * math.log(a / b) for a, b in ((p, q), (1 - p, 1 - q)) if a)
+def kl(p, q, eps=1e-15):
+    """The Kullback-Leibler divergence between Bernoulli distributions of means p and q, each kept
+    within eps of 0 and 1 as Besson's own klBern keeps them (SMPyBandits), so a weighted mean
+    that rounding puts at a bound its reviews do not reach is no infinity."""
+    p, q = (min(max(v, eps), 1 - eps) for v in (p, q))
+    return p * math.log(p / q) + (1 - p) * math.log((1 - p) / (1 - q))
 
 
 def wilson(good, n):

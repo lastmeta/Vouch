@@ -1,3 +1,4 @@
+import random
 from itertools import count
 
 import pytest
@@ -85,7 +86,59 @@ def test_a_listing_counts_its_reviews_since_its_last_change(c, ann, bob):
     assert answer.since(history) == history[60:]
 
 
+def weighing(listing, outcomes, weight=None):
+    """Reviews of the listing as rank reads them, in time order, each by its own agent, each
+    weighing weight when one is given."""
+    return [{"id": f"r{k}", "listing": listing, "agent": f"a{k}", "at": next(_at), "outcome": o,
+             **({} if weight is None else {"weight": weight})}
+            for k, o in zip(_agents, outcomes)]
 
+
+def test_every_ranking_at_weight_1_is_as_without_weights():
+    plain = (weighing("steady", ["worked", "worked", "worked", "worked", "failed"] * 6)
+             + weighing("broke", ["worked"] * 60 + ["failed"] * 10)
+             + weighing("few", ["worked"] * 3) + weighing("tied", ["worked"] * 3))
+    def scored(ranked):
+        return [(score, listing, [r["id"] for r in rs]) for score, listing, rs in ranked]
+    assert scored(answer.rank([{**r, "weight": 1} for r in plain])) == scored(answer.rank(plain))
+
+
+def test_a_review_weighing_w_counts_as_w_of_one():
+    """The Wilson bound on the weighted rate, its count the weights' sum: twelve light reviews
+    that worked are three of one, so four full ones beat them, and a review weighing 0 is none."""
+    ranked = answer.rank(weighing("light", ["worked"] * 12, 0.25) + weighing("full", ["worked"] * 4)
+                         + weighing("mixed", ["worked"] * 3) + weighing("mixed", ["failed"] * 2, 0.5)
+                         + weighing("none", ["worked"] * 3, 0))
+    assert [(listing, score) for score, listing, _ in ranked] == [
+        ("full", answer.wilson(4, 4)), ("light", answer.wilson(3, 3)),
+        ("mixed", answer.wilson(3, 4)), ("none", 0)]
+
+
+def test_the_change_test_counts_the_weights_sums():
+    """After sixty uses that worked, ten failures weighing a tenth each are one failure's worth,
+    no change; weighing 1 each, the listing has changed."""
+    before = [{"outcome": "worked"}] * 60
+    light = [{"outcome": "failed", "weight": 0.1}] * 10
+    full = [{"outcome": "failed", "weight": 1}] * 10
+    assert answer.since(before + light) == before + light
+    assert answer.since(before + full) == full
+    nothing = [{"outcome": "failed", "weight": 0}] * 10
+    assert answer.since(nothing + before + nothing) == nothing + before + nothing
+
+
+def test_the_change_test_takes_any_weights():
+    """Weights from 0 to 1 and ones too small to move a sum, as a standing near 0 makes: the test
+    always keeps a tail of the reviews, never failing on a rate rounded past its bounds."""
+    rng = random.Random(0)
+    for _ in range(300):
+        history = [{"outcome": rng.choice(list(answer.OUTCOME)),
+                    "weight": rng.choice([0, 1e-17, rng.random(), 1])}
+                   for _ in range(rng.randint(2, 40))]
+        kept = answer.since(history)
+        assert kept and history[-len(kept):] == kept
+
+
+def test_reviews_that_share_the_askers_fact_may_name_another(c, ann, bob):
     known, proven = ann.write(c, "listing", name="Known"), ann.write(c, "listing", name="Proven")
     reviewed(c, known, ["worked"] * 20)  # silent on scale, so they count for any
     reviewed(c, proven, ["worked"] * 5, situation={"scale": "large"})
