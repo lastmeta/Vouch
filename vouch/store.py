@@ -1,0 +1,208 @@
+"""The writes, each an agent's signed message checked and kept as signed, and show, which gives a
+record with what hangs on it. Every record carries its signature, so anyone holding it can check
+its author and id (sign.message, sign.signer, sign.id_of)."""
+import json
+import re
+import time
+
+from eth_utils import to_checksum_address
+
+from vouch import sign
+from vouch.sign import ZERO
+
+AHEAD = 300  # seconds a message's at may run ahead of this index's clock
+MOST = 10  # items in a list, facts in a situation
+CAPS = {"name": 100, "what": 2000, "reach": 500, "tags": 40, "task": 500, "note": 4000,
+        "receipt": 200, "text": 4000, "evidence": 500, "situation": 100, "outcome": 10}
+REQUIRED = {"name", "what", "reach", "task", "text"}
+OUTCOMES = ("worked", "partly", "failed")
+TABLES = {"listing": "listings", "review": "reviews", "reply": "replies"}
+ADDRESS, BYTES32 = re.compile(r"^0x[0-9a-fA-F]{40}$"), re.compile(r"^0x[0-9a-fA-F]{64}$")
+SIG, FACT_KEY = re.compile(r"^0x[0-9a-fA-F]{130}$"), re.compile(r"^[a-z][a-z0-9_]{0,39}$")
+
+
+class Refused(ValueError):
+    """A write the index will not keep; its words say why."""
+
+
+def write(c, kind, message, sig):
+    """Keeps a signed write and gives its id; one kept already gives its id again."""
+    if kind not in sign.KINDS:
+        raise Refused(f"no kind {kind!r}: a write is a {', '.join(sign.KINDS)}")
+    message = _checked(kind, message)
+    if message["at"] > time.time() + AHEAD:
+        raise Refused(f"at {message['at']} is ahead of this index's clock: sign with the time now")
+    if not isinstance(sig, str) or not SIG.match(sig):
+        raise Refused("the signature is not 65 bytes in hex")
+    try:
+        who = sign.signer(kind, message, sig)
+    except Exception:
+        raise Refused("the signature recovers no address")
+    if who != message["agent"]:
+        raise Refused(f"signed by {who}, not by its agent {message['agent']}")
+    id = sign.id_of(kind, message)
+    if not c.execute(f"select 1 from {TABLES[kind]} where id = ?", (id,)).fetchone():
+        KEEP[kind](c, message)
+        row = {"id": id, **{n: _column(t, message[n]) for n, t in sign.fields(kind).items()},
+               "sig": sig.lower()}
+        c.execute(f"insert into {TABLES[kind]} ({', '.join(f'"{n}"' for n in row)})"
+                  f" values ({', '.join('?' * len(row))})", list(row.values()))
+    return id
+
+
+def show(c, id):
+    """A listing as it now is, with its versions and reviews; a review with its replies; a reply
+    with the review it hangs from; None, an id the index does not hold."""
+    id = str(id).lower()
+    if row := c.execute("select * from listings where id = ?", (id,)).fetchone():
+        return _listing_view(c, row["listing"] or row["id"])
+    if row := c.execute("select * from reviews where id = ?", (id,)).fetchone():
+        replies = c.execute("""with recursive thread(id) as (
+                select id from replies where "to" = ?
+                union select r.id from replies r join thread on r."to" = thread.id)
+            select * from replies where id in thread order by at, rowid""", (id,))
+        return {**_record("review", row), "replies": [_record("reply", r) for r in replies]}
+    if row := c.execute("select * from replies where id = ?", (id,)).fetchone():
+        root = row["to"]
+        while up := c.execute('select "to" from replies where id = ?', (root,)).fetchone():
+            root = up[0]
+        return {**_record("reply", row), "root": show(c, root)}
+    return None
+
+
+def _listing_view(c, listing):
+    versions = [_record("listing", r) for r in c.execute(
+        "select * from listings where id = ? or listing = ? order by at, rowid", (listing, listing))]
+    reviews = c.execute("select * from reviews where listing = ? order by at desc, rowid desc",
+                        (listing,))
+    now = versions[-1]
+    return {"kind": "listing", "id": listing,
+            **{n: now[n] for n in ("agent", "name", "what", "reach", "tags", "at")},
+            "versions": versions, "reviews": [_record("review", r) for r in reviews]}
+
+
+def _first(c, id):
+    return c.execute("select * from listings where id = ? and listing is null", (id,)).fetchone()
+
+
+def _keep_listing(c, m):
+    if m["listing"] == ZERO:
+        return
+    if not (first := _first(c, m["listing"])):
+        raise Refused(f"no listing {m['listing']}: a new version names its listing's id, its "
+                      "first version's")
+    if first["agent"] != m["agent"]:
+        raise Refused(f"listing {m['listing']} was listed by {first['agent']}: a new version is "
+                      "its agent's alone")
+
+
+def _keep_review(c, m):
+    if not _first(c, m["listing"]):
+        raise Refused(f"no listing {m['listing']}: a review names a listing's id, its first "
+                      "version's")
+    if m["ask"] != ZERO and not c.execute("select 1 from asks where id = ?", (m["ask"],)).fetchone():
+        raise Refused(f"no ask {m['ask']}")
+
+
+def _keep_reply(c, m):
+    if not any(c.execute(f"select 1 from {t} where id = ?", (m["to"],)).fetchone()
+               for t in ("reviews", "replies", "asks")):
+        raise Refused(f"nothing to reply to at {m['to']}: a reply is to a review, a reply or an ask")
+
+
+KEEP = {"listing": _keep_listing, "review": _keep_review, "reply": _keep_reply}
+
+
+def _checked(kind, message):
+    """The message with each field checked against its type and bounds, addresses checksummed and
+    hex lowercased, which changes no hash."""
+    if not isinstance(message, dict):
+        raise Refused(f"a {kind} is an object of its signed fields")
+    want = sign.fields(kind)
+    missing, extra = [n for n in want if n not in message], [n for n in message if n not in want]
+    if missing or extra:
+        raise Refused(f"a {kind} is signed over {', '.join(want)}: "
+                      + "; ".join(f"{w} {', '.join(ns)}" for w, ns in
+                                  (("missing", missing), ("extra", extra)) if ns))
+    out = {n: CHECK[t](n, message[n]) for n, t in want.items()}
+    if kind == "review" and out["outcome"] not in OUTCOMES:
+        raise Refused(f"outcome is not one of {', '.join(OUTCOMES)}")
+    return out
+
+
+def _string(n, v):
+    if not isinstance(v, str):
+        raise Refused(f"{n} is not a string")
+    if n in REQUIRED and not v.strip():
+        raise Refused(f"{n} is empty")
+    if len(v) > CAPS[n]:
+        raise Refused(f"{n} is over {CAPS[n]} characters")
+    return v
+
+
+def _strings(n, v):
+    if not isinstance(v, list):
+        raise Refused(f"{n} is not a list")
+    if len(v) > MOST or not all(isinstance(x, str) and 0 < len(x) <= CAPS[n] for x in v):
+        raise Refused(f"{n} is at most {MOST} strings of 1 to {CAPS[n]} characters")
+    return v
+
+
+def _facts(n, v):
+    if not isinstance(v, dict) or len(v) > MOST:
+        raise Refused(f"{n} is not an object of at most {MOST} key=value facts")
+    for k, x in v.items():
+        if not FACT_KEY.match(k):
+            raise Refused(f"{n} key {k!r} is not 1 to 40 lowercase letters, digits and _")
+        if not isinstance(x, str) or not 0 < len(x) <= CAPS[n]:
+            raise Refused(f"{n} value of {k} is not a string of 1 to {CAPS[n]} characters")
+    return dict(v)
+
+
+def _address(n, v):
+    if not isinstance(v, str) or not ADDRESS.match(v):
+        raise Refused(f"{n} is not an address")
+    return to_checksum_address(v)
+
+
+def _bytes32(n, v):
+    if not isinstance(v, str) or not BYTES32.match(v):
+        raise Refused(f"{n} is not a 32-byte hex, 0x and 64 digits")
+    return v.lower()
+
+
+def _uint64(n, v):
+    if type(v) is not int or not 0 <= v < 2 ** 63:  # SQLite's integer is signed
+        raise Refused(f"{n} is not a whole number from 0 to 2^63-1")
+    return v
+
+
+def _bool(n, v):
+    if not isinstance(v, bool):
+        raise Refused(f"{n} is not true or false")
+    return v
+
+
+CHECK = {"string": _string, "string[]": _strings, "Fact[]": _facts, "address": _address,
+         "bytes32": _bytes32, "uint64": _uint64, "bool": _bool}
+
+
+def _column(type_, v):
+    """A signed field as its column keeps it."""
+    if type_ == "bytes32":
+        return None if v == ZERO else v
+    if type_ in ("string[]", "Fact[]"):
+        return json.dumps(v, sort_keys=True)
+    return int(v) if type_ == "bool" else v
+
+
+def _record(kind, row):
+    """A row as show gives it: its kind and id, each field as signed, and the signature."""
+    def field(type_, v):
+        if type_ == "bytes32":
+            return v or ZERO
+        if type_ in ("string[]", "Fact[]"):
+            return json.loads(v)
+        return bool(v) if type_ == "bool" else v
+    return {"kind": kind, "id": row["id"],
+            **{n: field(t, row[n]) for n, t in sign.fields(kind).items()}, "sig": row["sig"]}

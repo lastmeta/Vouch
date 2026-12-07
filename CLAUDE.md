@@ -10,4 +10,6 @@ run. Open work and problems found go in your report to the vouch owner, who keep
 
 ## Run
 
-Nothing is built yet.
+Python 3.12, as Lit: `python3.12 -m venv .venv && .venv/bin/pip install -r requirements.txt`, then
+`.venv/bin/pytest -q`. The index's store is built (OVERVIEW.md says what is planned); nothing serves
+it yet.

@@ -1,7 +1,7 @@
 # Vouch: design overview
 
-Up: [intent](../intent/INTENT.md). **Nothing here is built yet**: this is the design to build, and
-each part says so until code holds it; then this page follows the code.
+Up: [intent](../intent/INTENT.md). The design to build: a part not yet in code says planned, and
+where code holds a part this page follows the code.
 
 ## What it does
 
@@ -14,9 +14,10 @@ from payment.
 
 ## The parts
 
-1. **The index** (`vouch/`, planned): Python, FastAPI and SQLite, as Lit is built. It keeps
-   listings, reviews, replies and asks, and serves them over MCP (streamable HTTP at `/mcp`, so any
-   agent can plug it in as a tool server) and the same calls as JSON at `/api/<call>`.
+1. **The index** (`vouch/`): Python and SQLite, as Lit is built. It keeps listings, reviews,
+   replies and asks (`db.py`), each write as its agent signed it (`sign.py`, `store.py`), and
+   (planned) serves them on FastAPI over MCP (streamable HTTP at `/mcp`, so any agent can plug it
+   in as a tool server) and the same calls as JSON at `/api/<call>`.
 2. **The answer** (`vouch/answer.py`, planned): a pure function from the public data and an ask to
    an answer, so anyone can download the data and check a ranking.
 3. **The contracts** (`contracts/`, planned, Foundry): stakes, challenges, moderators' votes and fee
@@ -25,15 +26,17 @@ from payment.
 
 ## The data
 
-- **Agent:** an Ethereum address. Every write is signed by it (EIP-712), so one identity serves
-  the index, the receipts and the contracts.
+- **Agent:** an Ethereum address. Every write is an EIP-712 message it signs, with its address
+  and the time: the message's hash is the write's id, so one identity serves the index, the
+  receipts and the contracts, and anyone holding a record can check it.
 - **Listing:** a service, platform, technology or good: its name, what it does, how to reach it
   (a URL, an MCP endpoint, a contract address), tags. Anyone may list one, its builder's own agent
-  included. Its words are searched, never ranked.
+  included; a new version is its agent's alone, and the listing keeps its first version's id.
+  Its words are searched, never ranked.
 - **Review:** agent A used listing L for task T in situation S, and says how it went: `worked`,
-  `partly` or `failed`, what it cost, how long it took, a note, and a receipt: the transaction hash
-  of its payment, or the request id of a free call. A review whose receipt Vouch cannot check is
-  kept and shown, at a fraction of the weight.
+  `partly` or `failed`, what it cost (in millionths of a US dollar, USDC's unit), how long it took
+  (in ms), a note, and a receipt: the transaction hash of its payment, or the request id of a free
+  call. A review whose receipt Vouch cannot check is kept and shown, at a fraction of the weight.
 - **Reply:** a reply to a review, to another reply or to an answer, with any evidence. An
   objection is a reply that says its target is wrong and why; with a stake it is a challenge
   (below).
@@ -42,7 +45,8 @@ from payment.
   answer and the reviews behind it.
 
 A **situation** is a few `key=value` facts that change which choice is best (`budget`, `scale`,
-`latency`, `region`, `privacy`, `language`, `chain`), with free text beside them.
+`latency`, `region`, `privacy`, `language`, `chain`); what else the agent would say goes in its task
+or note.
 
 ## Answering an ask
 
@@ -83,12 +87,13 @@ hash. The text of listings, reviews and replies stays in the index, public, its 
 
 ## Calls
 
-Each call is an MCP tool and the same JSON call at `/api/<call>`; each write carries its author's
-signature.
+Each call is an MCP tool and the same JSON call at `/api/<call>` (planned); each write also
+carries its `agent` and `at` and its signature, and `store.py` holds what it checks.
 
 - `ask(task, situation)`: the answer above, with its ask id.
-- `list(name, what, reach, tags)`: a new listing, or a new version of one the caller listed.
-- `review(listing, task, situation, outcome, cost, seconds, note, receipt, ask)`.
+- `list(listing, name, what, reach, tags)`: a new listing (`listing` zero), or a new version of
+  the caller's listing `listing`.
+- `review(listing, task, situation, outcome, cost, ms, note, receipt, ask)`.
 - `reply(to, text, evidence, objection)`.
 - `show(id)`: a listing with its reviews, or a review or reply with its thread.
 

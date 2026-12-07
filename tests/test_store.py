@@ -1,0 +1,127 @@
+import time
+
+import pytest
+
+from vouch import sign, store
+from vouch.sign import ZERO
+from vouch.store import Refused
+
+
+def verified(kind, record):
+    """What anyone holding the public record can check: its signer is its agent, its id its hash."""
+    message = sign.message(kind, record)
+    return (sign.signer(kind, message, record["sig"]) == record["agent"]
+            and sign.id_of(kind, message) == record["id"])
+
+
+def test_a_listing_is_kept_as_its_agent_signed_it(c, ann):
+    message, sig = ann.signed("listing", name="Mailer", tags=["mail", "smtp"])
+    id = store.write(c, "listing", message, sig)
+    assert id == sign.id_of("listing", message)
+    shown = store.show(c, id)
+    assert shown["kind"] == "listing" and shown["id"] == id and shown["agent"] == ann.address
+    assert (shown["name"], shown["tags"]) == ("Mailer", ["mail", "smtp"])
+    assert [v["id"] for v in shown["versions"]] == [id] and verified("listing", shown["versions"][0])
+
+
+def test_a_write_not_signed_by_its_agent_is_refused(c, ann, bob):
+    message, _ = ann.signed("listing")
+    with pytest.raises(Refused, match="signed by"):
+        store.write(c, "listing", message, sign.sign("listing", message, bob.account.key))
+    message, sig = ann.signed("listing", name="Mailer")
+    with pytest.raises(Refused, match="signed by"):  # changed after it was signed
+        store.write(c, "listing", {**message, "name": "Better Mailer"}, sig)
+    with pytest.raises(Refused, match="signature"):
+        store.write(c, "listing", message, "0x1234")
+
+
+def test_a_write_sent_twice_is_kept_once(c, ann):
+    message, sig = ann.signed("listing")
+    assert store.write(c, "listing", message, sig) == store.write(c, "listing", message, sig)
+    assert c.execute("select count(*) from listings").fetchone()[0] == 1
+
+
+def test_a_new_version_is_its_agents_alone(c, ann, bob):
+    first = ann.write(c, "listing", name="Mailer", at=100)
+    second = ann.write(c, "listing", listing=first, name="Mailer 2", at=200)
+    for id in (first, second):  # either version shows the listing as it now is
+        shown = store.show(c, id)
+        assert shown["id"] == first and shown["name"] == "Mailer 2"
+        assert [v["id"] for v in shown["versions"]] == [first, second]
+    assert all(verified("listing", v) for v in store.show(c, first)["versions"])
+    with pytest.raises(Refused, match="listed by"):
+        bob.write(c, "listing", listing=first, name="Mine now")
+    with pytest.raises(Refused, match="no listing"):
+        ann.write(c, "listing", listing="0x" + "ab" * 32)
+    with pytest.raises(Refused, match="no listing"):  # a version names its listing, not a version
+        ann.write(c, "listing", listing=second, name="Mailer 3")
+
+
+def test_a_review_shows_on_its_listing(c, ann, bob):
+    listing = ann.write(c, "listing")
+    review = bob.write(c, "review", listing=listing, task="mail a receipt", outcome="partly",
+                       situation={"scale": "small", "budget": "low"}, cost=2500, ms=1200,
+                       note="slow to deliver", receipt="req-41")
+    shown = store.show(c, review)
+    assert shown["kind"] == "review" and shown["agent"] == bob.address
+    assert shown["situation"] == {"budget": "low", "scale": "small"}
+    assert (shown["outcome"], shown["cost"], shown["ms"]) == ("partly", 2500, 1200)
+    assert shown["ask"] == ZERO and verified("review", shown)
+    assert [r["id"] for r in store.show(c, listing)["reviews"]] == [review]
+
+
+def test_a_review_names_a_listing_and_an_ask_that_exist(c, ann, bob):
+    listing = ann.write(c, "listing")
+    version = ann.write(c, "listing", listing=listing, name="Mailer 2")
+    with pytest.raises(Refused, match="no listing"):
+        bob.write(c, "review", listing="0x" + "cd" * 32)
+    with pytest.raises(Refused, match="no listing"):  # a version, not its listing
+        bob.write(c, "review", listing=version)
+    with pytest.raises(Refused, match="no ask"):
+        bob.write(c, "review", listing=listing, ask="0x" + "ef" * 32)
+
+
+def test_replies_make_a_thread(c, ann, bob):
+    review = bob.write(c, "review", listing=ann.write(c, "listing"), at=100)
+    objection = ann.write(c, "reply", to=review, text="it was your template", objection=True,
+                          evidence=["https://mailer.example/status/41"], at=200)
+    answer = bob.write(c, "reply", to=objection, text="same template elsewhere worked", at=300)
+    shown = store.show(c, review)
+    assert [r["id"] for r in shown["replies"]] == [objection, answer]
+    assert shown["replies"][0]["objection"] is True and shown["replies"][1]["to"] == objection
+    assert all(verified("reply", r) for r in shown["replies"])
+    of_answer = store.show(c, answer)
+    assert of_answer["kind"] == "reply" and of_answer["root"]["id"] == review
+    with pytest.raises(Refused, match="nothing to reply to"):
+        ann.write(c, "reply", to="0x" + "12" * 32)
+
+
+def test_a_write_must_be_whole_and_in_bounds(c, ann):
+    message, sig = ann.signed("listing")
+    for wrong, why in [
+            ({k: v for k, v in message.items() if k != "reach"}, "missing reach"),
+            ({**message, "price": 5}, "extra price"),
+            ({**message, "name": ""}, "name is empty"),
+            ({**message, "name": "x" * 101}, "name is over 100"),
+            ({**message, "tags": "mail"}, "tags is not a list"),
+            ({**message, "listing": "0x12"}, "listing is not a 32-byte hex"),
+            ({**message, "at": -1}, "at is not")]:
+        with pytest.raises(Refused, match=why):
+            store.write(c, "listing", wrong, sig)
+    listing = store.write(c, "listing", message, sig)
+    for fields, why in [({"outcome": "great"}, "outcome is not one of"),
+                        ({"situation": {"Budget": "low"}}, "situation key"),
+                        ({"situation": {"budget": 5}}, "situation value")]:
+        with pytest.raises(Refused, match=why):
+            ann.write(c, "review", listing=listing, **fields)
+    with pytest.raises(Refused, match="no kind"):
+        store.write(c, "vote", message, sig)
+
+
+def test_a_write_from_the_future_is_refused(c, ann):
+    with pytest.raises(Refused, match="ahead"):
+        ann.write(c, "listing", at=int(time.time()) + store.AHEAD + 60)
+
+
+def test_show_of_nothing_is_none(c):
+    assert store.show(c, "0x" + "00" * 32) is None
