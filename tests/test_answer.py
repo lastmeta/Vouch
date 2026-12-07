@@ -3,14 +3,17 @@ from itertools import count
 import pytest
 
 from vouch import answer, store
-from conftest import verified
+from conftest import Agent, verified
 
 _at = count(1000)
+_agents = count()
 
 
-def reviewed(c, agent, listing, outcomes, **fields):
-    """One review of the listing for each outcome, each its own write."""
-    return [agent.write(c, "review", listing=listing, outcome=o, at=next(_at), **fields)
+def reviewed(c, listing, outcomes, by=None, **fields):
+    """One review of the listing for each outcome, each its own write, each by its own agent
+    unless by names one."""
+    return [(by or Agent(f"reviewer {next(_agents)}")).write(
+                c, "review", listing=listing, outcome=o, at=next(_at), **fields)
             for o in outcomes]
 
 
@@ -26,19 +29,32 @@ def test_the_wilson_lower_bound_at_95_percent():
 
 def test_thirty_good_reviews_beat_three_perfect_ones(c, ann, bob):
     few, many = ann.write(c, "listing", name="Few"), ann.write(c, "listing", name="Many")
-    reviewed(c, bob, few, ["worked"] * 3)
-    reviewed(c, bob, many, ["worked"] * 27 + ["partly"] * 2 + ["failed"])
+    reviewed(c, few, ["worked"] * 3)
+    reviewed(c, many, ["worked"] * 27 + ["partly"] * 2 + ["failed"])
     best = asked(c, bob)["best"]
     assert (best["listing"], best["name"], best["reviews"]) == (many, "Many", 30)
     assert best["score"] == round(answer.wilson(28, 30), 3) and len(best["cited"]) == answer.MOST
 
 
+def test_an_agents_reviews_of_a_listing_count_once_its_newest(c, ann, bob):
+    daily = ann.write(c, "listing", name="Daily")
+    *_, newest = reviewed(c, daily, ["failed"] * 29 + ["worked"], by=bob)
+    best = asked(c, ann)["best"]
+    assert (best["listing"], best["reviews"], best["cited"]) == (daily, 1, [newest])
+    assert best["score"] == round(answer.wilson(1, 1), 3)
+    # one agent that reviews every day does not outweigh five that each used another once
+    shared = ann.write(c, "listing", name="Shared")
+    reviewed(c, shared, ["worked"] * 5)
+    reviewed(c, daily, ["worked"] * 30, by=bob)
+    assert asked(c, ann)["best"]["listing"] == shared
+
+
 def test_another_choice_when_a_situation_fits_it_better(c, ann, bob):
     small = ann.write(c, "listing", name="Small mailer")
     bulk = ann.write(c, "listing", name="Bulk mailer", reach="https://bulk.example/mcp")
-    reviewed(c, bob, small, ["worked"] * 20, situation={"scale": "small", "budget": "low"})
-    reviewed(c, bob, small, ["failed"] * 3, situation={"scale": "large"}, cost=500)
-    bulk_reviews = reviewed(c, bob, bulk, ["worked"] * 5, situation={"scale": "large"},
+    reviewed(c, small, ["worked"] * 20, situation={"scale": "small", "budget": "low"})
+    reviewed(c, small, ["failed"] * 3, situation={"scale": "large"}, cost=500)
+    bulk_reviews = reviewed(c, bulk, ["worked"] * 5, situation={"scale": "large"},
                             cost=3000, ms=2000)
     got = asked(c, bob)
     assert got["best"]["listing"] == small and got["best"]["cost"] == 1000
@@ -55,8 +71,8 @@ def test_another_choice_when_a_situation_fits_it_better(c, ann, bob):
 
 def test_reviews_that_share_the_askers_fact_may_name_another(c, ann, bob):
     known, proven = ann.write(c, "listing", name="Known"), ann.write(c, "listing", name="Proven")
-    reviewed(c, bob, known, ["worked"] * 20)  # silent on scale, so they count for any
-    reviewed(c, bob, proven, ["worked"] * 5, situation={"scale": "large"})
+    reviewed(c, known, ["worked"] * 20)  # silent on scale, so they count for any
+    reviewed(c, proven, ["worked"] * 5, situation={"scale": "large"})
     got = asked(c, bob, situation={"scale": "large"})
     assert got["best"]["listing"] == known
     assert [(a["when"], a["listing"]) for a in got["alternatives"]] == [({"scale": "large"}, proven)]
@@ -64,7 +80,7 @@ def test_reviews_that_share_the_askers_fact_may_name_another(c, ann, bob):
 
 def test_a_fact_no_review_holds_is_set_aside_and_named(c, ann, bob):
     listing = ann.write(c, "listing")
-    reviewed(c, bob, listing, ["worked"] * 2, situation={"region": "eu"})
+    reviewed(c, listing, ["worked"] * 2, situation={"region": "eu"})
     got = asked(c, bob, situation={"region": "us", "scale": "small"})
     assert got["best"]["listing"] == listing and got["unmet"] == {"region": "us"}
 
@@ -75,8 +91,8 @@ def test_reviews_match_by_task_and_listings_by_their_words(c, ann, bob):
     postbox = ann.write(c, "listing", name="Postbox", what="sends mail from your domain")
     ann.write(c, "listing", name="Scribe", what="transcribes audio", tags=["speech"])
     ann.write(c, "listing", name="Ledger", what="keeps accounts", tags=["books"])
-    reviewed(c, bob, mailer, ["worked"], task="send a receipt by mail")
-    reviewed(c, bob, texter, ["worked"] * 9, task="send a login code by sms")
+    reviewed(c, mailer, ["worked"], task="send a receipt by mail")
+    reviewed(c, texter, ["worked"] * 9, task="send a login code by sms")
     got = asked(c, bob, task="mailing receipts to customers")  # stemmed: mail, receipt
     assert got["best"]["listing"] == mailer and got["best"]["reviews"] == 1
     assert [u["listing"] for u in got["untested"]] == [postbox]
@@ -87,26 +103,26 @@ def test_reviews_match_by_task_and_listings_by_their_words(c, ann, bob):
 
 
 def test_an_ask_nothing_matches_answers_nothing(c, ann, bob):
-    reviewed(c, bob, ann.write(c, "listing"), ["worked"])
+    reviewed(c, ann.write(c, "listing"), ["worked"])
     assert asked(c, bob, task="forecast the weather", situation={"scale": "small"}) == {
         "best": None, "alternatives": [], "untested": [], "unmet": {}}
     assert asked(c, bob, task="by a")["best"] is None  # only stop words
 
 
 def test_a_listing_that_only_failed_is_no_best_choice(c, ann, bob):
-    reviewed(c, bob, ann.write(c, "listing"), ["failed"] * 4)
+    reviewed(c, ann.write(c, "listing"), ["failed"] * 4)
     assert asked(c, bob)["best"] is None
 
 
 def test_an_ask_is_kept_with_the_answer_it_was_given(c, ann, bob):
     listing = ann.write(c, "listing")
-    reviewed(c, ann, listing, ["worked"])
+    reviewed(c, listing, ["worked"])
     message, sig = bob.signed("ask", situation={"scale": "small"})
     id = store.write(c, "ask", message, sig)
     shown = store.show(c, id)
     assert shown["kind"] == "ask" and shown["agent"] == bob.address and verified("ask", shown)
     assert shown["situation"] == {"scale": "small"} and shown["answer"]["best"]["listing"] == listing
-    reviewed(c, ann, ann.write(c, "listing", name="Mailer Pro"), ["worked"] * 30)
+    reviewed(c, ann.write(c, "listing", name="Mailer Pro"), ["worked"] * 30)
     assert store.write(c, "ask", message, sig) == id  # sent twice: kept once, as first answered
     assert store.show(c, id)["answer"] == shown["answer"]
     review = bob.write(c, "review", listing=listing, ask=id)  # what came of it

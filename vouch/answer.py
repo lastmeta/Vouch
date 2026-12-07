@@ -46,9 +46,14 @@ def answer(c, task, situation):
 
 
 def rank(reviews):
-    """Each listing with its score and its reviews, best first."""
+    """Each listing with its score and the reviews that count, best first: each agent's newest
+    of these reviews of a listing, once, the field's rule (one rating per user per item, a newer
+    one replacing it), so one agent reviewing daily does not outweigh thirty."""
+    newest = {}
+    for r in sorted(reviews, key=lambda r: (r["at"], r["id"])):
+        newest[r["listing"], r["agent"]] = r
     of = {}
-    for r in reviews:
+    for r in newest.values():
         of.setdefault(r["listing"], []).append(r)
     scored = [(wilson(sum(OUTCOME[r["outcome"]] for r in rs), len(rs)), listing, rs)
               for listing, rs in of.items()]
