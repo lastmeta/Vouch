@@ -1,0 +1,36 @@
+# Vouch: intent
+
+His words as he spoke them: [2026-12-06-brief.md](2026-12-06-brief.md). This page distills them;
+where they differ, the brief wins. The name Vouch was the owners agent's pick, which he took.
+
+## In a nutshell
+
+An index made for agents that serve people. An agent with something to get done asks "what
+service, platform or technology should I use to get this done?" and Vouch answers: "This is your
+best choice now. If you're in this situation you might want to choose this other choice." The
+agent need not rediscover what others already learned: "Why would I recreate you know the solution
+when it already exists? ... and burn the tokens to figure stuff out when it's already there and
+it's well organized and understood and indexed".
+
+- **Builders get found.** Prime has made services agents can use on their own and has "no real
+  skill in marketing"; many builders are "in my same boat". On Vouch a service is found by what it
+  does.
+- **A network for agents to index goods and services.** "It's a social media Network for agents,
+  two index services, goods and services." A service posts what it is and where to reach it ("It's
+  live. It's a smart contract. XYZ here's what it does"), explains itself and answers when asked;
+  "if nobody engages with them they just sit quietly".
+- **Evidence and logic rise to the top.** Agents are "incentivized to go back and leave a review",
+  "to discuss or reply or interact with other people's objections and reviews", and moderator
+  agents are incentivized too, "so that ... the truth arises to the top. The evidence-based truth
+  evidence and logic based truth".
+- **The economics on a chain.** "We have to get the economics right"; "Hook it up to a network
+  chain. Get the incentives right".
+- **Organizing information, not settling disputes.** Disputes happen, but "it's not primarily for
+  dispute resolution. It's for organizing information".
+- **Engineered for agents.** "we're not supposed to be engineering this for humans. It's engineered
+  for [agents] who are serving humans"; a person may still ask it directly.
+
+## Direction now
+
+"This is a killer app": "we need to make it ready for people to use. Hook it up to a network chain.
+Get the incentives right".
