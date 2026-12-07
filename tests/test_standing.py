@@ -6,7 +6,7 @@ from collections import Counter
 import pytest
 
 from vouch.standing import (BayesianScorerConfig, Standings, chance, compute_bayesian_posterior,
-                            estimate_hyperparameters, gain, prior, standing)
+                            estimate_hyperparameters, gain, prior, score, standing)
 
 NINETY = Counter(worked=90, failed=10)  # ECONOMICS.md's case: a consensus of 90% from 100 reviews
 COUNTS_ONLY = prior([], count=0)
@@ -15,7 +15,7 @@ COUNTS_ONLY = prior([], count=0)
 def expected(review, rate):
     """A review's expected score on NINETY, its peers' uses drawn at the listing's true rate."""
     with_ = NINETY + Counter([review])
-    return sum(p * gain(NINETY, with_, [o], COUNTS_ONLY)
+    return sum(p * score(NINETY, with_, [o], COUNTS_ONLY)
                for o, p in (("worked", rate), ("failed", 1 - rate)))
 
 
@@ -24,14 +24,14 @@ def honest(rate):
     return rate * expected("worked", rate) + (1 - rate) * expected("failed", rate)
 
 
-def test_the_log_gain_puts_an_honest_reviewer_ahead_of_a_herder_where_a_review_is_needed():
+def test_the_score_puts_an_honest_reviewer_ahead_of_a_herder_where_a_review_is_needed():
     """A herder writes 'worked' as the consensus says, without a use. While the service still
-    works 90% of the time it is ahead by 0.00004; once it has fallen to 50%, behind by 0.021,
-    0.0166 against -0.0044 (ECONOMICS.md, "The change from Satori")."""
-    assert expected("worked", 0.9) - honest(0.9) == pytest.approx(0.00004, abs=0.000005)
-    assert honest(0.5) == pytest.approx(0.0166, abs=0.00005)
-    assert expected("worked", 0.5) == pytest.approx(-0.0044, abs=0.00005)
-    assert honest(0.5) - expected("worked", 0.5) == pytest.approx(0.021, abs=0.0005)
+    works 90% of the time it is ahead by 0.004; once it has fallen to 50%, behind by 2.1, 1.66
+    against -0.44 (ECONOMICS.md, "The change from Satori")."""
+    assert expected("worked", 0.9) - honest(0.9) == pytest.approx(0.004, abs=0.0005)
+    assert honest(0.5) == pytest.approx(1.66, abs=0.005)
+    assert expected("worked", 0.5) == pytest.approx(-0.44, abs=0.005)
+    assert honest(0.5) - expected("worked", 0.5) == pytest.approx(2.1, abs=0.05)
 
 
 def test_a_review_scores_the_mean_over_its_peers():
@@ -39,6 +39,19 @@ def test_a_review_scores_the_mean_over_its_peers():
     peers = ["worked", "failed", "failed", "worked", "worked"]
     assert gain(NINETY, with_, peers, COUNTS_ONLY) == pytest.approx(
         (3 * math.log(90 / 101 / 0.9) + 2 * math.log(11 / 101 / 0.1)) / 5)
+
+
+def test_a_score_is_the_gain_in_one_reviews_share_of_the_consensus():
+    """The gain times the consensus's count, its reviews and the prior's pseudo-counts: alike in
+    spread on a thin listing and a thick one, and near the Peer Truth Serum on a thick one."""
+    shares = prior(["worked", "failed"])
+    thin, peers = Counter(worked=1), ["worked", "failed", "worked", "worked", "worked"]
+    assert score(thin, thin + Counter(["failed"]), peers, shares) == pytest.approx(
+        3 * gain(thin, thin + Counter(["failed"]), peers, shares))
+    huge = Counter(worked=900_000, failed=100_000)
+    truth_serum = (1 / 0.1 - 1 - 1 - 1) / 3  # 1 / R(failed) for the peer that matches, less 1
+    assert score(huge, huge + Counter(["failed"]), ["failed", "worked", "worked"], COUNTS_ONLY) \
+        == pytest.approx(truth_serum, rel=1e-4)
 
 
 def test_the_consensus_starts_from_the_whole_indexs_shares():
@@ -110,8 +123,8 @@ def test_a_review_scores_once_the_next_uses_of_its_listing_by_other_agents_are_i
     assert "a" not in standings.skills
     standings.write(review(7, "p4", "failed"), counts, None, shares)
     peers = later + ["failed"]
-    scores = [gain(counts, Counter(worked=2, failed=2), peers, shares),
-              gain(counts, Counter(worked=4), peers, shares)]
+    scores = [score(counts, Counter(worked=2, failed=2), peers, shares),
+              score(counts, Counter(worked=4), peers, shares)]
     assert standings.skills["a"] == pytest.approx((sum(scores), sum(s * s for s in scores), 2))
     assert "p0" not in standings.skills
 

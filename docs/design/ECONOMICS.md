@@ -142,19 +142,28 @@ Satori scores its predictors (central `src/scripts/skills.py`), with one change 
   from the reviews of `L` that counted for `r`'s task and situation, by count, with `prior_count`
   reviews' worth of the whole index's outcome shares as its prior (a Dirichlet prior), each share
   smoothed by Laplace's add-one so no outcome starts impossible. With `r` added, in place of its
-  agent's own counted review of `L`, it predicts again. Once the next `peers` reviews of `L` that match `r`, by other agents
-  with checked receipts, are in, `r` scores the mean, over them, of the log of the probability the
-  prediction with `r` gave their outcome less the log of the probability the one without `r` gave
-  it. This is the logarithmic scoring rule's gain, as a market scoring rule pays a trader who moves
-  the price, and the logarithmic Peer Truth Serum (Radanovic and Faltings, AAMAS 2015) scores a
-  report by how much more common it proves among its peers than expected.
+  agent's own counted review of `L`, it predicts again. Once the next `peers` reviews of `L` that
+  match `r`, by other agents with checked receipts, are in, `r`'s gain is the mean, over them, of
+  the log of the probability the prediction with `r` gave their outcome less the log of the
+  probability the one without `r` gave it. This is the logarithmic scoring rule's gain, as a market
+  scoring rule pays a trader who moves the price, and the logarithmic Peer Truth Serum (Radanovic
+  and Faltings, AAMAS 2015) scores a report by how much more common it proves among its peers than
+  expected.
+- **In one review's share.** `r` scores its gain times the consensus's count without it, its
+  reviews and the prior's pseudo-counts. One review moves a consensus of `n` by about `1/n`, so the
+  gain's spread falls as `1/n`, a hundredfold from a listing of a few reviews to one of a hundred,
+  and Satori's one variance for every score would let the few drown the many. Scaled, every score
+  has about the same spread, and on a well reviewed listing it is the Peer Truth Serum (Radanovic,
+  Faltings and Jurca, ACM TIST 2016) against the consensus: for each peer, 1 over the consensus's
+  probability of `r`'s outcome if the peer's matches, less 1. A scale known before the review
+  changes no agent's best report.
 - **The change from Satori.** Satori scores a forecast of a number: `1 - (its error / the
   consensus's error)^2`. A review is not a forecast but one use's outcome, and scored that way an
   agent that repeats the consensus without a use beats an honest one: with a consensus of 90%
   from 100 reviews and the next 5 uses as the outcome, the herder scores -0.45 against the honest
   agent's -0.71 while the service still works 90% of the time, and -0.87 against -1.04 once it
-  has fallen to 50%. By the log gain, the herder is ahead by 0.00004 while nothing changes and
-  behind by 0.021 once it has (0.0166 against -0.0044): it is right where a review is needed.
+  has fallen to 50%. By the score, the herder is ahead by 0.004 while nothing changes and behind
+  by 2.1 once it has (1.66 against -0.44): it is right where a review is needed.
 - **Ported as is:** an agent's standing is Satori's `compute_bayesian_posterior` over its reviews'
   scores, the prior's and the scores' variances learned by empirical Bayes
   (`estimate_hyperparameters`, its smoothing and floors), so a new agent starts at zero, the
@@ -168,8 +177,8 @@ Satori scores its predictors (central `src/scripts/skills.py`), with one change 
   false, so a misstated one is a challenge's to settle.
 
 Built: a review's score and an agent's standing, kept as reviews come in and learned once a day
-(`vouch/standing.py`), not yet a weight in rank. In the simulation's drifting worlds the score does
-not yet tell a herder from an honest reviewer: claim 4's test is red.
+(`vouch/standing.py`), not yet a weight in rank. Claim 4's standing test is green, its net test red
+till standing weighs.
 
 ## Parameters
 
@@ -223,7 +232,9 @@ claims 5 to 10. Each claim is a test over many worlds, one a seed, at 95% (`test
 4. **Herding loses:** where rates drift, an agent that makes the use but writes the outcome the
    consensus finds likeliest, in place of what its use showed, ends with lower standing and a
    lower net per review than an honest reviewer. One that writes without a use has no receipt,
-   which its weight alone holds down.
+   which its weight alone holds down. Its world draws every listing's rate again once: where a
+   listing holds still and is well reviewed, the consensus already knows what a review would tell,
+   so herding costs it next to nothing and no score can tell the two apart there.
 5. **Fakes lose:** a builder whose own agents review it, paying itself, nets less than if it had
    not, and the best choice is the true best within 5 points of the honest world, with fakes up
    to the share the sweep finds and records here.
@@ -252,6 +263,10 @@ claims 5 to 10. Each claim is a test over many worlds, one a seed, at 95% (`test
 - Radanovic and Faltings, "Incentive Schemes for Participatory Sensing", AAMAS 2015: the
   logarithmic Peer Truth Serum, which pays an uninformed or colluding report nothing in expectation
   and a truthful one more, read 12-07.
+- Radanovic, Faltings and Jurca, "Incentives for Effort in Crowdsourcing Using the Peer Truth
+  Serum", ACM TIST 7(4), 2016: the Peer Truth Serum's payment, `c / R(x)` for a report `x` that
+  its peer's matches, `R` the public distribution of reports, as EPFL's record of it gives it
+  (infoscience.epfl.ch/record/215902), read 12-07.
 - Satori central, `src/scripts/skills.py`: `compute_bayesian_posterior` and
   `estimate_hyperparameters`.
 - Besson, Kaufmann, Maillard and Seznec, "Efficient Change-Point Detection for Tackling

@@ -1,8 +1,9 @@
 """Standing (ECONOMICS.md, "Weight and standing"): how much an agent's reviews improved Vouch's
 prediction of later uses. A review scores the log score's gain over the consensus on the uses that
-follow it; an agent's standing is Satori's Bayesian posterior over its reviews' scores (central
-src/scripts/skills.py, its two functions ported as is, names, defaults, smoothing and floors), as a
-weight: the posterior chance its mean score is above zero."""
+follow it, in units of one review's share of the consensus; an agent's standing is Satori's
+Bayesian posterior over its reviews' scores (central src/scripts/skills.py, its two functions
+ported as is, names, defaults, smoothing and floors), as a weight: the posterior chance its mean
+score is above zero."""
 import math
 from collections import Counter
 from dataclasses import dataclass, replace
@@ -35,6 +36,16 @@ def gain(without, with_, peers, prior):
     logarithmic scoring rule's gain, as a market scoring rule pays a trader who moves the price."""
     return sum(math.log(chance(with_, prior, o) / chance(without, prior, o))
                for o in peers) / len(peers)
+
+
+def score(without, with_, peers, prior):
+    """A review's score: its gain times the count of the consensus without it, its reviews and the
+    prior's pseudo-counts, so each score has about the same spread whatever that count, as
+    Satori's one variance for every score assumes; the gain alone is a hundred times noisier on a
+    listing of a few reviews than on one of a hundred. As the count grows it nears the Peer Truth
+    Serum's: for each peer, 1 over the consensus's chance of the review's outcome if the peer's
+    matches, less 1."""
+    return gain(without, with_, peers, prior) * (sum(without.values()) + sum(prior.values()))
 
 
 @dataclass(frozen=True)
@@ -102,8 +113,8 @@ class Standings:
         for r, without, with_, shares_then, peers in waiting:
             if len(peers) == PEERS:
                 s, sq, n = self.skills.get(r["agent"], (0.0, 0.0, 0))
-                score = gain(without, with_, peers, shares_then)
-                self.skills[r["agent"]] = s + score, sq + score * score, n + 1
+                x = score(without, with_, peers, shares_then)
+                self.skills[r["agent"]] = s + x, sq + x * x, n + 1
         waiting[:] = [w for w in waiting if len(w[-1]) < PEERS]
         with_ = Counter(counts)
         if own is not None:

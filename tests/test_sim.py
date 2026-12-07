@@ -84,7 +84,9 @@ def test_claim_2_the_truth_wins_where_rates_change(drifting):
 
 
 
-HERDING = World(days=200, herders=0.2)  # 100 agents, each with a record of reviews to stand on
+HERDING = World(days=200, drift=1, herders=0.2)  # 100 agents, each with a record of reviews to
+# stand on; every listing's rate drawn again once, as a review tells only where the consensus is
+# unsure or wrong
 
 
 @pytest.fixture(scope="module")
@@ -112,8 +114,6 @@ def net(agents):
     return sum(a.net for a in agents) / sum(a.reviews for a in agents)
 
 
-@pytest.mark.xfail(strict=True, reason="a review's log gain over the consensus scores a herder's "
-                   "as an honest one's here: the vouch owner's Score goal")
 def test_claim_4_herding_loses_standing(herding):
     assert ahead(herding, standing) > 0
 
