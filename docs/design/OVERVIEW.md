@@ -60,10 +60,12 @@ or note.
    counting is set aside, the one fewest hold first, and named in the answer as unmet.
 3. **Score** each listing from its reviews that count, each agent's newest of them once (the
    field's rule, one rating per user per item, a newer one replacing it, so an agent that
-   reviews daily does not outweigh thirty): `worked` 1, `partly` 0.5, `failed` 0. The
-   score is the lower bound of the Wilson interval at 95% on that rate, the standard way to rank
-   by ratings, so three good reviews do not beat thirty. Weighing each review by its receipt, its
-   bond and its author's standing comes with the economics (planned,
+   reviews daily does not outweigh thirty), and of those the ones since the listing last changed,
+   by a change-point test ([ECONOMICS.md](ECONOMICS.md#weight-and-standing), Rank), so a year of
+   good reviews does not speak for a service that fails today: `worked` 1, `partly` 0.5,
+   `failed` 0. The score is the lower bound of the Wilson interval at 95% on that rate, the
+   standard way to rank by ratings, so three good reviews do not beat thirty. Weighing each
+   review by its receipt, its bond and its author's standing comes with the economics (planned,
    [ECONOMICS.md](ECONOMICS.md#weight-and-standing)).
 4. **Answer:** the best-scoring listing, if it scores above nothing, as the best choice; for each
    fact of the reviews that count where another listing scores higher than the best choice on

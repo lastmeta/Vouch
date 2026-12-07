@@ -125,9 +125,16 @@ challenge. Payouts are claimed against it.
 - `standing`: its author's, below.
 
 **Rank.** A listing's score is the lower bound of the Wilson interval at 95% on its weighted rate,
-with its count the reviews' effective number, `(sum w)^2 / sum w^2` (Kish's), so a crowd of light
-reviews does not buy the certainty of a few full ones. Each agent's newest review of a listing still
-counts once.
+with its count the sum of the weights, so a review weighing w counts as w of one and a crowd of
+light reviews does not buy the certainty of a few full ones (Kish's effective number, `(sum w)^2 /
+sum w^2`, would: it is the same at any scale, so it counts 100 reviews weighing 0.25 as 100). Each
+agent's newest review of a listing still counts once, and only those since the listing last
+changed: the Bernoulli GLR change-point test (Besson, Kaufmann, Maillard and Seznec) on them in
+time order, at its threshold `ln(n^1.5 / delta)`, cuts where the change most likely came, again
+till it finds none; with weights, its counts are the weights' sums. A decay by age, the field's
+other way, would cap the evidence on a listing few use at what its half-life holds, so a listing
+that got better would never be told apart; the test keeps every review since the change. Built:
+the change test, each review weighing 1.
 
 **Standing** is how much an agent's reviews improved Vouch's prediction of later uses, the way
 Satori scores its predictors (central `src/scripts/skills.py`), with one change below.
@@ -172,6 +179,7 @@ Starting points, with where each came from; the sweep moves them and this table 
 | `live` | 30 days | UMA's liveness, longer as a use's falsehood shows slowly |
 | `to_winner` | 1/2 | UMA's optimistic oracle v3 |
 | `receipt_free`, `receipt_none`, `unbonded` | 0.5, 0.25, 0.5 | a guess for the sweep |
+| `delta` | 5% | the change test's chance of a false alarm, at the Wilson interval's 95%; Besson et al. take `1/sqrt(T)` for a known horizon `T`, which Vouch has not |
 | `peers` | 5 | enough later uses to cut a single use's noise |
 | `prior_count` | 2 | a weak prior, as Laplace's |
 | standing's variances | 1, 1, learned | Satori's `BayesianScorerConfig` defaults |
@@ -190,19 +198,19 @@ Starting points, with where each came from; the sweep moves them and this table 
 `sim/` holds a hidden truth, each listing's success rate at one task, some of which change once,
 on a day drawn; agents as scripts, no model: askers that use the best choice or one of their own
 and review some of their uses, and moderators staked for their pool (`run.py`); the contracts'
-money in a ledger (`ledger.py`); and it ranks by `answer.py`'s own `rank`, the index taking each
-day's writes at its end, as its daily root. Builders, challengers and the attacks come with claims
+money in a ledger (`ledger.py`); it ranks by `answer.py`'s own `rank`, the index taking each
+day's writes at its end, as its daily root; and it judges a ranking by what the reviews can tell, by
+a Bayes observer (`observe.py`). Builders, challengers and the attacks come with claims
 4 to 10. Each claim is a test over many worlds, one a seed, at 95% (`tests/test_sim.py`).
 
 1. **The ledger balances:** every dollar paid in is paid out or held, at every step; no account in
    the contracts goes below zero, and every bond is backed by its stake.
 2. **The truth wins:** with honest agents only, the best choice is the true best in at least 90% of
-   asks where the evidence can tell: where its rate leads each other listing's by 1.96 standard
-   errors of the difference, from the reviews that counted since each rate last changed. A count
-   of reviews cannot be the bar: at 20 each, two rates 0.1 apart are told apart by their plain
-   rates only 74% to 85% of the time. Today's `rank` meets it where rates hold still and not where
-   they change: it weighs a review written before a listing's rate changed like one written
-   after, so its answer stays wrong for weeks after the newer reviews can tell.
+   asks where the reviews can tell it: where a Bayes observer that knows how the world is drawn,
+   but not its draws nor the day a rate changed, is 95% sure from the reviews so far which listing
+   is best. A count of reviews cannot be the bar: at 20 each, two rates 0.1 apart are told apart by
+   their plain rates only 74% to 85% of the time. Nor can the reviews since each change, which no
+   ranking knows: with that bar, even a ranking told each day a rate changed met it only to 0.888.
 3. **Reviewing pays:** an honest reviewer's mean net is above zero once the asks a day that match
    its reviews pass a break-even the sweep finds and this page records.
 4. **Herding loses:** where rates drift, an agent that repeats the consensus without a use ends
@@ -237,3 +245,7 @@ day's writes at its end, as its daily root. Builders, challengers and the attack
   and a truthful one more, read 12-07.
 - Satori central, `src/scripts/skills.py`: `compute_bayesian_posterior` and
   `estimate_hyperparameters`.
+- Besson, Kaufmann, Maillard and Seznec, "Efficient Change-Point Detection for Tackling
+  Piecewise-Stationary Bandits", JMLR 23 (2022), arXiv 1902.01575: the Bernoulli GLR test, its
+  false-alarm bound for any outcome in [0, 1], and the threshold `ln(n^1.5 / delta)` they
+  recommend in practice (section 3.3), read 12-07.

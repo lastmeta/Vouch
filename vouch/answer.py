@@ -13,6 +13,7 @@ OUTCOME = {"worked": 1.0, "partly": 0.5, "failed": 0.0}
 RELEVANT = 0.5  # a match counts when its BM25 score is at least this share of the best match's
 TOP = 1000  # matches read, best first
 MOST = 10  # alternatives, untested listings and cited reviews in an answer
+DELTA = 0.05  # the change test's chance of a false alarm, at 95% as Z
 STOP = set("""a an and are as at be but by for if in into is it no not of on or such that the
     their then there these they this to was will with""".split())  # Lucene's English stop words
 
@@ -48,16 +49,44 @@ def answer(c, task, situation):
 def rank(reviews):
     """Each listing with its score and the reviews that count, best first: each agent's newest
     of these reviews of a listing, once, the field's rule (one rating per user per item, a newer
-    one replacing it), so one agent reviewing daily does not outweigh thirty."""
+    one replacing it), so one agent reviewing daily does not outweigh thirty; and of those, the
+    ones since the listing last changed."""
     newest = {}
     for r in sorted(reviews, key=lambda r: (r["at"], r["id"])):
         newest[r["listing"], r["agent"]] = r
     of = {}
-    for r in newest.values():
+    for r in sorted(newest.values(), key=lambda r: (r["at"], r["id"])):
         of.setdefault(r["listing"], []).append(r)
+    of = {listing: since(rs) for listing, rs in of.items()}
     scored = [(wilson(sum(OUTCOME[r["outcome"]] for r in rs), len(rs)), listing, rs)
               for listing, rs in of.items()]
     return sorted(scored, key=lambda s: (-s[0], -len(s[2]), s[1]))
+
+
+def since(reviews):
+    """Of a listing's reviews in time order, those since its last change, so reviews of a service
+    as it was do not speak for it as it is: the Bernoulli GLR change-point test (Besson,
+    Kaufmann, Maillard and Seznec, JMLR 2022) at their threshold ln(n^1.5 / DELTA), cut where the
+    change most likely came, again till it finds none."""
+    while len(reviews) > 1:
+        x = [OUTCOME[r["outcome"]] for r in reviews]
+        n, total, head, most, cut = len(x), sum(x), 0, 0, 0
+        for s in range(1, n):
+            head += x[s - 1]
+            z = s * kl(head / s, total / n) + (n - s) * kl((total - head) / (n - s), total / n)
+            if z > most:
+                most, cut = z, s
+        if most < math.log(n ** 1.5 / DELTA):
+            break
+        reviews = reviews[cut:]
+    return reviews
+
+
+def kl(p, q):
+    """The Kullback-Leibler divergence between Bernoulli distributions of means p and q."""
+    if p == q:
+        return 0.0
+    return sum(a * math.log(a / b) for a, b in ((p, q), (1 - p, 1 - q)) if a)
 
 
 def wilson(good, n):

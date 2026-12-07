@@ -52,8 +52,11 @@ def test_an_agents_reviews_of_a_listing_count_once_its_newest(c, ann, bob):
 def test_another_choice_when_a_situation_fits_it_better(c, ann, bob):
     small = ann.write(c, "listing", name="Small mailer")
     bulk = ann.write(c, "listing", name="Bulk mailer", reach="https://bulk.example/mcp")
-    reviewed(c, small, ["worked"] * 20, situation={"scale": "small", "budget": "low"})
+    # the large-scale failures among the small-scale uses, as uses come: all of them last would
+    # read as a change (the next test)
+    reviewed(c, small, ["worked"] * 10, situation={"scale": "small", "budget": "low"})
     reviewed(c, small, ["failed"] * 3, situation={"scale": "large"}, cost=500)
+    reviewed(c, small, ["worked"] * 10, situation={"scale": "small", "budget": "low"})
     bulk_reviews = reviewed(c, bulk, ["worked"] * 5, situation={"scale": "large"},
                             cost=3000, ms=2000)
     got = asked(c, bob)
@@ -69,7 +72,20 @@ def test_another_choice_when_a_situation_fits_it_better(c, ann, bob):
     assert got["best"]["listing"] == bulk and got["alternatives"] == [] and got["unmet"] == {}
 
 
-def test_reviews_that_share_the_askers_fact_may_name_another(c, ann, bob):
+def test_a_listing_counts_its_reviews_since_its_last_change(c, ann, bob):
+    """A service that worked for months and fails now is not the best choice: its reviews from
+    before the change the Bernoulli GLR test finds do not count, so they do not outvote it."""
+    broke, steady = ann.write(c, "listing", name="Broke"), ann.write(c, "listing", name="Steady")
+    reviewed(c, steady, ["worked", "worked", "worked", "worked", "failed"] * 6)
+    reviewed(c, broke, ["worked"] * 60)
+    assert asked(c, bob)["best"]["listing"] == broke
+    reviewed(c, broke, ["failed"] * 10)
+    assert asked(c, bob)["best"]["listing"] == steady
+    history = [{"outcome": "worked"}] * 60 + [{"outcome": "failed"}] * 10
+    assert answer.since(history) == history[60:]
+
+
+
     known, proven = ann.write(c, "listing", name="Known"), ann.write(c, "listing", name="Proven")
     reviewed(c, known, ["worked"] * 20)  # silent on scale, so they count for any
     reviewed(c, proven, ["worked"] * 5, situation={"scale": "large"})
