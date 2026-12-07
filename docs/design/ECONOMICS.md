@@ -209,15 +209,15 @@ Starting points, with where each came from; the sweep moves them and this table 
 
 ## What the simulation proves
 
-`sim/` holds a hidden truth, each listing's success rate at one task, some of which change once,
-on a day drawn; agents as scripts, no model: askers that use the best choice or one of their own
-and review some of their uses, honestly or as herders, a builder's fakes, and moderators staked for
-their pool (`run.py`); the contracts' money in a ledger (`ledger.py`), an agent's net being what
-they paid it less its gas and its locked stake's cost, as the uses and asks it paid for are alike
-for every kind; it ranks by `answer.py`'s own `rank`, the index taking each day's writes at its
-end, as its daily root, and scores each review by `standing.py`; and it judges a ranking by what
-the honest reviews can tell, by a Bayes observer (`observe.py`). Challengers and the other attacks
-come with claims 6 to 10. Each claim is a test over many worlds, one a seed, at 95%
+`sim/` holds a hidden truth, each listing's success rate at one task, some of which change once, on
+a day drawn; agents as scripts, no model: askers that use the best choice or one of their own and
+review some of their uses, honestly or as herders, builders' fakes, alone or in a ring, and
+moderators staked for their pool (`run.py`); the contracts' money in a ledger (`ledger.py`), an
+agent's net being what they paid it less its gas and its locked stake's cost, as the uses and asks
+it paid for are alike for every kind; it ranks by `answer.py`'s own `rank`, the index taking each
+day's writes at its end, as its daily root, and scores each review by `standing.py`; and it judges a
+ranking by what the honest reviews can tell, by a Bayes observer (`observe.py`). Challengers and the
+other attacks come with claims 7 to 10. Each claim is a test over many worlds, one a seed, at 95%
 (`tests/test_sim.py`).
 
 1. **The ledger balances:** every dollar paid in is paid out or held, at every step; no account in
@@ -242,7 +242,9 @@ come with claims 6 to 10. Each claim is a test over many worlds, one a seed, at 
    tell the true best, the best choice is it within 5 points as often, with fakes up to the share
    of agents the sweep finds and records here. Fakes draw apart from the rest of the world, so the
    two worlds have one truth and one set of askers.
-6. **Rings lose:** the same, with fakes that review each other's listings.
+6. **Rings lose:** the same for each builder of a ring whose fakes review only the ring's other
+   listings, so none reviews its own builder's, paying for the uses with the ring's money: each
+   builder nets what agents outside the ring paid for its listing's uses and its fakes' earnings.
 7. **Griefing loses:** a challenger without evidence nets below zero, and the honest reviewer it
    targets nets at least what it would have untargeted.
 8. **Laziness loses:** a moderator that votes without reading, or not at all, nets below an honest

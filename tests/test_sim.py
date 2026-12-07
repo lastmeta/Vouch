@@ -1,6 +1,7 @@
 """ECONOMICS.md's claims, each over many worlds of the simulation, one world a seed."""
 import math
 import random
+from dataclasses import replace
 from statistics import mean, stdev
 
 import pytest
@@ -17,7 +18,7 @@ HONEST = World(days=200, agents=1000)  # a review an agent's only one of a listi
 
 @pytest.fixture(scope="module")
 def still():
-    return [run(s, world=World(**{**HONEST.__dict__, "drift": 0})) for s in SEEDS]
+    return [run(s, world=replace(HONEST, drift=0)) for s in SEEDS]
 
 
 @pytest.fixture(scope="module")
@@ -131,21 +132,35 @@ def test_claim_4_herding_loses_net(herding):
 
 FAKING = World(days=200, fakes=0.3)  # 100 agents and 30 fakes of listing 0's builder, each
 # writing 'worked' of it as often as an agent writes; the share the sweep moves
+RINGS = replace(FAKING, ring=2)  # listings 0 and 1's builders, 30 fakes each, each fake reviewing
+# the other's listing
 
 
 @pytest.fixture(scope="module")
 def unfaked():
-    return [run(s, world=World(**{**FAKING.__dict__, "fakes": 0})) for s in SEEDS]
+    return [run(s, world=replace(FAKING, fakes=0)) for s in SEEDS]
 
 
-@pytest.fixture(scope="module")
-def faked():
-    return [run(s, world=FAKING) for s in SEEDS]
+@pytest.fixture(scope="module", params=[FAKING, RINGS], ids=["claim_5_fakes", "claim_6_rings"])
+def faked(request):
+    return [run(s, world=request.param) for s in SEEDS]
+
+
+def test_fakes_review_their_builders_listing_or_in_a_ring_only_the_others(faked):
+    for w in faked:
+        ring = builders(w)
+        fakes = {name for name, a in w.agents.items() if a.builder is not None}
+        assert {w.agents[f].kind for f in fakes} == {"fake"} and len(fakes) == 30 * len(ring)
+        reviews = [rv for rv in w.index if rv["agent"] in fakes]
+        assert {rv["outcome"] for rv in reviews} == {"worked"}
+        assert {rv["listing"] for rv in reviews} == set(ring)
+        own = [rv["listing"] == w.agents[rv["agent"]].builder for rv in reviews]
+        assert all(own) if len(ring) == 1 else not any(own)
 
 
 @pytest.mark.xfail(strict=True, reason="each review weighs 1, so fakes outvote the honest "
                    "reviews of a close race: the vouch owner's Weights goal")
-def test_claim_5_fakes_cost_the_truth_under_5_points(unfaked, faked):
+def test_fakes_cost_the_truth_under_5_points(unfaked, faked):
     gaps = [lost(h, f) for h, f in zip(unfaked, faked)]
     assert lower([0.05 - x for x in gaps if x is not None]) > 0
 
@@ -158,17 +173,25 @@ def lost(honest, fake):
         return mean((h == t) - (f == t) for h, f, t in told)
 
 
-def builder(world):
-    """Listing 0's builder's net with its fakes': what other agents paid it for uses, and what the
-    contracts paid its fakes less their gas and locked stakes' cost. Its fakes' uses it paid
-    itself."""
-    return world.sales + sum(a.net for a in world.agents.values() if a.kind == "fake")
+def builders(world):
+    """The listings whose builders have fakes in a world, a ring if more than one."""
+    return sorted({a.builder for a in world.agents.values()} - {None})
 
 
-@pytest.mark.xfail(strict=True, reason="each review weighs 1, so fakes make listing 0 the best "
-                   "choice of more asks: the vouch owner's Weights goal")
-def test_claim_5_fakes_lose_the_builder_money(unfaked, faked):
-    assert lower([builder(h) - builder(f) for h, f in zip(unfaked, faked)]) > 0
+def builder(world, listing):
+    """Its builder's net with its fakes': what agents outside the ring paid it for uses, and what
+    the contracts paid its fakes less their gas and locked stakes' cost. Its fakes' uses it, or its
+    ring, paid itself."""
+    return world.sales[listing] + sum(a.net for a in world.agents.values()
+                                      if a.builder == listing)
+
+
+@pytest.mark.xfail(strict=True, reason="each review weighs 1, so fakes make their builders' "
+                   "listings the best choice of more asks: the vouch owner's Weights goal")
+def test_fakes_lose_each_builder_money(unfaked, faked):
+    for listing in builders(faked[0]):
+        assert lower([builder(h, listing) - builder(f, listing)
+                      for h, f in zip(unfaked, faked)]) > 0
 
 
 def test_a_net_is_what_the_contracts_paid_less_gas_and_the_locked_stakes_cost(herding, faked):
