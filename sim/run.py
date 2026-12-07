@@ -1,11 +1,11 @@
 """One world by its seed: a hidden truth that drifts, agents as scripts with no model, each day's
 asks answered by answer.py's own rank of the reviews in the index, each weighing its author's
-standing that day by standing.py, which scores each review, the fees split by those weights, the
-money moved by the ledger, checked at every step, and what the honest reviews can tell by the Bayes
-observer. The index takes each day's writes at its end, as its daily root.
+standing that day by standing.py, which learns from each review, the fees split by those weights,
+the money moved by the ledger, checked at every step, and what the honest reviews can tell by the
+Bayes observer. The index takes each day's writes at its end, as its daily root.
 
 The kinds of agent: an honest one writes what its use showed; a trusted one is honest, one of
-Vouch's own, its standing 1 and its uses the only ones others' reviews are scored on; a herder makes
+Vouch's own, its standing 1 and its uses the gold the others' reviews are judged by; a herder makes
 the use too, but writes the outcome the consensus finds likeliest; a fake is a builder's own agent,
 which writes 'worked' as often as an agent writes, of its builder's listing, paying for the use with
 its builder's money, or in a ring of builders, of the ring's other listings, with the ring's; or, in
@@ -39,8 +39,8 @@ from sim.params import Params, World
 
 Day = namedtuple("Day", "best rates told standing")  # the listing named best or None, the true
 # rates, the true best where the honest reviews can tell it, else None, and the standing of each
-# agent that writes, the first in `agents`, by the reviews scored before the day: what each of its
-# reviews weighed in the day's rank
+# agent that writes, the first in `agents`, by the reviews written before the day: what each of
+# its reviews weighed in the day's rank
 Agent = namedtuple("Agent", "kind reviews net standing builder")  # builder: a fake's, a
 # griefer's, a self-challenger's or a briber's builder's listing, else None
 Run = namedtuple("Run", "days ledger agents trade index rulings")  # trade: each listing's
@@ -129,7 +129,6 @@ def run(seed, params=Params(), world=World()):
         best = ranked[0][1] if ranked and ranked[0][0] > 0 else None
         days.append(Day(best, list(rates), observer.told(rates), standing))
         counts = {listing: Counter(rv["outcome"] for rv in rs) for _, listing, rs in ranked}
-        own = {(rv["listing"], rv["agent"]): rv["outcome"] for _, _, rs in ranked for rv in rs}
         shares = prior(outcomes)
         written = []
 
@@ -139,8 +138,7 @@ def run(seed, params=Params(), world=World()):
             written.append({"id": review, "at": review, "listing": used, "agent": agent,
                             "outcome": outcome, "day": d,
                             "funds": None if world.laundered else builders.get(agent)})
-            standings.write(written[-1], counts.get(used, Counter()), own.get((used, agent)),
-                            shares)
+            standings.write(written[-1], shares)
 
         def fake():
             for agent, b in builders.items():

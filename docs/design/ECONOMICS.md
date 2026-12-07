@@ -9,11 +9,11 @@ in millionths of a US dollar, a review's `cost` unit; this page writes dollars.
 
 An asking agent pays a small fee for an answer that names a best choice, and that fee goes to the
 reviews the answer was ranked from, by their weight. A review weighs by its receipt, by its bond and
-by its author's standing. Standing is how much an agent's reviews improved Vouch's prediction of
-later uses. A bond is a pledge that anyone may challenge with an equal stake. Moderators drawn by
-stake decide a challenge, and the loser's bond pays the winner. Nothing is paid for rank. An honest
-review earns. A fake earns little before it is contradicted, then its author's weight falls, and a
-challenge takes its bond.
+by its author's standing. Standing is the chance an agent reports as the agents Vouch trusts find. A
+bond is a pledge that anyone may challenge with an equal stake. Moderators drawn by stake decide a
+challenge, and the loser's bond pays the winner. Nothing is paid for rank. An honest review earns. A
+fake earns little before it is contradicted, then its author's weight falls, and a challenge takes
+its bond.
 
 ## Who does what
 
@@ -171,78 +171,73 @@ that got better would never be told apart; the test keeps every review since the
 the rank and the change test on weights (`answer.rank`); the sim weighs each review by its
 author's standing that day, the index each 1 still.
 
-**Standing** is how much an agent's reviews improved Vouch's prediction of later uses, the way
-Satori scores its predictors (central `src/scripts/skills.py`), with one change below.
-- **A review's score.** Before review `r` of listing `L`, the consensus predicts a use's outcome
-  from the reviews of `L` that counted for `r`'s task and situation, by count, with `prior_count`
-  reviews' worth of the whole index's outcome shares as its prior (a Dirichlet prior), each share
-  smoothed by Laplace's add-one so no outcome starts impossible. With `r` added, in place of its
-  agent's own counted review of `L`, it predicts again. Once the next `peers` reviews of `L` that
-  match `r`, by trusted agents with checked receipts, written after the daily root that took `r`
-  in, are in, `r`'s gain is the mean, over them, of
-  the log of the probability the prediction with `r` gave their outcome less the log of the
-  probability the one without `r` gave it. This is the logarithmic scoring rule's gain, as a market
-  scoring rule pays a trader who moves the price, and the logarithmic Peer Truth Serum (Radanovic
-  and Faltings, AAMAS 2015) scores a report by how much more common it proves among its peers than
-  expected.
-- **Its peers come after it.** The prediction with `r` is first in the index at the root that
-  takes `r` in, so `r` is scored on the uses written after it, as a market scoring rule scores a
-  trade on the outcome that follows it; reviews written the same day are none of each other's
-  peers.
-- **Trusted agents.** Were any agent's uses peers, fakes that write over days would be each
+**Standing** is the chance an agent reports as the agents Vouch trusts do. Raters fall into Dawid
+and Skene's classes, learned by EM: a truthful one, judged by gold, as crowdsourcing judges a worker
+by questions whose answers it knows, and an untruthful one.
+- **Trusted agents.** Were any agent's uses the gold, fakes that write over days would be each
   other's: a laundered fake is an identity no chain trace ties to its builder, and no reputation
-  that treats every identity alike can be proof against them (Cheng and Friedman). So a review's
-  peers are trusted agents' uses alone: Vouch's own agents, whose keys it knows, the field's trust
-  from a root no attacker can make, as TrustRank's seeds are pages a person judged good (Gyongyi,
-  Garcia-Molina and Pedersen 2004). A trusted agent stands at 1 and its reviews are never scored:
-  they are the labels the others' are scored on. Trust stops there, one hop: labels weighing their
-  authors' standing let fakes that scored near a half, as the honest do, label each other again.
-  Not each asker's own payments (Anduin's): a builder controls the listing its fakes pay, that
-  trust ranks by spend, and a new asker has none. Nor can what a new agent's review weighs hold
-  fakes down. The influence limiter (Resnick and Sami) starts each identity at `e^-lambda` and
-  grows it by the information its reviews add, but a review of a listing whose consensus is right
-  adds next to none: there a lie scores about 0.04 below the truth, against a spread of 1.3 a
-  review. Honest identities and fakes stay at the start alike, so the fakes keep their share of
-  the evidence and the index only loses certainty, the cost the field proves no such index
+  that treats every identity alike can be proof against them (Cheng and Friedman). So the gold, to
+  which the truthful class is anchored, is trusted agents' uses alone: Vouch's own agents, whose
+  keys it knows, the field's trust from a root no attacker can make, as TrustRank's seeds are pages
+  a person judged good (Gyongyi, Garcia-Molina and Pedersen 2004). A trusted agent stands at 1 and
+  is never judged: its reviews are the gold. Trust stops there, one hop: untrusted reviews counted
+  as gold by their authors' standing let fakes that stood near a half, as the honest did, be each
+  other's gold again, so they join the truthful class's evidence only within the gold's share,
+  below. Not each asker's own payments (Anduin's): a builder controls the listing its fakes pay,
+  that trust ranks by spend, and a new asker has none. Nor can what a new agent's review weighs hold
+  fakes down. The influence limiter (Resnick and Sami) starts each identity at `e^-lambda` and grows
+  it by the information its reviews add, but a review of a listing whose consensus is right adds
+  next to none: there a lie scores about 0.04 below the truth by the log score, against a spread of
+  1.3 a review. Honest identities and fakes stay at the start alike, so the fakes keep their share
+  of the evidence and the index only loses certainty, the cost the field proves no such index
   escapes: one that `n` identities cannot harm by more than `c` discards `log(n/c)` of each honest
   rater's information (Resnick and Sami 2008), and most of Vouch's raters write a review or two.
-- **In one review's share.** `r` scores its gain times the consensus's count without it, its
-  reviews and the prior's pseudo-counts. One review moves a consensus of `n` by about `1/n`, so the
-  gain's spread falls as `1/n`, a hundredfold from a listing of a few reviews to one of a hundred,
-  and Satori's one variance for every score would let the few drown the many. Scaled, every score
-  has about the same spread, and on a well reviewed listing it is the Peer Truth Serum (Radanovic,
-  Faltings and Jurca, ACM TIST 2016) against the consensus: for each peer, 1 over the consensus's
-  probability of `r`'s outcome if the peer's matches, less 1. A scale known before the review
-  changes no agent's best report.
-- **The change from Satori.** Satori scores a forecast of a number: `1 - (its error / the
-  consensus's error)^2`. A review is not a forecast but one use's outcome, and scored that way an
-  agent that repeats the consensus without a use beats an honest one: with a consensus of 90%
-  from 100 reviews and the next 5 uses as the outcome, the herder scores -0.45 against the honest
-  agent's -0.71 while the service still works 90% of the time, and -0.87 against -1.04 once it
-  has fallen to 50%. By the score, the herder is ahead by 0.004 while nothing changes and behind
-  by 2.1 once it has (1.66 against -0.44): it is right where a review is needed.
-- **Ported as is:** an agent's standing is Satori's `compute_bayesian_posterior` over its reviews'
-  scores, the prior's and the scores' variances learned by empirical Bayes
-  (`estimate_hyperparameters`, its smoothing and floors), so a new agent starts at zero, the
-  consensus, and moves only as evidence comes in.
-- **As a weight:** `standing` is the posterior probability that the agent's mean score is above
-  zero, `Phi(mean / sd)`. A new agent weighs 0.5; one whose reviews keep proving right nears 1;
-  one whose reviews keep being contradicted, or that repeats the consensus as things change,
-  nears 0. It is the same in any units. A trusted agent's is 1.
-- A removed review scores as if every later use had contradicted it, and from then on is the peer
-  of no review not yet scored.
+- **The two classes.** The items are the listings' rates. A truthful agent's outcomes of a
+  listing come at the rate shown by trusted agents' uses of it and the truthful's reviews of it;
+  an untruthful one's at a rate of the listing the untruthful share. Each class's rate is learned
+  from the other agents' reviews, each weighing its chance of being in that class, never from the
+  agent's own, so no agent's reviews fit their own class; the trusted agents' uses count whole in
+  the truthful class's, the gold. Each class gives an agent's outcomes the Dirichlet-multinomial's
+  chance at the rate its evidence gave, from a prior of `prior_count` reviews' worth of the index's
+  outcome shares, each smoothed by Laplace's add-one. An agent's standing is its posterior chance
+  of being truthful, `truthful` before any review, by EM over every untrusted agent at each day's
+  end, `rounds` rounds from the day before's.
+- **The gold's share.** In the truthful class's evidence of a listing the untrusted reviews count
+  at most `anchor` times its trusted uses, as EigenTrust's pre-trusted peers keep a share of all
+  trust. With no cap, thirty fakes that write 'failed' of a rival the day it is first named best,
+  when few trusted uses of it are in, take the truthful class's rate there, and the honest stand
+  below them (2 of 6 worlds of laundered bursts). With the gold alone, an honest agent of a review
+  or two stands by how its outcome agrees with a listing's few trusted uses, so the rank follows
+  their noise where the evidence is thinnest, on the listings it explores, and claim 2 where rates
+  change fell to 0.64.
+- **Why this form.** A truthful agent's outcomes are likeliest at the truthful's rate, so wherever
+  the untruthful write otherwise its standing nears 1, its failures as well as its successes; a
+  liar's are likelier in the untruthful class, the more so the more liars write alike, so its
+  standing nears 0. A herder writes the outcome the consensus finds likeliest, a rate of 0 or 1,
+  and the untruthful class takes it with the other herders. Where no agent lies, both classes learn
+  the same rate and every standing stays near `truthful`, whatever its reviews said. The form
+  before it scored a review by the log score's gain over the consensus on its peers, the Peer Truth
+  Serum's (Radanovic and Faltings), and an agent by Satori's posterior chance its mean score is
+  above 0 (central `src/scripts/skills.py`); an honest agent's mean score is 0 wherever the
+  consensus is right, so honest standings spread uniformly over 0 to 1 as their scores grew, and
+  laundered fakes stood 0.022 below them.
+- **A ruling** that removes a review multiplies its agent's odds of being truthful by `wrong`, the
+  chance a ruling removes a truthful review, claim 10's bar.
+- **What no weight sees.** A fake that writes 'worked' of a listing that works 92% of the time is
+  0.08 nats a review from the truth, too near for its twenty reviews to tell. Where its builder's
+  listing ties another for best, its fakes tip the tie, which no observer can call, and the
+  builder is ahead by the uses the tie brings.
 - Standing is computed from outcomes only. A review's cost and time are facts its receipt can show
   false, so a misstated one is a challenge's to settle.
 
-Built: a review's score and an agent's standing, kept as reviews come in and learned once a day
-(`vouch/standing.py`), its peers the uses of a fifth of the agents, trusted (`World.trusted`), a
-weight in the sim's rank and fee split, not yet the index's. Claim 4's two tests are green. Fakes
-write first each day, as an attacker times them against the score; a burst takes more of the truth
-writing last (`World.first`), its failures then its rival's newest reviews, where the change test
-reads them before trusted uses of the rival score them. Traced, fakes and rings cost the truth
-under 5 points. Laundered, the honest stand above them by about 0.02 and 0.03, too little to hold
-them down: they tip close races and pay their builders, so claims 5 to 7's truth tests over
-laundered fakes and bursts are red, as are their money tests over laundered fakes.
+Built: an agent's standing by EM once a day over its reviews and the trusted agents'
+(`vouch/standing.py`), the trusted a fifth of the agents (`World.trusted`), a weight in the sim's
+rank and fee split, not yet the index's. Claims 2 and 4 hold as before. Over 20 worlds laundered,
+the honest stand above fakes by 0.62, a ring's by 0.82 and a burst's by 0.94, and bursts cost the
+truth under 5 points and their builder money, traced or laundered, laundered in both orders.
+Laundered fakes and rings stay red: a world whose reviews tell the best on a day or two turns on
+those days, and a tie on what no weight sees; their builder nets a mean $71 less with fakes, behind
+in 14 of 20 worlds, a ring's two $81 less and $25 more, none at 95%.
 
 ## Parameters
 
@@ -258,10 +253,12 @@ Starting points, with where each came from; the sweep moves them and this table 
 | `to_winner` | 1/2 | UMA's optimistic oracle v3 |
 | `receipt_free`, `receipt_none`, `unbonded` | 0.5, 0.25, 0.5 | a guess for the sweep |
 | `delta` | 5% | the change test's chance of a false alarm, at the Wilson interval's 95%; Besson et al. take `1/sqrt(T)` for a known horizon `T`, which Vouch has not |
-| `peers` | 5 | enough later uses to cut a single use's noise |
-| `trusted` | a fifth of the agents | Vouch's own; laundered fakes and rings take 1 and 5 points of the truth, at a tenth or a twentieth 9 to 19 |
+| `anchor` | 2 | the trusted hold a third of the truthful class's evidence at least: at 1, claim 2 where rates change fails; uncapped, laundered bursts take the class in 2 of 6 worlds |
+| `trusted` | a fifth of the agents | Vouch's own; how few still hold is the sweep's |
 | `prior_count` | 2 | a weak prior, as Laplace's |
-| standing's variances | 1, 1, learned | Satori's `BayesianScorerConfig` defaults |
+| `truthful` | 1/2 | no lean before an agent's reviews |
+| `rounds` | 3 | from the day before's; 20 a day measured no better over 6 worlds |
+| `wrong` | 5% | claim 10's bar on wrong rulings |
 | `moderator_min` | $100 | a guess for the sweep |
 | `alpha` | 1 | Kleros's deploy default (`alpha = 10000` basis points) |
 | `jurors`, `juror_fee` | 3, $0.20 | Kleros's three jurors; a moderator agent's reading and two transactions |
@@ -282,7 +279,7 @@ griefers, self-challengers and bribers, and moderators staked for their pool, ho
 in a cartel or bribable (`run.py`); the contracts' money in a ledger (`ledger.py`), an agent's net
 being what its money gained, its stakes in them still its own, less its locked stake's cost, as the
 uses and asks it paid for are alike for every kind; it ranks by `answer.py`'s own `rank`, each
-review weighing its author's standing that day, which `standing.py` keeps as it scores each review,
+review weighing its author's standing that day, which `standing.py` learns from each review,
 and splits the fees by those weights, the index taking each day's writes at its end, as its daily
 root; and it judges a ranking by what the honest reviews can tell, by a Bayes observer
 (`observe.py`). Each claim is a test over many worlds, one a seed, at 95% (`tests/test_sim.py`).
@@ -436,8 +433,17 @@ the chain's trace makes fakes no court can see, which weight alone must hold dow
 - Gyongyi, Garcia-Molina and Pedersen, "Combating Web Spam with TrustRank", VLDB 2004: a seed of
   pages a person judged good, trust flowing from it along links, dampened, on approximate
   isolation, good pages seldom pointing to bad, read 12-07 in its PDF.
+- Kamvar, Schlosser and Garcia-Molina, "The EigenTrust Algorithm for Reputation Management in
+  P2P Networks", WWW 2003: each round's trust mixed with a share `a` of the pre-trusted peers', as
+  the papers that cite it give it, not read, its hosts refusing 12-07.
 - Satori central, `src/scripts/skills.py`: `compute_bayesian_posterior` and
-  `estimate_hyperparameters`.
+  `estimate_hyperparameters`, the form standing took before Dawid and Skene's.
+- Dawid and Skene, "Maximum Likelihood Estimation of Observer Error-Rates Using the EM
+  Algorithm", Applied Statistics 28(1), 1979: each rater's error rates and the items' true classes
+  learned together by EM, as the crowdsourcing papers that build on it give it, not read.
+- Raykar and Yu, "Eliminating Spammers and Ranking Annotators for Crowdsourced Labeling Tasks",
+  JMLR 13, 2012: spammers, "annotators who assign labels randomly without actually looking at the
+  instance", ranked by a spammer score, read 12-07 in its abstract.
 - Besson, Kaufmann, Maillard and Seznec, "Efficient Change-Point Detection for Tackling
   Piecewise-Stationary Bandits", JMLR 23 (2022), arXiv 1902.01575: the Bernoulli GLR test, its
   false-alarm bound for any outcome in [0, 1], and the threshold `ln(n^1.5 / delta)` they

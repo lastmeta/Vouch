@@ -39,7 +39,7 @@ class World:
     review: float = 0.5  # the share of uses reviewed
     herders: float = 0.0  # the share of agents that write the consensus's likeliest outcome
     trusted: float = 0.2  # the share of agents Vouch trusts first, the last ones: Vouch's own,
-    # honest, their keys known; each stands at 1, and their uses alone score others' reviews
+    # honest, their keys known; each stands at 1, and their uses are the gold others' are judged by
     fakes: float = 0.0  # each ring builder's own agents, as a share of agents, added to them
     ring: int = 1  # the builders of listings 0 to ring-1, each with its fakes; with more than
     # one, each one's fakes review only the others' listings
@@ -48,9 +48,9 @@ class World:
     laundered: bool = False  # with it, the fakes pay for their uses with funds the chain does
     # not trace to their builder, so no challenger or court sees whose they are; the money is
     # still the builder's
-    first: bool = True  # with it, the fakes write each day before the asks, so a fake's peers on
-    # later days are its builder's other fakes where it has them; without, after, so a burst's
-    # failures are its rival's newest reviews, as answer.py's change test reads them
+    first: bool = True  # with it, the fakes write each day before the asks, as an attacker times
+    # them; without, after, so a burst's failures are its rival's newest reviews, as answer.py's
+    # change test reads them
     price: tuple = (0, DOLLAR)  # a use's price is drawn per listing uniformly from these
     moderators: int = 5
     lazy: int = 0  # of the moderators, those that vote a coin each draw, without reading
