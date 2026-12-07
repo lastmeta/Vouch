@@ -1,4 +1,5 @@
 """SQLite: every write as its agent signed it (sign.TYPES), so the public rows check out."""
+import os
 import sqlite3
 from contextlib import contextmanager
 from pathlib import Path
@@ -68,6 +69,11 @@ create trigger if not exists listings_words_kept after insert on listings begin
         values (new.rowid, new.name, new.what, new.tags);
 end;
 """
+
+
+def path():
+    """The index, VOUCH_DB when set: outside the repo, its backups beside it (admin.py)."""
+    return Path(os.environ.get("VOUCH_DB") or "/shared/vouch/vouch.db")
 
 
 @contextmanager

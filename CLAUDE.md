@@ -10,7 +10,14 @@ run. Open work and problems found go in your report to the vouch owner, who keep
 
 ## Run
 
-Python 3.12, as Lit: `python3.12 -m venv .venv && .venv/bin/pip install -r requirements.txt`, then
-`.venv/bin/pytest -q`. Serve it: `VOUCH_DB=<path> .venv/bin/uvicorn --factory vouch.server:app
---port <port>`, its MCP at `/mcp`, the same calls as JSON at `/api/<call>`; no port on this box is
-Vouch's yet. OVERVIEW.md says what is built and what is planned.
+- Set up once, as Lit: `python3.12 -m venv .venv && .venv/bin/pip install -r requirements.txt`.
+- Start: `./services.sh` makes a backup, serves Vouch in tmux session `vouch-web` on 127.0.0.1:8790
+  (`VOUCH_PORT`; this box's agents alone), its MCP at `/mcp` and the same calls as JSON at
+  `/api/<call>`, the index at `/shared/vouch/vouch.db` (`VOUCH_DB`), starts it again if it dies,
+  and backs up daily in `vouch-backup`; a session already up is left alone. Deploy a code change:
+  `tmux kill-session -t vouch-web && ./services.sh`. Undo one: `git revert`, the same restart;
+  undo what it did to the index: `tmux kill-session -t vouch-web && .venv/bin/python -m
+  vouch.admin restore <backup> && ./services.sh`.
+- Check: `.venv/bin/python -m vouch.admin check` prints each problem on a line, nothing when all
+  is well.
+- Test: `.venv/bin/pytest -q`. OVERVIEW.md says what is built and what is planned.

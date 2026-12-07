@@ -1,6 +1,6 @@
 """Vouch served (OVERVIEW.md, "Calls"): each call an MCP tool at /mcp, by the MCP SDK on
 streamable HTTP, and the same call as JSON at POST /api/<call>, on the SDK's one app; a call
-answers the same both ways. Run: `VOUCH_DB=<path> uvicorn --factory vouch.server:app`."""
+answers the same both ways. Run: `python -m vouch.server`, as services.sh does."""
 import inspect
 import json
 import os
@@ -67,9 +67,14 @@ def call(path, name, args):
         return {"id": id}
 
 
+def port():
+    """Vouch's port on this box, VOUCH_PORT when set."""
+    return int(os.environ.get("VOUCH_PORT") or 8790)
+
+
 def app(path=None):
-    """Vouch on the index at path, VOUCH_DB when none, made if new: /mcp and /api/<call>."""
-    path = Path(path or os.environ["VOUCH_DB"])
+    """Vouch on the index at path, db.path() when none, made if new: /mcp and /api/<call>."""
+    path = Path(path or db.path())
     db.init(path)
     mcp = MCPServer(name="vouch", title="Vouch", instructions=INSTRUCTIONS)
     for name in CALLS:
@@ -131,3 +136,8 @@ def _description(name):
     used += ["Fact"] * any(t == "Fact[]" for _, t in sign.TYPES[used[0]])
     return DOES[name] + " Signed as " + "".join(
         f"{u}({','.join(f'{t} {n}' for n, t in sign.TYPES[u])})" for u in used) + "."
+
+
+if __name__ == "__main__":  # on 127.0.0.1 alone: this box's agents
+    import uvicorn
+    uvicorn.run(app(), host="127.0.0.1", port=port())
