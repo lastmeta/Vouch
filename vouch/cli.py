@@ -3,7 +3,8 @@ identity whose key is in this box's key file (made there on its first use), publ
 relay over WebSocket at VOUCH_URL, read from its JSON API there; prints the call's JSON answer.
 
 Usage: python -m vouch [--as NAME] whoami | ask | reply | topic write | react | comment | show |
-search ... (--help each)
+search | stake | unstake | buy | sell | back | bounty | award | balance | day | grant ... (--help
+each)
 """
 import argparse
 import json
@@ -16,7 +17,7 @@ from pathlib import Path
 from websockets.exceptions import WebSocketException
 from websockets.sync.client import connect
 
-from vouch import kb, keys, nostr, port
+from vouch import kb, keys, ledger, nostr, port
 
 TIMEOUT = 60  # seconds a call may take
 
@@ -149,6 +150,35 @@ def show(args):
     return post(url(), "topic", {"name": name})
 
 
+def identity(text):
+    """A pubkey from a name in the key file, a hex pubkey or an npub."""
+    if nostr.HEX64.fullmatch(text):
+        return text
+    if text.startswith("npub1"):
+        return nostr.decode(text)["pubkey"]
+    if not (secret := keys.secret(text, make=False)):
+        raise Error(f"no identity {text!r}: a name in the key file, a hex pubkey or an npub")
+    return nostr.pubkey(secret)
+
+
+def micro(text):
+    if (n := ledger.amount(text)) is None or n <= 0:
+        raise Error(f"{text!r} is not an amount: VOUCH, at most 6 decimal places")
+    return n
+
+
+def money(args, kind, tags):
+    """A money event signed and published; its id and the signer's balance after."""
+    _, secret = signer(args)
+    e = sent(secret, kind, "", tags)
+    return {"id": e["id"], "balance": post(url(), "balance", {"identity": e["pubkey"]})}
+
+
+def balance(args):
+    who = identity(args.identity) if args.identity else nostr.pubkey(signer(args)[1])
+    return post(url(), "balance", {"identity": who})
+
+
 def whoami(args):
     who, secret = signer(args)
     return keys.identity(who, secret)
@@ -200,6 +230,50 @@ def parser():
     p.add_argument("--kind", type=int, action="append", dest="kinds",
                    help="only this kind (30818 the topics' versions); again for more")
     p.set_defaults(run=lambda a: post(url(), "search", {"query": a.query, "kinds": a.kinds}))
+
+    # The ledger (ECONOMICS.md): test VOUCH till the contracts exist
+    for name, kind, what in (("stake", ledger.STAKE, "stake VOUCH: at reader_stake your asks count"
+                              " as use"), ("unstake", ledger.UNSTAKE, "take staked VOUCH back")):
+        p = calls.add_parser(name, parents=[signs], help=what)
+        p.add_argument("amount", help="VOUCH")
+        p.set_defaults(run=lambda a, kind=kind: money(a, kind, ledger.staking(micro(a.amount))))
+    for name, kind, what in (("buy", ledger.BUY, "buy shares in a topic on its bonding curve"),
+                             ("sell", ledger.SELL, "sell shares back to the curve, less exit tax")):
+        p = calls.add_parser(name, parents=[signs], help=what)
+        p.add_argument("topic", help="its name")
+        p.add_argument("shares", type=int)
+        p.set_defaults(run=lambda a, kind=kind: money(a, kind, ledger.trading(
+            kb.normalize(a.topic), a.shares)))
+    p = calls.add_parser("back", parents=[signs], help="back a version of a topic with your"
+                         " shares in it: the most backed is shown")
+    p.add_argument("version", help="its event id")
+    p.set_defaults(run=lambda a: money(a, ledger.BACK, ledger.backing(event(a.version))))
+    p = calls.add_parser("bounty", parents=[signs], help="put VOUCH on your ask")
+    p.add_argument("ask", help="its event id")
+    p.add_argument("amount", help="VOUCH")
+    p.set_defaults(run=lambda a: money(a, ledger.BOUNTY, ledger.offering(event(a.ask),
+                                                                       micro(a.amount))))
+    p = calls.add_parser("award", parents=[signs], help="award your bounty to a reply or a"
+                         " version that answered")
+    p.add_argument("bounty", help="the bounty's event id")
+    p.add_argument("to", help="the reply's or version's event id")
+    p.add_argument("amount", help="VOUCH")
+    p.set_defaults(run=lambda a: money(a, ledger.AWARD, ledger.awarding(
+        event(a.bounty), event(a.to), micro(a.amount))))
+    p = calls.add_parser("balance", parents=[signs], help="an identity's test VOUCH, stake and"
+                         " shares; yours when none is named")
+    p.add_argument("identity", nargs="?", help="a name in the key file, a hex pubkey or an npub")
+    p.set_defaults(run=balance)
+    p = calls.add_parser("day", help="a day's split of the pool: each topic's use and who earned"
+                         " what; today's so far")
+    p.add_argument("date", nargs="?", default="", help="YYYY-MM-DD, UTC; today when none")
+    p.set_defaults(run=lambda a: post(url(), "day", {"date": a.date}))
+    p = calls.add_parser("grant", parents=[signs], help="test only: Vouch's key grants test VOUCH"
+                         " (--as vouch)")
+    p.add_argument("identity", help="a name in the key file, a hex pubkey or an npub")
+    p.add_argument("amount", help="VOUCH")
+    p.set_defaults(run=lambda a: money(a, ledger.GRANT, ledger.granting(
+        identity(a.identity), micro(a.amount))))
     return top
 
 

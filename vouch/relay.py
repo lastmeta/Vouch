@@ -1,6 +1,7 @@
 """Vouch's relay (NIP-01 over WebSocket): EVENT answered by OK, REQ by the stored events that
 match and EOSE, then each new match pushed live till CLOSE; an ask answered at once by Vouch's
-own key (kb.answer). One Relay serves every connection, the WebSocket's and the JSON API's."""
+own key (kb.answer); a money event refused when the ledger would refuse it (ledger.refusal). One
+Relay serves every connection, the WebSocket's and the JSON API's."""
 import asyncio
 import json
 import threading
@@ -8,7 +9,7 @@ import threading
 from starlette.concurrency import run_in_threadpool
 from starlette.websockets import WebSocketDisconnect
 
-from vouch import db, kb, nostr, store
+from vouch import db, kb, ledger, nostr, store
 
 MAX_SUBS = 20  # subscriptions a connection holds at once
 QUEUED = 1000  # messages waiting for a slow connection before it is dropped
@@ -25,6 +26,9 @@ class Relay:
 
     def _accept(self, e):
         with self.lock, db.connect(self.path) as c:
+            if isinstance(e, dict) and e.get("kind") in ledger.KINDS and not nostr.problem(e) \
+                    and (why := ledger.refusal(c, e, self.pubkey)):
+                return False, f"invalid: {why}", []
             ok, why, kept = store.accept(c, e)
             made = [{k: e[k] for k in nostr.FIELDS}] \
                 if ok and (kept or nostr.ephemeral(e["kind"])) else []

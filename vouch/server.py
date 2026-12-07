@@ -13,17 +13,18 @@ from pydantic import validate_call
 from starlette.responses import JSONResponse, PlainTextResponse
 from starlette.routing import WebSocketRoute
 
-from vouch import db, kb, keys, nostr, port, store
+from vouch import db, kb, keys, ledger, nostr, port, store
 from vouch.relay import MAX_MESSAGE, MAX_SUBS, Relay
 
 NIPS = [1, 9, 10, 11, 22, 25, 50, 54]
-READS = ("search", "topic", "thread")
+READS = ("search", "topic", "thread", "balance", "day", "shares")
 INSTRUCTIONS = """Vouch: ask what to use to get a thing done, given your needs, in plain English,
 and get at once the topics of its knowledge base that cover it, each a page whose statements say
 who claims them, under what conditions and from what source. Vouch is a Nostr relay: an ask is a
 kind 1 note tagged ["t","vouch"] and ["t","ask"], a topic a NIP-54 article (kind 30818), a
 comment on one NIP-22 (kind 1111). Without Nostr, ask with text alone: answered, not kept. Sign
-an event to have it kept, answered in its thread and open to replies."""
+an event to have it kept, answered in its thread and open to replies. Its incentives are a public
+ledger of test VOUCH, recomputable from the events: balance, day and shares read it."""
 
 
 class Refused(Exception):
@@ -40,7 +41,7 @@ def calls(relay):
         if event is None:
             if not text.strip():
                 raise Refused("ask: text, or event, your signed ask")
-            topics = await relay.read(kb.match, text)
+            topics = await relay.read(lambda c: kb.match(c, text, held(c)))
             return {"ask": None, "answer": None, "text": kb.answer_text(topics), "topics": topics}
         if why := nostr.problem(event):
             raise Refused(f"invalid: {why}")
@@ -61,7 +62,7 @@ def calls(relay):
     async def topic(name: str) -> dict:
         """A topic by its name (normalized as NIP-54 says): the version shown, every version with
         its author and how many reacted + to it, and the comments on it."""
-        if (found := await relay.read(kb.topic, name)) is None:
+        if (found := await relay.read(lambda c: kb.topic(c, name, held(c)))) is None:
             raise LookupError(f"no topic {kb.normalize(name)!r} yet")
         return found
 
@@ -80,13 +81,67 @@ def calls(relay):
         got = await relay.read(kb.answer_of, event["id"]) if kb.is_ask(event) else None
         return {"id": event["id"], "message": why, **({"vouch": got} if got else {})}
 
+    async def balance(identity: str) -> dict:
+        """An identity's test VOUCH (by its pubkey, hex or npub): its balance, its stake and
+        whether its asks count as use, its shares in each topic and the version each backs, and
+        all it has earned."""
+        who = _pubkey(identity)
+        led = await relay.read(held)
+        return {"identity": who, "npub": nostr.npub(who), "test": True,
+                "balance": ledger.as_vouch(led.balance[who]),
+                "staked": ledger.as_vouch(led.staked[who]),
+                "reader": led.staked[who] >= led.params.reader_stake,
+                "shares": {d: n for d, holders in sorted(led.shares.items())
+                           if (n := holders.get(who))},
+                "backs": {d: v for d, backs in sorted(led.backs.items()) if (v := backs.get(who))},
+                "earned": ledger.as_vouch(led.earned[who])}
+
+    async def day(date: str = "") -> dict:
+        """A day's split of the pool (UTC, YYYY-MM-DD, today when none; today's so far): the pool,
+        each topic's use and share, and what each editor, talker and holder earned, in test
+        VOUCH."""
+        led = await relay.read(held)
+        try:
+            d = ledger.parse_date(date) if date else ledger.day_of(led.until)
+        except ValueError:
+            raise Refused("day: a date is YYYY-MM-DD")
+        if (split := led.day(d)) is None:
+            raise LookupError(f"no split for {ledger.date(d)}: the ledger runs from its first"
+                              " money event to today")
+        return ledger.shown_split(split)
+
+    async def shares(topic: str) -> dict:
+        """A topic's shares (by its name): how many are sold, what the next costs, the VOUCH in
+        its curve, each holder's and the shares behind each version, the most backed shown."""
+        d = kb.normalize(topic)
+        led = await relay.read(held)
+        supply = led.supply(d)
+        return {"topic": d, "test": True, "supply": supply,
+                "price": ledger.as_vouch(ledger.cost(supply, 1, led.params.share_price)),
+                "reserve": ledger.as_vouch(led.reserve[d]),
+                "holders": {who: n for who, n in led.shares[d].items() if n},
+                "backing": led.backing(d)}
+
+    def held(c):
+        return ledger.state(c, relay.pubkey)
+
     async def _publish(event):
         ok, why = await relay.publish(event)
         if not ok:
             raise Refused(why)
         return why
 
-    return {"ask": ask, "search": search, "topic": topic, "thread": thread, "publish": publish}
+    return {"ask": ask, "search": search, "topic": topic, "thread": thread, "publish": publish,
+            "balance": balance, "day": day, "shares": shares}
+
+
+def _pubkey(text):
+    if nostr.HEX64.fullmatch(text):
+        return text
+    try:
+        return nostr.decode(text)["pubkey"]
+    except (ValueError, KeyError):
+        raise Refused(f"no identity {text}: a pubkey is 64 hex characters or an npub1")
 
 
 def _event_id(text):

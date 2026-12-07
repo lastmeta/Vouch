@@ -51,6 +51,16 @@ def carl():
 
 
 @pytest.fixture
+def dave():
+    return Who("dave")
+
+
+@pytest.fixture
+def erin():
+    return Who("erin")
+
+
+@pytest.fixture
 def keyfile(tmp_path, monkeypatch):
     """A key file of the test's own, in place of this box's."""
     path = tmp_path / "keys.env"

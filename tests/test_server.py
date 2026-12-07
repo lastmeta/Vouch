@@ -8,7 +8,10 @@ from mcp import Client
 from mcp.client.streamable_http import streamable_http_client
 from starlette.testclient import TestClient
 
-from vouch import nostr, server
+import time
+
+from vouch import ledger, nostr, server
+from vouch.ledger import BACK, BUY, GRANT, STAKE, UNIT
 from conftest import VOUCH
 
 URL = "http://vouch.example"  # any host: Vouch guards nothing by it
@@ -51,7 +54,8 @@ def api(tmp_path):
 
 def test_each_call_is_a_tool(api):
     tools = {t.name: t for t in api.tool("list")}
-    assert list(tools) == ["ask", "search", "topic", "thread", "publish"]
+    assert list(tools) == ["ask", "search", "topic", "thread", "publish", "balance", "day",
+                           "shares"]
     assert list(tools["ask"].input_schema["properties"]) == ["text", "event"]
     assert tools["topic"].input_schema["required"] == ["name"]
     assert tools["topic"].annotations.read_only_hint and not tools["publish"].annotations \
@@ -100,3 +104,37 @@ def test_a_refusal_says_why_both_ways(api, ann):
     assert status == 400 and "arguments" in said["error"]
     r = api.http.post("/api/topic", content=b"[1]")
     assert r.status_code == 400
+
+
+def test_the_ledger_read_by_balance_day_and_shares(api, ann, bob):
+    """Test VOUCH granted, staked, shares bought and a version backed, each a signed event; the
+    day's split from a staked reader's ask; each call the same over MCP and JSON."""
+    now = int(time.time()) - 60
+    fred = bob.topic("fred-api", "US macro series: CPI, rates.", title="FRED API", at=now)
+    api.ok("publish", event=fred)
+    rs = ledger.PARAMS.reader_stake
+    for n, e in enumerate((VOUCH.sign(GRANT, "", ledger.granting(ann.pubkey, rs + UNIT), now + 1),
+                           ann.sign(STAKE, "", ledger.staking(rs), now + 2),
+                           ann.sign(BUY, "", ledger.trading("fred-api", 3), now + 3),
+                           ann.sign(BACK, "", ledger.backing(fred), now + 4))):
+        assert api.ok("publish", event=e)["message"] == ""
+    api.ok("ask", event=ann.ask("US macro series for a model?", now + 5))
+    me = api.ok("balance", identity=nostr.npub(ann.pubkey))
+    assert me == {"identity": ann.pubkey, "npub": nostr.npub(ann.pubkey), "test": True,
+                  "balance": 1 - 0.06, "staked": rs / UNIT, "reader": True,
+                  "shares": {"fred-api": 3}, "backs": {"fred-api": fred["id"]}, "earned": 0}
+    assert api.api("balance", {"identity": ann.pubkey}) == (200, me)
+    today = api.ok("day")
+    assert today["test"] and not today["final"] and today["readers"] == 1
+    assert today["date"] == ledger.date(ledger.day_of(now))
+    [t] = today["topics"]
+    assert t["topic"] == "fred-api" and t["use"] == 1
+    assert sum(t["editors"].values()) + sum(t["holders"].values()) == today["pool"]
+    assert set(t["holders"]) == {ann.pubkey} and set(t["editors"]) == {bob.pubkey}
+    assert api.ok("shares", topic="FRED API") == {
+        "topic": "fred-api", "test": True, "supply": 3, "price": 0.04, "reserve": 0.06,
+        "holders": {ann.pubkey: 3}, "backing": {fred["id"]: 3}}
+    assert api.ok("topic", name="fred-api")["shown"]["shares"] == 3
+    assert api.api("day", {"date": "1999-01-01"})[0] == 404
+    assert api.api("day", {"date": "yesterday"}) == (400, {"error": "day: a date is YYYY-MM-DD"})
+    assert api.api("balance", {"identity": "ann"})[0] == 400

@@ -2,10 +2,11 @@
 key from the box's key file (made on first use), published to the relay over WebSocket. Vouch
 served for real, on a free port."""
 import json
+import time
 
 import pytest
 
-from vouch import cli, keys, nostr
+from vouch import cli, keys, ledger, nostr
 from conftest import VOUCH
 
 
@@ -93,3 +94,41 @@ def test_vouch_not_reached_is_said(run, monkeypatch):
     monkeypatch.setenv("VOUCH_URL", "http://127.0.0.1:9")
     code, said = run("--as", "ann", "ask", "anything")
     assert code == 1 and said.startswith("Vouch's relay does not answer at ws://127.0.0.1:9/")
+
+
+def test_test_vouch_granted_staked_traded_backed_and_a_bounty_awarded(run, vouch, keyfile,
+                                                                    monkeypatch):
+    """Vouch's key grants; an identity stakes, buys and sells shares, backs a version, puts a
+    bounty on its ask and awards it; balance and day read the ledger."""
+    monkeypatch.setattr(keys, "KEYS", keyfile)
+    keyfile.write_text(f"VOUCH_KEY_VOUCH={VOUCH.secret}\n")
+    rs = ledger.as_vouch(ledger.PARAMS.reader_stake)
+    code, wrote = run("--as", "bob", "topic", "write", "FRED API", "--text", "US macro series")
+    assert code == 0 and run("--as", "ann", "whoami")[0] == 0
+    code, granted = run("--as", "vouch", "grant", "ann", str(rs + 10))
+    assert code == 0 and granted["balance"]["identity"] == VOUCH.pubkey
+    assert run("--as", "ann", "grant", "ann", "5") == (1, "invalid: only Vouch's key grants"
+                                                          " test VOUCH")
+    assert run("--as", "ann", "stake", "x") == (1, "'x' is not an amount: VOUCH, at most 6"
+                                                   " decimal places")
+    time.sleep(1)  # an event that needs another a second after it: the ledger orders by time
+    code, staked = run("--as", "ann", "stake", str(rs))
+    assert code == 0 and staked["balance"]["reader"] and staked["balance"]["balance"] == 10
+    code, bought = run("--as", "ann", "buy", "FRED API", "4")
+    assert code == 0 and bought["balance"]["shares"] == {"fred-api": 4}
+    code, backed = run("--as", "ann", "back", wrote["id"])
+    assert code == 0 and backed["balance"]["backs"] == {"fred-api": wrote["id"]}
+    time.sleep(1)
+    code, sold = run("--as", "ann", "sell", "fred-api", "1")
+    assert code == 0 and sold["balance"]["balance"] == pytest.approx(10 - 0.1 + 0.039)
+    code, asked = run("--as", "ann", "ask", "Where can I get US macro series?")
+    code, replied = run("--as", "carl", "reply", asked["id"], "FRED, keyed or not")
+    code, offered = run("--as", "ann", "bounty", asked["id"], "2")
+    assert code == 0
+    time.sleep(1)
+    code, awarded = run("--as", "ann", "award", offered["id"], replied["id"], "1.5")
+    assert code == 0
+    assert run("balance", "carl")[1]["earned"] == 1.5
+    code, today = run("day")
+    assert code == 0 and today["test"] and today["readers"] == 1
+    assert [t["topic"] for t in today["topics"]] == ["fred-api"]

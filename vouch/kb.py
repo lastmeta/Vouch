@@ -5,7 +5,7 @@ import math
 import time
 import unicodedata
 
-from vouch import nostr, store
+from vouch import ledger, nostr, store
 
 WIKI = store.WIKI  # NIP-54's article
 COMMENT = 1111  # NIP-22's
@@ -53,7 +53,7 @@ def versions(c, d):
 
 def backing(c, ids):
     """Each version's backers: the identities whose newest reaction to it (NIP-25, its last e tag)
-    is + (or empty, a like). Where the ledger's shareholders will come first (ECONOMICS.md)."""
+    is + (or empty, a like)."""
     if not ids:
         return {}
     newest = {}
@@ -67,16 +67,22 @@ def backing(c, ids):
     return {id: sum(liked for (v, _), liked in newest.items() if v == id) for id in ids}
 
 
-def shown(c, d):
-    """The version a topic shows: of each identity's current version, one that does not defer to
-    another (NIP-54), the one the most identities reacted + to, ties to the newest. With the
-    ledger, the one its shareholders back comes first (ECONOMICS.md, "Shares in topics")."""
-    current = [v for v in versions(c, d) if v["current"]]
-    own = [v for v in current if not marked(v, "defer")] or current
+def shown(c, d, held=None):
+    """The version a topic shows: the one backed by the most of its shares in the ledger held
+    (ECONOMICS.md, "Shares in topics"); with none backed, of each identity's current version, one
+    that does not defer to another (NIP-54), the one the most identities reacted + to, ties to the
+    newest."""
+    every = versions(c, d)
+    shares = held.backing(d) if held else {}
+    own = [v for v in every if shares.get(v["id"])]
+    if not own:
+        current = [v for v in every if v["current"]]
+        own = [v for v in current if not marked(v, "defer")] or current
     if not own:
         return None
     plus = backing(c, [v["id"] for v in own])
-    best = min(own, key=lambda v: (-plus[v["id"]], -v["created_at"], v["id"]))
+    best = min(own, key=lambda v: (-shares.get(v["id"], 0), -plus[v["id"]], -v["created_at"],
+                                   v["id"]))
     return {k: best[k] for k in nostr.FIELDS}
 
 
@@ -89,9 +95,10 @@ def card(v, score=None):
             **({} if score is None else {"score": score})}
 
 
-def match(c, text):
-    """The topics an ask's words match, best first: the shown versions, each holding at least
-    COVER of the ask's words and scoring at least RELEVANT of the best's, at most MOST. Scored by
+def match(c, text, held=None):
+    """The topics an ask's words match, best first: the shown versions (by the ledger held), each
+    holding at least COVER of the ask's words and scoring at least RELEVANT of the best's, at most
+    MOST. Scored by
     BM25F over FTS5's own index (fts5vocab), with Lucene's IDF, which stays above zero where
     FTS5's own bm25 sets a word in over half the topics to nearly nothing, so a small knowledge
     base of related topics ranked by noise."""
@@ -119,11 +126,11 @@ def match(c, text):
     df = {t: sum(t in terms for terms in tf.values()) for t in said}
     scored = {}
     for r in c.execute(f"select rowid, * from events where rowid in ({','.join('?' * len(tf))})"
-                       " and hidden_by is null and superseded_by is null", list(tf)):
+                       " and hidden_by is null", list(tf)):
         terms = tf[r["rowid"]]
         if len(terms) < min(COVER, len(said)) or r["d"] in scored:
             continue
-        if not ((now := shown(c, r["d"])) and now["id"] == r["id"]):
+        if not ((now := shown(c, r["d"], held)) and now["id"] == r["id"]):
             continue
         score = 0.0
         for t, cols in terms.items():
@@ -158,14 +165,17 @@ def answer_text(topics):
     return "\n".join(lines)
 
 
-def answer(c, ask, secret):
+def answer(c, ask, secret, now=None, held=None):
     """Vouch's answer to an ask it just kept: a kind 1 reply signed by Vouch's key naming the
-    topics that match (NIP-10, e marked root, p the asker), kept with the topics it served."""
-    topics = match(c, ask["content"])
+    topics that match (NIP-10, e marked root, p the asker), kept with the topics it served. The
+    versions shown are the ledger's at now (held, when the caller has it)."""
+    now = int(time.time()) if now is None else now
+    held = held or ledger.state(c, nostr.pubkey(secret), now)
+    topics = match(c, ask["content"], held)
     made = nostr.sign(secret, 1, answer_text(topics), [
         ["e", ask["id"], "", "root", ask["pubkey"]], ["p", ask["pubkey"]], ["t", "vouch"],
         *(["a", f"{WIKI}:{t['author']}:{t['topic']}"] for t in topics)],
-        created_at=max(int(time.time()), ask["created_at"]))
+        created_at=max(now, ask["created_at"]))
     ok, why, _ = store.accept(c, made)
     assert ok, why
     c.execute("insert into answered values (?, ?)", (ask["id"], made["id"]))
@@ -186,24 +196,28 @@ def answer_of(c, ask_id):
             "topics": [card(v, r["score"]) for r in served if (v := store.get(c, r["version"]))]}
 
 
-def topic(c, name):
-    """A topic by name: its shown version, every version with its author and backers, and the
-    comments on any of them (NIP-22, scoped by A to the topic's address); None if no version."""
+def topic(c, name, held=None):
+    """A topic by name: its shown version (by the ledger held), every version with its author,
+    backers and the shares behind it, and the comments on any of them (NIP-22, scoped by A to the
+    topic's address); None if no version."""
     d = normalize(name)
     every = versions(c, d)
     if not every:
         return None
     plus = backing(c, [v["id"] for v in every])
-    now = shown(c, d)
+    shares = held.backing(d) if held else {}
+    now = shown(c, d, held)
     comments = [e for e in map(store.event, c.execute(
         "select distinct e.* from events e join tags t on t.event = e.id where e.kind = ? and"
         " e.hidden_by is null and t.name = 'A' and t.value like ? order by e.created_at, e.id",
         (COMMENT, f"{WIKI}:%"))) if any(t[1].split(":", 2)[2:] == [d] for t in nostr.tags(e, "A"))]
-    return {"topic": d, "shown": {**card(now), "event": now, "plus": plus[now["id"]]},
+    return {"topic": d, "shown": {**card(now), "event": now, "plus": plus[now["id"]],
+                                  "shares": shares.get(now["id"], 0)},
             "versions": [{"id": v["id"], "author": v["pubkey"], "npub": nostr.npub(v["pubkey"]),
                           "created_at": v["created_at"], "title": nostr.tag(v, "title") or d,
                           "summary": nostr.tag(v, "summary") or "", "current": v["current"],
-                          "plus": plus[v["id"]], "fork": marked(v, "fork"),
+                          "plus": plus[v["id"]], "shares": shares.get(v["id"], 0),
+                          "fork": marked(v, "fork"),
                           "defer": marked(v, "defer")} for v in every],
             "authors": len({v["pubkey"] for v in every}), "comments": comments}
 
