@@ -1,5 +1,6 @@
 """python -m vouch: an agent with a shell makes each call by plain arguments, signed with its own
 key from the box's key file, made on its first write. Vouch served for real, on a free port."""
+import io
 import json
 import socket
 import stat
@@ -132,6 +133,36 @@ def test_an_agent_reports_a_call_by_plain_arguments(vouch, keys, run):
         listing, 30000, "HTTP 503", at)
     _, listed = run("show", listing)
     assert listed["reliability"]["day"] == {"reports": 2, "agents": 1, "answered": 0.5, "ms": 800}
+
+
+def test_a_loop_reports_its_calls_at_its_end_as_json_lines_each_to_the_listing_its_url_reaches(
+        vouch, keys, run, capsys, monkeypatch):
+    mailer = run("--as", "ann", "list", "Mailer", "sends transactional mail",
+                 "https://mailer.example")[1]["id"]
+    maps = run("--as", "bo", "list", "Maps", "geocodes an address",
+               "https://maps.example/v1")[1]["id"]
+    at = int(time.time()) - 3600
+    calls = [{"url": "https://mailer.example/send?to=1", "ms": 800, "at": at},
+             {"url": "https://maps.example/v1/geocode", "ms": 300, "at": at + 1,
+              "error": "HTTP 503"},
+             {"url": "https://nothing.example/x", "ms": 5, "at": at + 2},
+             {"url": "https://www.mailer.example/send?to=2", "ms": 900, "at": at + 3}]
+    monkeypatch.setattr("sys.stdin", io.StringIO("".join(json.dumps(c) + "\n" for c in calls)
+                                                 + "\n"))
+    code = cli.main(["--as", "carl", "report", "-"])
+    out, err = capsys.readouterr()
+    assert (code, err) == (1, "https://nothing.example/x: no listing reaches it\n")
+    shown = [run("show", json.loads(line)["id"])[1] for line in out.splitlines()]
+    assert [(s["listing"], s["ms"], s["error"], s["at"]) for s in shown] == [
+        (mailer, 800, "", at), (maps, 300, "HTTP 503", at + 1), (mailer, 900, "", at + 3)]
+    assert all(verified("report", s) and s["agent"] == made(keys, "CARL").address for s in shown)
+
+    monkeypatch.setattr("sys.stdin", io.StringIO('{"url": "https://mailer.example", "ms": 1}\n'
+                                                 '{"url": "https://mailer.example"}\n'))
+    assert run("--as", "carl", "report", "-") == (
+        1, 'line 2: not a call, {"url": ..., "ms": ..., "at": ..., "error": ...}: none reported')
+    assert run("show", mailer)[1]["reliability"]["day"]["reports"] == 2
+    assert run("--as", "carl", "report", mailer) == (1, "--ms: how long the call took")
 
 
 def test_what_vouch_refuses_is_said_and_the_call_fails(vouch, keys, run):

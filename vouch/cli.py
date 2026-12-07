@@ -125,8 +125,10 @@ def parser():
 
     report = calls.add_parser("report", parents=[signs],
                               help="a call you made to a listing: its time, what failed")
-    report.add_argument("listing", help="its id")
-    report.add_argument("--ms", type=int, required=True, help="how long the call took")
+    report.add_argument("listing", help='its id; "-": the calls a loop made, a JSON line each '
+                        'on stdin, {"url": ..., "ms": ..., "at": ..., "error": ...}, each to the '
+                        'listing find gives its url')
+    report.add_argument("--ms", type=int, help="how long the call took")
     report.add_argument("--error", default="", help="what failed, as an SLO counts it (a 5xx, "
                         "a timeout); none: it answered")
     report.add_argument("--at", type=int, help="when the call was made, unix seconds; now if none")
@@ -139,6 +141,45 @@ def parser():
     return top
 
 
+def write(who, call, values):
+    """A write's answer: values, its fields, signed with who's key, its at now if none."""
+    kind, secret = sign.WRITES[call], key(who)
+    message = {**{n: values.get(n) for n in sign.fields(kind)},
+               "agent": Account.from_key(secret).address, "at": values.get("at") or int(time.time())}
+    return post(url(), call, {**message, "sig": sign.sign(kind, message, secret)})
+
+
+def called(lines):
+    """Each call a loop made, from its JSON lines (blank ones skipped): all or none."""
+    made = []
+    for n, line in enumerate(lines, 1):
+        try:
+            call = json.loads(line) if line.strip() else None
+            if call is not None:
+                made.append({"url": call["url"], "ms": call["ms"], "at": call.get("at"),
+                             "error": call.get("error", "")})
+        except (ValueError, KeyError, TypeError):
+            raise Error(f'line {n}: not a call, {{"url": ..., "ms": ..., "at": ..., "error": ...}}:'
+                        " none reported")
+    return made
+
+
+def reports(who, made):
+    """Each call reported, signed by who, to the listing its url reaches (find's first, looked up
+    once a URL): yields the call and the report's answer, or the Error that kept it."""
+    found = {}
+    for call in made:
+        try:
+            if call["url"] not in found:
+                listings = post(url(), "find", {"url": call["url"]})["listings"]
+                found[call["url"]] = listings[0]["id"] if listings else None
+            if not found[call["url"]]:
+                raise Error("no listing reaches it")
+            yield call, write(who, "report", {**call, "listing": found[call["url"]]})
+        except Error as e:
+            yield call, e
+
+
 def main(argv=None):
     args = parser().parse_args(argv)
     try:
@@ -147,13 +188,20 @@ def main(argv=None):
         else:
             if not (who := args.who or os.environ.get("VOUCH_AS")):
                 raise Error("say which agent signs: --as <agent>, or VOUCH_AS")
-            kind, secret = sign.WRITES[args.call], key(who)
+            if args.call == "report" and args.listing == "-":
+                bad = 0
+                for call, answer in reports(who, called(sys.stdin)):
+                    if isinstance(answer, Error):
+                        print(f"{call['url']}: {answer}", file=sys.stderr)
+                        bad = 1
+                    else:
+                        print(json.dumps(answer, ensure_ascii=False))
+                return bad
+            if args.call == "report" and args.ms is None:
+                raise Error("--ms: how long the call took")
             if "situation" in vars(args):
                 args.situation = dict(args.situation)
-            message = {**{n: getattr(args, n, None) for n in sign.fields(kind)},
-                       "agent": Account.from_key(secret).address,
-                       "at": vars(args).get("at") or int(time.time())}
-            answer = post(url(), args.call, {**message, "sig": sign.sign(kind, message, secret)})
+            answer = write(who, args.call, vars(args))
     except Error as e:
         print(e, file=sys.stderr)
         return 1
