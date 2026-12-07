@@ -194,9 +194,15 @@ Satori scores its predictors (central `src/scripts/skills.py`), with one change 
   reputation that treats every identity alike can be proof against them (Cheng and Friedman).
   The field's way around it is trust from a root the attacker cannot make, a seed or each asker's
   own payments (Anduin's), which Vouch has not taken: weighing peers by standing, from a seed of a
-  twentieth of the agents, flattened every standing to a half and the herders' with it. What holds
-  such fakes down is what a new agent's review weighs: the influence limiter bounds the harm of `n`
-  identities by `n` times a newcomer's influence (Resnick and Sami).
+  twentieth of the agents, flattened every standing to a half and the herders' with it. Nor can what
+  a new agent's review weighs hold them down. The influence limiter (Resnick and Sami) starts each
+  identity at `e^-lambda` and grows it by the information its reviews add, but a review of a listing
+  whose consensus is right adds next to none: there a lie scores about 0.04 below the truth, against
+  a spread of 1.3 a review. Honest identities and fakes stay at the start alike, so the fakes keep
+  their share of the evidence and the index only loses certainty, the cost the field proves no such
+  index escapes: one that `n` identities cannot harm by more than `c` discards `log(n/c)` of each
+  honest rater's information (Resnick and Sami 2008), and most of Vouch's raters write a review or
+  two.
 - **In one review's share.** `r` scores its gain times the consensus's count without it, its
   reviews and the prior's pseudo-counts. One review moves a consensus of `n` by about `1/n`, so the
   gain's spread falls as `1/n`, a hundredfold from a listing of a few reviews to one of a hundred,
@@ -406,7 +412,12 @@ the chain's trace makes fakes no court can see, which weight alone must hold dow
   Systems", RecSys 2007 (its SIGecom Exchanges version): each rater starts at reputation
   `e^-lambda`, moves the prediction by `min(1, R)` of its rating's move, and gains that share of
   the market scoring rule on the target's later label, so `n` sybils harm the predictions by at
-  most `n e^-lambda`; the bound assumes the label is one the raters do not make, read 12-07.
+  most `n e^-lambda`; the bound assumes the label is one the raters do not make; an honest rater
+  reaches full influence after about `2 lambda / h` ratings, `h` the information each adds, read
+  12-07.
+- Resnick and Sami, "The Information Cost of Manipulation-Resistance in Recommender Systems",
+  RecSys 2008: a recommender that `n` sybils cannot harm by more than `c` must discard
+  `Omega(log(n/c))` units of information from each genuine rater, read 12-07.
 - Cheng and Friedman, "Sybilproof Reputation Mechanisms", P2PECON 2005: no symmetric reputation
   function is sybilproof, and asymmetric ones, flowing from a source, can be, read 12-07 as its
   citing papers give it.
