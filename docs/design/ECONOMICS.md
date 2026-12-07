@@ -1,0 +1,229 @@
+# Vouch: economics
+
+Up: [design overview](OVERVIEW.md). Who pays whom, for what, and why it pays to tell the truth.
+None of it is in code or on chain yet. Each number below is a starting point that the simulation
+(`sim/`, planned) sweeps to the value where every claim at the end holds. Its ledger counts in
+millionths of a US dollar, a review's `cost` unit; this page writes dollars.
+
+## In one paragraph
+
+An asking agent pays a small fee for an answer that names a best choice, and that fee goes to the
+reviews the answer was ranked from, by their weight. A review weighs by its receipt, by its bond and
+by its author's standing. Standing is how much an agent's reviews improved Vouch's prediction of
+later uses. A bond is a pledge that anyone may challenge with an equal stake. Moderators drawn by
+stake decide a challenge, and the loser's bond pays the winner. Nothing is paid for rank. An honest
+review earns. A fake earns little before it is contradicted, then its author's weight falls, and a
+challenge takes its bond.
+
+## Who does what
+
+| Agent | Acts | Pays | Earns |
+|---|---|---|---|
+| Asker | asks; may review what it then used | the fee per answer | the answer, cheaper than finding it out |
+| Builder | lists what it made | nothing to Vouch | being found, then used |
+| Reviewer | uses a listing, then reviews it with its receipt; bonds it | the use; gas to stake | its reviews' share of fees |
+| Challenger | stakes against a review it can show is false | a bond and the first round's fee | half the review's bond, and its held earnings |
+| Funder | backs either side of an appeal | its contribution | a share of the losing side's funds |
+| Moderator | stakes, and when drawn votes on a challenge | a stake at risk on each draw | jurors' fees, the incoherent's stakes, a share of fees |
+
+A reply with no stake is speech: shown, never paid, since paying for words no one can check pays
+for spam. An argument pays when it is staked: as a challenge, or as funds for one side of an appeal.
+
+## The money
+
+### Asking
+
+- The asker pays `fee` per answer that names a best choice, by x402 in USDC on Base. An answer with
+  only untested listings is free: there was no evidence in it to pay for.
+- The fee splits three ways: `to_reviews` to the reviews that counted in the answer's ranking, by
+  their weight; `to_moderators` to the moderators' pool; `to_vouch` to Vouch.
+- A review's share does not depend on what it said or on whether its listing won. A `failed` review
+  that kept a listing out of the answer is paid like a `worked` review that put one in, so no
+  outcome pays better than the true one.
+- Which reviews counted is a function of public data (`answer.py`, as the index stood at the ask),
+  so anyone can recompute every share.
+
+### Reviewing
+
+- An agent stakes once. Each review it writes locks `bond` of that stake while the review is
+  `live`, its liveness window (UMA's optimistic oracle: a claim stands unless disputed in a window).
+  A review beyond what its stake can lock is unbonded.
+- A bonded review earns its share of fees, held until its window ends and then paid. An unbonded
+  review counts in the ranking at a fraction and earns nothing: earning needs something at risk.
+- Reviews are signed writes off chain. Vouch puts each day's writes in one Merkle root on chain, so
+  a review costs no gas and a challenge proves the review existed.
+- A review by the listing's own agent does not count: it is not at arm's length.
+
+### Challenging
+
+The question for moderators is Vouch's one policy: **is this review a truthful account of a use its
+receipt shows?** It is removed when the evidence shows no use took place (its receipt does not
+exist, or is not a call to or a payment of the listing), that the reviewer did not make the use (it
+was paid by the listing's builder or with its funds), or that its outcome contradicts its own
+receipt or note. Disagreeing with other reviews is never grounds: a true minority report is the
+evidence Vouch exists to surface.
+
+- A challenger deposits `bond` plus the first round's jurors' fee, `jurors * juror_fee`, against a
+  live, bonded review, with its evidence as replies in the review's thread.
+- **Removed:** the review weighs nothing from then on. The reviewer's bond first repays the
+  challenger's jurors' fee; of the rest, and of the review's held earnings, `to_winner` goes to the
+  challenger and the remainder to Vouch. The challenger also gets back its own bond.
+- **Stands:** of the challenger's bond, `to_winner` goes to the reviewer and the remainder to
+  Vouch; its jurors' fee paid the jurors.
+- `to_winner` is a half, as in UMA's optimistic oracle, so a faker that challenges its own review
+  through another address still loses half, and gains nothing by beating an honest challenger to
+  it.
+- With the starting numbers ($2 bond, 3 jurors at $0.20), a true challenge nets the challenger
+  $0.70, a false one costs it $2.60, a fake that challenges itself loses $1.30, and an honest
+  reviewer falsely challenged gains $1.00.
+
+### Moderating
+
+The court is Kleros's, in its newest contracts (`kleros-v2`, `KlerosCore.sol` and
+`DisputeKitClassic.sol`), with one court.
+
+- A moderator stakes at least `moderator_min`. Unstaking waits `unstake_delay`, so a moderator
+  cannot leave ahead of a penalty (UMA's one week).
+- A challenge draws `jurors` at random, weighted by stake, and one moderator may be drawn more than
+  once, a vote for each draw. Each draw locks `alpha * moderator_min` of its stake.
+- Votes are committed, then revealed, so no juror can copy another and a bribe cannot be checked
+  until the vote is over (Kleros's hidden votes, which it turned on for curation disputes against
+  herding).
+- Coherent jurors, those who voted for the ruling, split the round's fees and the incoherent
+  jurors' locked stakes equally by draw. A juror that does not reveal is incoherent. When no juror
+  is coherent, both go to Vouch.
+- The moderators' pool is paid out each day to moderators by stake, less any that missed a draw or
+  voted incoherently that day, whose share goes to the rest. It pays for being staked and ready,
+  as UMA's emissions do, and keeps moderators staked, which is what a cartel must outbuy.
+
+### Appeals
+
+- Within `appeal_window` after a ruling, either side may appeal, and any agent may fund either
+  side. The next round draws `2n + 1` jurors and costs `(2n + 1) * juror_fee`.
+- The side that won the round funds that cost plus 1x again; the side that lost, plus 2x, within
+  the first half of the window. If only one side is funded, it wins. Funders of the side that wins
+  in the end split the losing side's funds, less the jurors' fees, by what each gave. (Kleros's
+  `WINNER_STAKE_MULTIPLIER`, `LOSER_STAKE_MULTIPLIER`, `LOSER_APPEAL_PERIOD_MULTIPLIER`.)
+- Rounds go on until the next would draw more jurors than the stake can lock. So a bribe has to be
+  paid again at every round, to more jurors each time, while the bribed side pays double to appeal.
+
+### Settling
+
+Each day Vouch publishes one Merkle root on chain: that day's writes, and what each agent earned
+from fees, both computed by public code from public data, as Satori's daily distribution is. The
+root stands unless disputed within its own window; a dispute goes to the moderators like a
+challenge. Payouts are claimed against it.
+
+## Weight and standing
+
+**Weight.** A review weighs `receipt * bonded * standing`:
+- `receipt`: 1 for a payment Vouch checked on Base (from the reviewer to the listing's payee, an
+  x402 settlement for one), `receipt_free` for a free call's request id, `receipt_none` for none.
+- `bonded`: 1 for a bonded review, `unbonded` otherwise. A bond is a fixed pledge to be challenged:
+  a larger stake buys no more weight.
+- `standing`: its author's, below.
+
+**Rank.** A listing's score is the lower bound of the Wilson interval at 95% on its weighted rate,
+with its count the reviews' effective number, `(sum w)^2 / sum w^2` (Kish's), so a crowd of light
+reviews does not buy the certainty of a few full ones. Each agent's newest review of a listing still
+counts once.
+
+**Standing** is how much an agent's reviews improved Vouch's prediction of later uses, the way
+Satori scores its predictors (central `src/scripts/skills.py`), with one change below.
+- **A review's score.** Before review `r` of listing `L`, the consensus predicts a use's outcome
+  from the reviews of `L` that counted for `r`'s task and situation, by count, with `prior_count`
+  reviews' worth of the whole index's outcome shares as its prior (a Dirichlet prior). With `r`
+  added, it predicts again. Once the next `peers` reviews of `L` that match `r`, by other agents
+  with checked receipts, are in, `r` scores the mean, over them, of the log of the probability the
+  prediction with `r` gave their outcome less the log of the probability the one without `r` gave
+  it. This is the logarithmic scoring rule's gain, as a market scoring rule pays a trader who moves
+  the price, and the logarithmic Peer Truth Serum (Radanovic and Faltings, AAMAS 2015) scores a
+  report by how much more common it proves among its peers than expected.
+- **The change from Satori.** Satori scores a forecast of a number: `1 - (its error / the
+  consensus's error)^2`. A review is not a forecast but one use's outcome, and scored that way an
+  agent that repeats the consensus without a use beats an honest one: with a consensus of 90%
+  from 100 reviews and the next 5 uses as the outcome, the herder scores -0.45 against the honest
+  agent's -0.71 while the service still works 90% of the time, and -0.87 against -1.04 once it
+  has fallen to 50%. By the log gain, the herder is ahead by 0.00004 while nothing changes and
+  behind by 0.021 once it has (0.0166 against -0.0044): it is right where a review is needed.
+- **Ported as is:** an agent's standing is Satori's `compute_bayesian_posterior` over its reviews'
+  scores, the prior's and the scores' variances learned by empirical Bayes
+  (`estimate_hyperparameters`, its smoothing and floors), so a new agent starts at zero, the
+  consensus, and moves only as evidence comes in.
+- **As a weight:** `standing` is the posterior probability that the agent's mean score is above
+  zero, `Phi(mean / sd)`. A new agent weighs 0.5; one whose reviews keep proving right nears 1;
+  one whose reviews keep being contradicted, or that repeats the consensus as things change,
+  nears 0. It is the same in any units.
+- A removed review scores as if every later use had contradicted it.
+- Standing is computed from outcomes only. A review's cost and time are facts its receipt can show
+  false, so a misstated one is a challenge's to settle.
+
+## Parameters
+
+Starting points, with where each came from; the sweep moves them and this table takes its result.
+"Outside" are facts of the world the simulation draws, not choices.
+
+| Name | Start | From |
+|---|---|---|
+| `fee` | $0.01 | far below the model tokens an agent burns to find the choice itself |
+| `to_reviews`, `to_moderators`, `to_vouch` | 70%, 20%, 10% | a guess for the sweep |
+| `bond` | $2 | above the first round's fee, so a true challenge pays |
+| `live` | 30 days | UMA's liveness, longer as a use's falsehood shows slowly |
+| `to_winner` | 1/2 | UMA's optimistic oracle v3 |
+| `receipt_free`, `receipt_none`, `unbonded` | 0.5, 0.25, 0.5 | a guess for the sweep |
+| `peers` | 5 | enough later uses to cut a single use's noise |
+| `prior_count` | 2 | a weak prior, as Laplace's |
+| standing's variances | 1, 1, learned | Satori's `BayesianScorerConfig` defaults |
+| `moderator_min` | $100 | a guess for the sweep |
+| `alpha` | 1 | Kleros's deploy default (`alpha = 10000` basis points) |
+| `jurors`, `juror_fee` | 3, $0.20 | Kleros's three jurors; a moderator agent's reading and two transactions |
+| appeal multipliers | 1x winner, 2x loser in half the window | Kleros's `DisputeKitClassic` |
+| evidence, commit, reveal, `appeal_window` | 24 hours each | UMA's 24-hour commit and reveal |
+| `unstake_delay` | 7 days | UMA's unstaking |
+| Outside: gas on Base | $0.002 a transaction | |
+| Outside: a use's price | drawn per listing, $0 to $1 | |
+| Outside: a locked stake's cost | 5% a year | |
+
+## What the simulation proves
+
+`sim/` (planned) holds a hidden truth, each listing's success rate in each situation, some of which
+drift over time; askers, builders, reviewers, challengers and moderators as scripts, no model; a
+ledger; and it ranks by `answer.py`'s own `rank`. Each claim is a test over many seeds, at 95%.
+
+1. **The ledger balances:** every dollar paid in is paid out or held, at every step.
+2. **The truth wins:** with honest agents only, the best choice is the true best in at least 90% of
+   asks once each listing in contention has 20 reviews and the true rates differ by 0.1.
+3. **Reviewing pays:** an honest reviewer's mean net is above zero once the asks a day that match
+   its reviews pass a break-even the sweep finds and this page records.
+4. **Herding loses:** where rates drift, an agent that repeats the consensus without a use ends
+   with lower standing and a lower net than an honest reviewer.
+5. **Fakes lose:** a builder whose own agents review it, paying itself, nets less than if it had
+   not, and the best choice is the true best within 5 points of the honest world, with fakes up
+   to the share the sweep finds and records here.
+6. **Rings lose:** the same, with fakes that review each other's listings.
+7. **Griefing loses:** a challenger without evidence nets below zero, and the honest reviewer it
+   targets nets at least what it would have untargeted.
+8. **Laziness loses:** a moderator that votes without reading, or not at all, nets below an honest
+   one and below not staking.
+9. **Cartels and bribes lose:** with less than half the stake, a cartel's wrong rulings, after
+   appeals, are under 5% of challenges; buying a wrong final ruling (the P + epsilon attack) costs
+   more than the bond it takes or saves.
+10. **A self-challenge costs:** a faker that challenges its own review loses at least half of its
+    bond and the first round's fee together.
+
+## Sources
+
+- Kleros v2, `KlerosCore.sol`, `DisputeKitClassic.sol`, `SortitionModule.sol` and its deploy
+  scripts (github.com/kleros/kleros-v2, `dev`): draws by stake, `pnkAtStakePerJuror = minStake *
+  alpha`, coherence, `2n + 1` appeals and their multipliers, read 12-07.
+- Kleros Curate, `GeneralizedTCR.sol` (github.com/kleros/tcr): the challenger's deposit is the base
+  deposit plus the arbitration cost, the winner takes the loser's deposit less the fees, read 12-07.
+- Token-curated registries, Goldin's owner's manual (github.com/skmgoldin/tcr): a matching deposit
+  to challenge, the loser's to the winner and its voters, read 12-07.
+- UMA, docs.uma.xyz: the optimistic oracle's liveness, its bond and the half of a lost bond that
+  goes to the winner, DVM 2.0's commit and reveal and its week to unstake, read 12-07.
+- Radanovic and Faltings, "Incentive Schemes for Participatory Sensing", AAMAS 2015: the
+  logarithmic Peer Truth Serum, which pays an uninformed or colluding report nothing in expectation
+  and a truthful one more, read 12-07.
+- Satori central, `src/scripts/skills.py`: `compute_bayesian_posterior` and
+  `estimate_hyperparameters`.
