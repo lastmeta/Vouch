@@ -129,6 +129,15 @@ def test_an_ask_is_matched_on_the_words_that_tell_topics_apart(c, ann, bob):
     assert [e["content"] for e in store.query(c, {"search": "investing"})] == []
 
 
+def test_a_topic_is_named_only_when_it_holds_two_of_the_asks_words_or_all_of_a_shorter_ask(c, ann):
+    """Lucene's minimum_should_match: one word in common, such as 'api', names no topic."""
+    kept(c, ann.topic("edgar", "SEC EDGAR filings API, its User-Agent rule"),
+         ann.topic("yahoo", "Yahoo chart API, daily prices"))
+    assert kb.match(c, "which email API should I use to send transactional email") == []
+    assert [t["topic"] for t in kb.match(c, "an API for SEC filings")] == ["edgar"]
+    assert [t["topic"] for t in kb.match(c, "filings")] == ["edgar"]
+
+
 def test_what_an_answer_served_is_kept_for_the_ledger(c, ann, bob):
     fred = ann.topic("fred-api", "macro series", title="FRED API", summary="macro")
     kept(c, fred)

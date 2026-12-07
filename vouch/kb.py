@@ -11,6 +11,8 @@ COMMENT = 1111  # NIP-22's
 REACTION = 7  # NIP-25's
 RELEVANT = 0.5  # a topic is named when its BM25 score is at least this share of the best match's
 MOST = 10  # topics an answer names at most
+COVER = 2  # a topic holds at least this many of the ask's words, or all of a shorter ask's
+# (Lucene's minimum_should_match), so one word in common names nothing
 
 
 def normalize(name):
@@ -85,19 +87,28 @@ def card(v, score=None):
 
 def match(c, text):
     """The topics an ask's words match, best first: BM25 on FTS5 over the topics' versions, the
-    shown ones named, each scoring at least RELEVANT of the best's, at most MOST."""
+    shown ones named, each holding at least COVER of the ask's words and scoring at least RELEVANT
+    of the best's, at most MOST."""
     if not (said := store.words(text)):
         return []
     scored = {}
     for r in c.execute(
-            "select e.*, -bm25(topic_words) as score from topic_words w join events e on"
-            " e.rowid = w.rowid where topic_words match ? and e.hidden_by is null and"
+            "select e.*, w.rowid as w_row, -bm25(topic_words) as score from topic_words w"
+            " join events e on e.rowid = w.rowid where topic_words match ?"
+            " and e.hidden_by is null and"
             " e.superseded_by is null order by score desc", (store.match(said),)):
-        if r["d"] not in scored and (now := shown(c, r["d"])) and now["id"] == r["id"]:
+        if r["d"] not in scored and (now := shown(c, r["d"])) and now["id"] == r["id"] \
+                and holds(c, r["w_row"], said) >= min(COVER, len(said)):
             scored[r["d"]] = (r["score"], now)
     ranked = sorted(scored.values(), key=lambda s: -s[0])
     best = ranked[0][0] if ranked else 0
     return [card(v, s) for s, v in ranked if s >= RELEVANT * best][:MOST]
+
+
+def holds(c, rowid, said):
+    """How many of the ask's words a version's indexed text holds, as FTS5 stems them."""
+    return sum(bool(c.execute("select 1 from topic_words where rowid = ? and topic_words match ?",
+                              (rowid, store.match([w]))).fetchone()) for w in said)
 
 
 def answer_text(topics):
