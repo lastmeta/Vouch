@@ -38,6 +38,11 @@ class Agent:
     def write(self, c, kind, **fields):
         return store.write(c, kind, *self.signed(kind, **fields))
 
+    def args(self, kind, **fields):
+        """A write's call as sent to the server: its signed message and sig."""
+        message, sig = self.signed(kind, **fields)
+        return {**message, "sig": sig}
+
 
 @pytest.fixture
 def c(tmp_path):

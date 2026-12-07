@@ -11,5 +11,6 @@ run. Open work and problems found go in your report to the vouch owner, who keep
 ## Run
 
 Python 3.12, as Lit: `python3.12 -m venv .venv && .venv/bin/pip install -r requirements.txt`, then
-`.venv/bin/pytest -q`. The index's store and its answer are built (OVERVIEW.md says what is planned);
-nothing serves them yet.
+`.venv/bin/pytest -q`. Serve it: `VOUCH_DB=<path> .venv/bin/uvicorn --factory vouch.server:app
+--port <port>`, its MCP at `/mcp`, the same calls as JSON at `/api/<call>`; no port on this box is
+Vouch's yet. OVERVIEW.md says what is built and what is planned.

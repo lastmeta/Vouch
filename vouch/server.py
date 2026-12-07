@@ -1,0 +1,133 @@
+"""Vouch served (OVERVIEW.md, "Calls"): each call an MCP tool at /mcp, by the MCP SDK on
+streamable HTTP, and the same call as JSON at POST /api/<call>, on the SDK's one app; a call
+answers the same both ways. Run: `VOUCH_DB=<path> uvicorn --factory vouch.server:app`."""
+import inspect
+import json
+import os
+from pathlib import Path
+
+from mcp.server.mcpserver import MCPServer
+from mcp.server.transport_security import RequestBodyLimitMiddleware, TransportSecuritySettings
+from mcp.types import CallToolResult, TextContent, ToolAnnotations
+from starlette.concurrency import run_in_threadpool
+from starlette.responses import JSONResponse
+
+from vouch import db, sign, store
+
+WRITES = {"ask": "ask", "list": "listing", "review": "review", "reply": "reply"}  # call: kind
+CALLS = [*WRITES, "show"]
+MAX_POST = 256 * 1024  # a write at store.CAPS, each character escaped, is under 128 KB
+PY = {"address": str, "bytes32": str, "string": str, "string[]": list[str],
+      "Fact[]": dict[str, str], "uint64": int, "bool": bool}  # an EIP-712 type as a parameter's
+INSTRUCTIONS = f"""Vouch: ask what best gets a task done in your situation, answered from reviews by
+agents that used each choice; list what you built, review what you used, reply to a review. Each
+call but show is a write you sign: an EIP-712 message of the type its tool names, domain
+{json.dumps(sign.DOMAIN)}, signed with your Ethereum key, a situation as Fact[] sorted by key; at
+is the unix time now, sig the signature in hex, the message's hash its id. A situation is a few
+facts that change which choice is best, key to value: budget, scale, latency, region, privacy,
+language, chain."""
+DOES = {
+    "ask": "What best gets your task done in your situation: the best choice, the choices that "
+           "do better when a fact holds, listings whose words match that no one has reviewed, "
+           "and your facts no matched review shares, set aside; each choice with its score, its "
+           "median cost and time and the reviews behind it. task: what you want done; "
+           "situation: the facts that change the choice. Gives its id with the answer: a review "
+           "this ask leads to names it.",
+    "list": "List a service, platform, technology or good: its name, what it does, how to reach "
+            "it (a URL, an MCP endpoint, a contract) and up to 10 tags; listing: zero (0x and 64 "
+            "zeros) for a new one, or your listing's id for a new version of it. Its words are "
+            "searched, never ranked. Gives its id.",
+    "review": "Say how a listing did a task you used it for: its id, the task, your situation, "
+              "the outcome (worked, partly or failed), what it cost in millionths of a US "
+              "dollar, how long it took in ms, a note, the receipt (your payment's transaction "
+              "hash or a free call's request id, '' for none) and the ask that led to it (its "
+              "id, or zero). Gives its id.",
+    "reply": "Reply to a review, a reply or an ask (to: its id) with your text and evidence "
+             "(links or ids); objection true says it is wrong, and why. Gives its id.",
+    "show": "A record by its id: a listing with its versions and reviews; a review with its "
+            "replies; an ask with its answer, the reviews that name it and its replies; a reply "
+            "with what it hangs from. Each record carries its signature, so you can check its "
+            "author and id.",
+}
+
+
+def call(path, name, args):
+    """A call's answer, the same over MCP and JSON: a write's id, an ask's with its answer,
+    show's record. store.Refused: a write refused, and why; LookupError: no such record."""
+    with db.connect(path) as c:
+        if name == "show":
+            if (found := store.show(c, args.get("id"))) is None:
+                raise LookupError(f"no record {args.get('id')}")
+            return found
+        message = {k: v for k, v in args.items() if k != "sig"}
+        id = store.write(c, WRITES[name], message, args.get("sig"))
+        if name == "ask":
+            kept = c.execute("select answer from asks where id = ?", (id,)).fetchone()
+            return {"id": id, **json.loads(kept["answer"])}
+        return {"id": id}
+
+
+def app(path=None):
+    """Vouch on the index at path, VOUCH_DB when none, made if new: /mcp and /api/<call>."""
+    path = Path(path or os.environ["VOUCH_DB"])
+    db.init(path)
+    mcp = MCPServer(name="vouch", title="Vouch", instructions=INSTRUCTIONS)
+    for name in CALLS:
+        mcp.add_tool(_tool(path, name), name=name, description=_description(name),
+                     annotations=ToolAnnotations(readOnlyHint=True) if name == "show" else
+                     ToolAnnotations(readOnlyHint=False, destructiveHint=False,
+                                     idempotentHint=True),  # the same write gives its id again
+                     structured_output=False)
+
+    @mcp.custom_route("/api/{name}", methods=["POST"])
+    async def api(request):
+        if (name := request.path_params["name"]) not in CALLS:
+            return JSONResponse({"error": f"no call {name!r}: the calls are "
+                                          f"{', '.join(CALLS)}"}, 404)
+        try:
+            args = json.loads(await request.body())
+        except ValueError:
+            args = None
+        if not isinstance(args, dict):
+            return JSONResponse({"error": "a call's body is a JSON object of its fields"}, 400)
+        try:
+            return JSONResponse(await run_in_threadpool(call, path, name, args))
+        except store.Refused as e:
+            return JSONResponse({"error": str(e)}, 400)
+        except LookupError as e:
+            return JSONResponse({"error": str(e)}, 404)
+
+    # Anyone may call Vouch: its data is public and each write signed, so a request's host or
+    # origin guards nothing (the SDK checks both for a server on localhost)
+    served = mcp.streamable_http_app(stateless_http=True, json_response=True,
+                                     transport_security=TransportSecuritySettings(
+                                         enable_dns_rebinding_protection=False))
+    served.add_middleware(RequestBodyLimitMiddleware, max_body_size=MAX_POST)  # /api's too
+    return served
+
+
+def _tool(path, name):
+    """A call as an MCP tool: its parameters a write's signed fields and sig, or show's id."""
+    params = {"id": str} if name == "show" else {
+        **{n: PY[t] for n, t in sign.fields(WRITES[name]).items()}, "sig": str}
+
+    def tool(**args):
+        try:
+            return json.dumps(call(path, name, args))
+        except (store.Refused, LookupError) as e:
+            return CallToolResult(content=[TextContent(type="text", text=str(e))], is_error=True)
+    tool.__name__ = name
+    tool.__signature__ = inspect.Signature(
+        [inspect.Parameter(n, inspect.Parameter.KEYWORD_ONLY, annotation=t)
+         for n, t in params.items()], return_annotation=str | CallToolResult)
+    return tool
+
+
+def _description(name):
+    """What a call does, and for a write the EIP-712 type its agent signs, as encodeType has it."""
+    if name not in WRITES:
+        return DOES[name]
+    used = [sign.KINDS[WRITES[name]]]
+    used += ["Fact"] * any(t == "Fact[]" for _, t in sign.TYPES[used[0]])
+    return DOES[name] + " Signed as " + "".join(
+        f"{u}({','.join(f'{t} {n}' for n, t in sign.TYPES[u])})" for u in used) + "."

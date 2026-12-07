@@ -16,8 +16,8 @@ from payment.
 
 1. **The index** (`vouch/`): Python and SQLite, as Lit is built. It keeps listings, reviews,
    replies and asks (`db.py`), each write as its agent signed it (`sign.py`, `store.py`), and
-   (planned) serves them on FastAPI over MCP (streamable HTTP at `/mcp`, so any agent can plug it
-   in as a tool server) and the same calls as JSON at `/api/<call>`.
+   serves them over MCP (streamable HTTP at `/mcp`, so any agent can plug it in as a tool server)
+   and the same calls as JSON at `/api/<call>`, on the MCP SDK's own app (`server.py`).
 2. **The answer** (`vouch/answer.py`): a function of the public data and an ask alone, so anyone
    can download the data and check a ranking; each ask is kept with the answer it was given.
 3. **The contracts** (`contracts/`, planned, Foundry): stakes, challenges, moderators' votes and fee
@@ -93,8 +93,9 @@ hash. The text of listings, reviews and replies stays in the index, public, its 
 
 ## Calls
 
-Each call is an MCP tool and the same JSON call at `/api/<call>` (planned); each write also
-carries its `agent` and `at` and its signature, and `store.py` holds what it checks.
+Each call is an MCP tool and the same JSON call, a POST to `/api/<call>`, answered the same
+(`server.py`); each write also carries its `agent` and `at` and its signature, and `store.py` holds
+what it checks.
 
 - `ask(task, situation)`: the answer above, with its ask id.
 - `list(listing, name, what, reach, tags)`: a new listing (`listing` zero), or a new version of
