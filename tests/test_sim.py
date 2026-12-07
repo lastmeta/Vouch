@@ -69,14 +69,30 @@ def lower(xs):
     return mean(xs) - Z * stdev(xs) / math.sqrt(len(xs))
 
 
+def pooled(counts):
+    """The bounds at 95% on a share over worlds, each world's (how many, of how many): one ratio
+    of sums, so each ask counts once wherever it fell, where each world's own share averaged
+    would weigh a world's one told ask as another's hundreds; its variance the delta method's,
+    worlds the units sampled (Deng, Knoblich and Lu, "Applying the Delta Method in Metric
+    Analytics", 2018). Worlds of none count for nothing."""
+    counts = [(x, n) for x, n in counts if n]
+    share = sum(x for x, _ in counts) / sum(n for _, n in counts)
+    spread = sum((x - share * n) ** 2 for x, n in counts) / (len(counts) * (len(counts) - 1))
+    half = Z * math.sqrt(spread) / mean(n for _, n in counts)
+    return share - half, share + half
+
+
+def test_a_share_over_worlds_counts_each_ask_once_wherever_it_fell():
+    low, high = pooled([(1, 1), (0, 150), (0, 150), (5, 0)])
+    assert low < 1 / 301 < high < 0.05  # each world's share averaged: a third
+    assert pooled([(9, 10), (18, 20), (27, 30)]) == pytest.approx((0.9, 0.9))
+
+
 def right_share(worlds):
-    """The lower bound at 95% on the mean, over worlds, of each one's share of asks where the
-    reviews can tell answered with the true best."""
-    shares = []
-    for w in worlds:
-        if pairs := [(d.best, d.told) for d in w.days if d.told is not None]:
-            shares.append(mean(named == told for named, told in pairs))
-    return lower(shares)
+    """The lower bound at 95% on the share of asks, over every world's at once, where the
+    reviews can tell the true best, answered with it."""
+    return pooled([(sum(d.best == d.told for d in told), len(told))
+                   for told in ([d for d in w.days if d.told is not None] for w in worlds)])[0]
 
 
 def test_claim_2_the_truth_wins_where_rates_hold_still(still):
@@ -209,21 +225,20 @@ def test_fakes_review_their_builders_listing_or_in_a_ring_only_the_others_or_bur
 
 
 def test_fakes_cost_the_truth_under_5_points(request, attack, unfaked, faked):
-    if attack.laundered and not attack.burst:
+    if attack.laundered and attack.ring > 1:
         request.applymarker(pytest.mark.xfail(strict=True, reason=(
-            "laundered fakes or a ring lose the truth in worlds whose reviews tell the best on a "
-            "day or two, by ties or by the history their weight changed before it fell (seeds 4 "
-            "and 12): the vouch owner's Ties goal")))
-    gaps = [lost(h, f) for h, f in zip(unfaked, faked)]
-    assert lower([0.05 - x for x in gaps if x is not None]) > 0
+            "a laundered ring's fakes hold a listing's history after its rate fell: seeds 16 "
+            "and 17 lose 27 of 42 and 29 of 155 told asks, picks up to 15.5 points of rate "
+            "below the best: the vouch owner's Ties goal, Rings' masked change")))
+    assert pooled([lost(h, f) for h, f in zip(unfaked, faked)])[1] < 0.05
 
 
 def lost(honest, fake):
-    """On the asks where the honest world's reviews can tell the true best, its share answered
-    with it less the faked world's, the same asks of the same truth; None if there are none."""
-    if told := [(h.best, f.best, h.told) for h, f in zip(honest.days, fake.days)
-                if h.told is not None]:
-        return mean((h == t) - (f == t) for h, f, t in told)
+    """On the asks where the honest world's reviews can tell the true best, how many more it
+    answered with it than the faked world, the same asks of the same truth, and of how many."""
+    told = [(h.best, f.best, h.told) for h, f in zip(honest.days, fake.days)
+            if h.told is not None]
+    return sum((h == t) - (f == t) for h, f, t in told), len(told)
 
 
 def builders(world):
@@ -398,7 +413,8 @@ def test_the_challenger_appeals_each_round_that_lets_a_fakes_review_stand_and_th
 def test_claim_10_a_cartel_under_half_the_stake_rules_under_5_percent_of_challenges_wrong(
         cartels):
     """Every challenge is of a fake's review, so a final ruling that lets one stand is wrong."""
-    assert lower([0.05 - mean(not r.removed for r in w.rulings) for w in cartels]) > 0
+    assert pooled([(sum(not r.removed for r in w.rulings), len(w.rulings))
+                   for w in cartels])[1] < 0.05
 
 
 BRIBES = replace(FAKING, bribable=2, bribe=DOLLAR // 10)  # of the 5 moderators, m0 and m1 take

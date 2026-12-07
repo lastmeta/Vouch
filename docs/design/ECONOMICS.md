@@ -283,6 +283,9 @@ review weighing its author's standing that day, which `standing.py` learns from 
 and splits the fees by those weights, the index taking each day's writes at its end, as its daily
 root; and it judges a ranking by what the honest reviews can tell, by a Bayes observer
 (`observe.py`). Each claim is a test over many worlds, one a seed, at 95% (`tests/test_sim.py`).
+A share, of asks or of challenges, is one over every world's at once, a ratio of sums whose
+bound is the delta method's, worlds the units sampled (Deng, Knoblich and Lu), so a world whose
+reviews tell the best on one day weighs one ask, not as much as a world that tells it on 150.
 
 The court rules on the evidence the simulation gives a review (`court.py`). Every receipt shows a
 use and none its outcome, a judgment of the reviewer's; the chain shows whose funds paid for the
@@ -367,6 +370,9 @@ the chain's trace makes fakes no court can see, which weight alone must hold dow
 
 ## Sources
 
+- Deng, Knoblich and Lu, "Applying the Delta Method in Metric Analytics: A Practical Guide with
+  Novel Ideas" (arXiv 1803.06336, 2018): a metric aggregated at another level than the unit
+  sampled, as asks are to worlds, its variance by the delta method; its abstract read 12-07.
 - Kleros v2, `KlerosCore.sol`, `DisputeKitClassic.sol`, `SortitionModule.sol` and its deploy scripts
   (github.com/kleros/kleros-v2, `dev`): draws by stake, `pnkAtStakePerJuror = minStake * alpha`,
   locked at each draw with no check of the free stake (`_postDrawCheck`, `lockStake`), a penalty
