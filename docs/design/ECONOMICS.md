@@ -1,9 +1,9 @@
 # Vouch: incentives
 
-Up: [design](OVERVIEW.md). How the knowledge base gets built and kept without us managing it. None
-of it is on chain yet: a ledger in code (`vouch/ledger.py`) holds **test VOUCH**, granted by
-Vouch's own key, until it reads the contract (below, built and proved on anvil, not yet
-deployed).
+Up: [design](OVERVIEW.md). How the knowledge base gets built and kept without us managing it. The
+money's moves are a ledger in code (`vouch/ledger.py`); its VOUCH is held by the contract it
+reads (below, live on Vouch's own local chain), or, where a relay names none, is **test VOUCH**
+granted by Vouch's own key.
 
 ## The principle
 

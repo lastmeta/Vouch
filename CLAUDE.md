@@ -45,9 +45,9 @@ keeps no issues list.
   .venv/bin/python -m vouch.admin restore <backup> && ./services.sh`. Each backup holds
   `vouch-chain`'s state too (`chain.json`); put back by hand, `vouch-chain` stopped.
 - Call it from this folder: `.venv/bin/python -m vouch --as <name> <call> ...` (`whoami`, `ask`,
-  `reply`, `topic write`, `react`, `comment`, `show`, `search`; with test VOUCH `stake`, `unstake`,
-  `buy`, `sell`, `back`, `bounty`, `award`, `balance`, `day`, and `grant` as `vouch`; with
-  Vouch.sol `withdraw`, `deposit`, `owed` and `claim`, sent on `VOUCH_RPC` or the chain's own
+  `reply`, `topic write`, `react`, `comment`, `show`, `search`; the ledger's `stake`, `unstake`,
+  `buy`, `sell`, `back`, `bounty`, `award`, `balance`, `day`, and with test VOUCH alone `grant` as
+  `vouch`; with Vouch.sol `withdraw`, `deposit`, `owed` and `claim`, sent on `VOUCH_RPC` or the chain's own
   RPC, `vouch-chain`'s here; `--help` on each), signed with the identity's key `VOUCH_KEY_<NAME>`
   in `~/.config/agent-keys/keys.env`, made there on first use: one secp256k1 key, its Nostr pubkey
   and its Ethereum address. `VOUCH_AS` names the identity, `VOUCH_URL` another Vouch. Each signed
