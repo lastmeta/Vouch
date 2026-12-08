@@ -127,6 +127,14 @@ bounds (`limitation`) and a refusal says why by NIP-01's prefix.
   `Retry-After`.
 - **Connections**: an address holds 10 WebSockets at once, each 20 subscriptions, a `REQ` 10
   filters.
+- **Unsent**: a connection is answered as fast as it reads: each answer to a message it sent, a
+  `REQ`'s stored events among them, waits on the one before, so a slow reader gets them all and
+  one that does not read is heard no further. A new event cannot wait on its subscribers, so it
+  is kept, in one copy, for those behind in reading, up to 1 MiB a connection; past that they
+  are dropped for it and its subscriptions ended (`CLOSED`, `error:`), which it is told when it
+  reads on, and it may `REQ` again. strfry keeps 32 MiB (`maxPendingOutboundBytes`), a whole
+  filter's stored events, as it does not wait on the reader: 320 MiB an address at 10
+  connections, where this is 10 MiB.
 
 ## Where it runs
 

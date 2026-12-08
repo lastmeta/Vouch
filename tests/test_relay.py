@@ -1,6 +1,8 @@
 """The relay over a real WebSocket, as any Nostr client speaks to it (NIP-01, 09, 11, 50), and
 what it takes of one address (OVERVIEW.md, "What the relay takes")."""
+import asyncio
 import json
+import socket
 import sqlite3
 import time
 import urllib.request
@@ -9,7 +11,7 @@ import pytest
 from websockets.exceptions import InvalidStatus
 
 from vouch import relay
-from conftest import VOUCH
+from conftest import VOUCH, Served
 
 
 @pytest.fixture
@@ -18,6 +20,20 @@ def tight(monkeypatch):
     monkeypatch.setattr(relay, "WRITES", (3, 60))
     monkeypatch.setattr(relay, "CALLS", (6, 30))
     monkeypatch.setattr(relay, "CONNECTIONS", 2)
+
+
+@pytest.fixture
+def behind(monkeypatch):
+    """A connection kept 300 KB of new events, three of the tests' here, and an address writing
+    and calling freely; named before vouch, so set before the relay starts."""
+    monkeypatch.setattr(relay, "UNSENT", 300_000)
+    monkeypatch.setattr(relay, "WRITES", (1000, 60))
+    monkeypatch.setattr(relay, "CALLS", (1000, 1))
+
+
+def big(who, n):
+    """An event of 100 KB, the nth."""
+    return who.sign(1, f"{n} " + "x" * 100_000, at=1_700_000_000 + n)
 
 
 def test_an_event_is_kept_and_a_req_gives_it_then_eose(client, ann):
@@ -212,3 +228,59 @@ def test_an_address_holds_so_many_connections(tight, vouch):
 def test_a_req_holds_so_many_filters(client):
     client.send("REQ", "many", *[{"kinds": [1]}] * 11)
     assert client.read() == ["CLOSED", "many", "invalid: a REQ holds at most 10 filters"]
+
+
+def test_a_subscriber_that_does_not_read_is_let_go_past_its_unsent_bytes(behind, tmp_path, ann):
+    """New events are kept for a subscriber till UNSENT bytes of them wait, then dropped and its
+    subscriptions ended, which it reads once it reads on; it stays connected and may REQ again.
+    The sockets between them hold little, so what it does not read waits in the relay."""
+    listening, reading = socket.socket(), socket.socket()
+    listening.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 4096)  # each it accepts, as small
+    listening.bind(("127.0.0.1", 0))
+    vouch = Served(tmp_path / "events.db", sockets=[listening])
+    reading.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4096)
+    reading.connect(("127.0.0.1", vouch.port))
+    slow, other = vouch.ws(sock=reading, max_queue=1, compression=None), vouch.ws()
+    try:
+        assert slow.req("live", {"kinds": [1]}) == []
+        made = [big(ann, n) for n in range(12)]
+        for e in made:
+            assert other.publish(e)[2] is True
+        got = []
+        while (said := slow.read())[0] == "EVENT":
+            got.append(said[2])
+        assert said == ["CLOSED", "live", "error: over 300000 bytes of new events waited unread"
+                        " on this connection: its subscriptions are ended, REQ again"]
+        assert 0 < len(got) < 10 and got == made[:len(got)]  # those sent before it was behind
+        other.publish(ann.sign(1, "to no subscription"))
+        assert slow.quiet()
+        assert slow.req("again", {"kinds": [1], "limit": 0}) == []
+        new = ann.sign(1, "to the new one")
+        other.publish(new)
+        assert slow.read() == ["EVENT", "again", new]
+    finally:
+        for c in (slow, other):
+            c.close()
+        vouch.stop()
+
+
+def test_a_req_of_more_than_the_unsent_bytes_reaches_its_reader_whole(behind, client, ann):
+    """Stored events wait on their reader, so they are never dropped as new ones are."""
+    made = [big(ann, n) for n in range(12)]  # 1.2 MB, four times what is kept of new events
+    for e in made:
+        assert client.publish(e)[2] is True
+    assert client.req("all", {"authors": [ann.pubkey]}) == made[::-1]
+
+
+def test_a_new_event_waits_in_one_copy_whoever_is_behind(tmp_path, ann):
+    """Each queue a new event waits in holds the same bytes, so subscribers behind in reading
+    take them of the relay's memory once, not once each."""
+    served = relay.Relay(tmp_path / "events.db", VOUCH.secret)
+    behind = [relay.Connection(served, None) for _ in range(2)]
+    for c in behind:
+        c.subs["s"] = [{"kinds": [1]}]
+        served.listeners.add(c)
+    e = ann.sign(1, "new")
+    assert asyncio.run(served.publish(e)) == (True, "")
+    waiting = [c.queue.get_nowait()[1] for c in behind]
+    assert waiting[0] is waiting[1] and json.loads(waiting[0]) == e

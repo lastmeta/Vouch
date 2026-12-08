@@ -70,14 +70,15 @@ def keyfile(tmp_path, monkeypatch):
 
 class Served:
     """Vouch served for real, on a free port of 127.0.0.1, as services.sh serves it, its ledger
-    reading the contract reader reads when one is given."""
-    def __init__(self, path, reader=None):
+    reading the contract reader reads when one is given; on sockets, bound and of the test's own
+    making, when given."""
+    def __init__(self, path, reader=None, sockets=None):
         self.path = path
         self.app = server.app(path, VOUCH.secret, reader)
         self.server = uvicorn.Server(uvicorn.Config(
             self.app, host="127.0.0.1", port=0, log_level="warning", ws="websockets-sansio",
             ws_max_size=MAX_MESSAGE))
-        self.thread = threading.Thread(target=self.server.run)
+        self.thread = threading.Thread(target=self.server.run, args=(sockets,))
         self.thread.start()
         for _ in range(500):
             if self.server.started:
@@ -87,8 +88,8 @@ class Served:
         self.port = self.server.servers[0].sockets[0].getsockname()[1]
         self.url = f"http://127.0.0.1:{self.port}"
 
-    def ws(self):
-        return Client(f"ws://127.0.0.1:{self.port}/")
+    def ws(self, **how):
+        return Client(f"ws://127.0.0.1:{self.port}/", **how)
 
     def stop(self):
         self.server.should_exit = True
@@ -96,9 +97,10 @@ class Served:
 
 
 class Client:
-    """A Nostr client on one WebSocket: what it sends, and each message it reads."""
-    def __init__(self, at):
-        self.opened = connect(at, open_timeout=5)
+    """A Nostr client on one WebSocket: what it sends, and each message it reads; how is
+    websockets' connect's own (its socket, the messages it holds unread)."""
+    def __init__(self, at, **how):
+        self.opened = connect(at, open_timeout=5, **how)
         self.ws = self.opened.__enter__()
         self.waiting = []  # what came while publish waited for its OK
 

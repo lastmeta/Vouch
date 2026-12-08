@@ -21,7 +21,7 @@ from vouch import db, kb, ledger, nostr, store
 
 MAX_SUBS = 20  # subscriptions a connection holds at once
 MAX_FILTERS = 10  # filters a REQ holds
-QUEUED = 1000  # messages waiting for a slow connection before it is dropped
+UNSENT = 1024 * 1024  # bytes of new events kept for a connection that is behind in reading
 MAX_MESSAGE = 128 * 1024  # bytes of one message from a client, so of an event: strfry's default
 KINDS = {0, 1, 5, 7, kb.COMMENT, kb.WIKI, *ledger.KINDS}  # Vouch's conversation: all it keeps
 WRITES = (30, 60)  # an address's bucket of events: how many it holds, the seconds till one is back
@@ -110,8 +110,9 @@ class Relay:
             return False, self.writes.why(wait)
         ok, why, made = await run_in_threadpool(self._accept, e)
         for m in made:
+            data = json.dumps(m, ensure_ascii=False).encode()  # one copy, whoever waits to read it
             for listener in list(self.listeners):
-                listener.offer(m)
+                listener.offer(m, data)
         return ok, why
 
     async def read(self, fn, *args):
@@ -151,42 +152,63 @@ class Connection:
     def __init__(self, relay, ws):
         self.relay, self.ws = relay, ws
         self.subs = {}
-        self.queue = asyncio.Queue(QUEUED)
+        self.queue = asyncio.Queue()  # what cannot wait on its reader, each message in parts,
+        self.unsent = 0  # and their bytes
 
-    def say(self, *message):
-        try:
-            self.queue.put_nowait(list(message))
-        except asyncio.QueueFull:  # a client that does not read is let go
-            self.subs.clear()
-            self.relay.listeners.discard(self)
+    async def say(self, *message):
+        """An answer to what it sent, as fast as it reads: a REQ's stored events reach a slow
+        reader whole, and one that does not read is heard no further."""
+        await self.ws.send_text(json.dumps(list(message), ensure_ascii=False))
+
+    def queue_up(self, *parts):
+        """A message that cannot wait on its reader, its JSON in parts: sent by drain, counted in
+        unsent till then."""
+        self.queue.put_nowait(parts)
+        self.unsent += sum(map(len, parts))
 
     async def drain(self):
         while True:
-            await self.ws.send_text(json.dumps(await self.queue.get(), ensure_ascii=False))
+            parts = await self.queue.get()
+            self.unsent -= sum(map(len, parts))
+            await self.ws.send_text(b"".join(parts).decode())
 
-    def offer(self, e):
-        """A new event, to each of this connection's subscriptions it matches."""
+    def offer(self, e, data):
+        """A new event, data its JSON, queued for each of this connection's subscriptions it
+        matches: whoever published it does not wait on its readers, and every queue it waits in
+        holds the one copy. A connection UNSENT bytes behind is let go: what waits is dropped and
+        its subscriptions ended, as it is told when it reads on."""
         for sub, filters in list(self.subs.items()):
             if any(nostr.matches(e, f) and ("search" not in f or store.found(e, f["search"]))
                    for f in filters):
-                self.say("EVENT", sub, e)
+                self.queue_up(f'["EVENT",{json.dumps(sub)},'.encode(), data, b"]")
+        if self.unsent > UNSENT:
+            while not self.queue.empty():
+                self.queue.get_nowait()
+            self.unsent = 0
+            for sub in self.subs:
+                self.queue_up(json.dumps(["CLOSED", sub, (
+                    f"error: over {UNSENT} bytes of new events waited unread on this connection:"
+                    " its subscriptions are ended, REQ again")]).encode())
+            self.subs.clear()
 
     async def handle(self, text):
         if len(text.encode()) > MAX_MESSAGE:
-            return self.say("NOTICE", f"invalid: a message is at most {MAX_MESSAGE} bytes")
+            return await self.say("NOTICE",
+                                  f"invalid: a message is at most {MAX_MESSAGE} bytes")
         try:
             message = json.loads(text)
         except ValueError:
             message = None
         if not isinstance(message, list) or not message or not isinstance(message[0], str):
-            return self.say("NOTICE", "invalid: a message is a JSON array, its type first")
+            return await self.say("NOTICE",
+                                  "invalid: a message is a JSON array, its type first")
         kind, args = message[0], message[1:]
         calls = self.relay.calls
         limited = calls.why(wait) if (wait := calls.take(client.get())) else None
         if kind == "EVENT" and len(args) == 1:
             e = args[0]
             ok, why = (False, limited) if limited else await self.relay.publish(e)
-            return self.say("OK", e.get("id") if isinstance(e, dict) else None, ok, why)
+            return await self.say("OK", e.get("id") if isinstance(e, dict) else None, ok, why)
         if kind in ("REQ", "CLOSE") and args and isinstance(sub := args[0], str) \
                 and 0 < len(sub) <= 64:
             if kind == "CLOSE":
@@ -194,21 +216,22 @@ class Connection:
                 return
             filters = args[1:]
             if limited:
-                return self.say("CLOSED", sub, limited)
+                return await self.say("CLOSED", sub, limited)
             if len(filters) > MAX_FILTERS:
-                return self.say("CLOSED", sub, f"invalid: a REQ holds at most {MAX_FILTERS}"
-                                               " filters")
+                return await self.say("CLOSED", sub,
+                                      f"invalid: a REQ holds at most {MAX_FILTERS} filters")
             if why := next(filter(None, map(nostr.filter_problem, filters)), None):
-                return self.say("CLOSED", sub, f"invalid: {why}")
+                return await self.say("CLOSED", sub, f"invalid: {why}")
             if sub not in self.subs and len(self.subs) >= MAX_SUBS:
-                return self.say("CLOSED", sub, f"error: at most {MAX_SUBS} subscriptions open")
+                return await self.say("CLOSED", sub,
+                                      f"error: at most {MAX_SUBS} subscriptions open")
             self.subs[sub] = filters  # first, so nothing new is missed while stored ones load
             sent = set()
             for f in filters:
                 for e in await self.relay.read(store.query, f):
                     if e["id"] not in sent:
                         sent.add(e["id"])
-                        self.say("EVENT", sub, e)
-            return self.say("EOSE", sub)
-        return self.say("NOTICE", limited
-                        or f"invalid: no such message {kind!r} or its arguments wrong")
+                        await self.say("EVENT", sub, e)
+            return await self.say("EOSE", sub)
+        return await self.say("NOTICE", limited
+                              or f"invalid: no such message {kind!r} or its arguments wrong")
