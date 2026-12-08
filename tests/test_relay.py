@@ -129,6 +129,7 @@ def test_nip11_names_the_relay_its_key_and_nips(vouch):
         assert r.headers["access-control-allow-origin"] == "*"
     assert doc["name"] == "Vouch" and doc["pubkey"] == VOUCH.pubkey
     assert {1, 9, 11, 22, 50, 54} <= set(doc["supported_nips"])
+    assert "a public ledger of test VOUCH" in doc["description"]  # it reads no chain
     with urllib.request.urlopen(vouch.url + "/") as r:
         assert "Nostr relay" in r.read().decode()
 

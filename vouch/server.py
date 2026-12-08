@@ -26,7 +26,15 @@ who claims them, under what conditions and from what source. Vouch is a Nostr re
 kind 1 note tagged ["t","vouch"] and ["t","ask"], a topic a NIP-54 article (kind 30818), a
 comment on one NIP-22 (kind 1111). Without Nostr, ask with text alone: answered, not kept. Sign
 an event to have it kept, answered in its thread and open to replies. Its incentives are a public
-ledger of test VOUCH, recomputable from the events: balance, day, shares and owed read it."""
+ledger of {money}: balance, day, shares and owed read it."""
+
+
+def instructions(reader):
+    """What Vouch says it is (MCP's instructions, NIP-11's description): its ledger test VOUCH
+    where it reads no chain."""
+    return INSTRUCTIONS.format(money=f"VOUCH, held by Vouch.sol at {reader.contract} and"
+                               " recomputable from the events and its deposits" if reader else
+                               "test VOUCH, recomputable from the events")
 
 
 class Refused(Exception):
@@ -83,14 +91,19 @@ def calls(relay):
         got = await relay.read(kb.answer_of, event["id"]) if kb.is_ask(event) else None
         return {"id": event["id"], "message": why, **({"vouch": got} if got else {})}
 
+    def money(led):
+        """Which VOUCH a call's amounts are: the contract's on its chain, or test VOUCH."""
+        if led.chain:
+            return {"test": False, "chain": led.chain.id, "contract": relay.chain.contract}
+        return {"test": True}
+
     async def balance(identity: str) -> dict:
-        """An identity's test VOUCH (by its pubkey, hex or npub): its balance, its stake (which
-        weighs its + on a bounty's replies), its shares in each topic and the version each backs,
-        and all it has earned."""
+        """An identity's VOUCH (by its pubkey, hex or npub; test VOUCH where test is true): its
+        balance, its stake (which weighs its + on a bounty's replies), its shares in each topic and
+        the version each backs, and all it has earned."""
         who = _pubkey(identity)
         led = await relay.read(relay.held)
-        on = {"chain": led.chain.id, "contract": relay.chain.contract} if led.chain else {}
-        return {"identity": who, "npub": nostr.npub(who), "test": not on, **on,
+        return {"identity": who, "npub": nostr.npub(who), **money(led),
                 "balance": ledger.as_vouch(led.balance[who]),
                 "staked": ledger.as_vouch(led.staked[who]),
                 "shares": {d: n for d, holders in sorted(led.shares.items())
@@ -101,7 +114,7 @@ def calls(relay):
     async def day(date: str = "") -> dict:
         """A day's awards paid (UTC, YYYY-MM-DD, today when none; today's so far, not yet paid):
         VOUCH awarded, minted as their top-up and burned as fees, and what each reply's author and
-        each topic's editors, talkers and holders earned, in test VOUCH."""
+        each topic's editors, talkers and holders earned (test VOUCH where test is true)."""
         led = await relay.read(relay.held)
         try:
             d = ledger.parse_date(date) if date else ledger.day_of(led.until)
@@ -110,7 +123,7 @@ def calls(relay):
         if (split := led.day(d)) is None:
             raise LookupError(f"no split for {ledger.date(d)}: the ledger runs from its first"
                               " money event to today")
-        return ledger.shown_split(split)
+        return {**ledger.shown_split(split), **money(led)}
 
     async def shares(topic: str) -> dict:
         """A topic's shares (by its name): how many are sold, what the next costs, the VOUCH in
@@ -118,7 +131,7 @@ def calls(relay):
         d = kb.normalize(topic)
         led = await relay.read(relay.held)
         supply = led.supply(d)
-        return {"topic": d, "test": True, "supply": supply,
+        return {"topic": d, **money(led), "supply": supply,
                 "price": ledger.as_vouch(ledger.cost(supply, 1, led.params.share_price)),
                 "reserve": ledger.as_vouch(led.reserve[d]),
                 "holders": {who: n for who, n in led.shares[d].items() if n},
@@ -181,7 +194,7 @@ def _event_id(text):
 
 def info(relay):
     """The relay's NIP-11 document."""
-    return {"name": "Vouch", "description": INSTRUCTIONS.replace("\n", " "),
+    return {"name": "Vouch", "description": instructions(relay.chain).replace("\n", " "),
             "pubkey": relay.pubkey, "software": "https://github.com/lastmeta/Vouch",
             "supported_nips": NIPS,
             "limitation": {"max_message_length": MAX_MESSAGE, "max_subscriptions": MAX_SUBS,
@@ -197,7 +210,7 @@ def app(path=None, secret=None, reader=None):
     relay = Relay(Path(path or db.path()), secret or keys.secret("vouch"),
                   reader or chain.configured())
     served_calls = calls(relay)
-    mcp = MCPServer(name="vouch", title="Vouch", instructions=INSTRUCTIONS)
+    mcp = MCPServer(name="vouch", title="Vouch", instructions=instructions(relay.chain))
     for name, fn in served_calls.items():
         mcp.add_tool(_tool(fn), name=name, description=inspect.getdoc(fn),
                      annotations=ToolAnnotations(readOnlyHint=name in READS),

@@ -14,11 +14,13 @@ from websockets.exceptions import WebSocketException
 from websockets.sync.client import connect
 
 import vouch
-from vouch import chain, db, keys, ledger
+from vouch import chain, cli, db, keys, ledger
 
 BACKUP_S = 26 * 3600  # a daily backup, and two hours' grace
 KEEP = 30  # backups kept, the newest
 STAMP = "%Y%m%d-%H%M%S"  # a backup's folder: when it was made, UTC
+PUBLISHED_S = 16 * 60 + chain.WAIT_S  # after a UTC midnight, by when the day's publish has posted:
+# vouch-publish at 00:16 (services.sh) and its receipt's wait
 
 
 class Error(Exception):
@@ -88,10 +90,33 @@ def answers(port=None):
         return False
 
 
-def check(path, now=None):
-    """What is wrong now, one line each: Vouch not answering, its backup missing or a day old."""
+def unpublished(now=None):
+    """What is wrong with the root Vouch.sol holds, asked of Vouch's relay (its owed call), so of
+    the contract it reads: None when it reads none, or the root is the ledger at the last day's end
+    (chain.day_end), or the day before's till the day's publish has posted (PUBLISHED_S)."""
     now = time.time() if now is None else now
-    problems = [] if answers() else [f"Vouch does not answer on :{vouch.port()}"]
+    try:
+        as_of = cli.post(f"http://127.0.0.1:{vouch.port()}", "owed",
+                         {"address": "0x" + "0" * 40})["as_of"]
+    except cli.Error as e:  # not answering is answers()'s to say
+        return None if e.status is None or str(e) == ledger.NO_CHAIN else str(e)
+    end = chain.day_end(now)
+    due = [ledger.date(ledger.day_of(end))]
+    if now - end - 1 < PUBLISHED_S:
+        due.append(ledger.date(ledger.day_of(end) - 1))
+    if as_of in due:
+        return None
+    return f"Vouch.sol holds the ledger at {as_of}'s end, not {due[0]}'s: not published since"
+
+
+def check(path, now=None):
+    """What is wrong now, one line each: Vouch not answering, its backup missing or a day old, and
+    where it reads a contract, the root there not the last day's ledger."""
+    now = time.time() if now is None else now
+    if answers():
+        problems = [why] if (why := unpublished(now)) else []
+    else:
+        problems = [f"Vouch does not answer on :{vouch.port()}"]
     if not (made := made_backups(path)):
         problems.append("No backup yet")
     elif (old := now - made[-1][0]) > BACKUP_S:

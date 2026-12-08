@@ -533,9 +533,9 @@ def apply(led, w, e, day):
 
 
 def shown_split(split):
-    """A day's split as JSON shows it: amounts in VOUCH, test VOUCH said."""
+    """A day's split as JSON shows it: amounts in VOUCH."""
     v = as_vouch
-    return {"date": split["date"], "final": split["final"], "test": True,
+    return {"date": split["date"], "final": split["final"],
             **{k: v(split[k]) for k in ("awarded", "minted", "burned", "allowance", "paid")},
             "replies": {who: v(n) for who, n in split["replies"].items()},
             "topics": [{"topic": t["topic"], "awarded": v(t["awarded"]), "paid": v(t["paid"]),

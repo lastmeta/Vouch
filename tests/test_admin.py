@@ -18,10 +18,12 @@ REPO = Path(__file__).parent.parent
 
 @pytest.fixture
 def index(tmp_path, monkeypatch):
-    """The events' file as VOUCH_DB names it, not made yet; Vouch stopped unless a test says."""
+    """The events' file as VOUCH_DB names it, not made yet; Vouch stopped unless a test says, and
+    reading no chain."""
     path = tmp_path / "vouch" / "events.db"
     monkeypatch.setenv("VOUCH_DB", str(path))
     monkeypatch.setattr(admin, "answers", lambda port=None: False)
+    monkeypatch.setattr(admin, "unpublished", lambda now=None: None)
     return path
 
 
@@ -88,6 +90,11 @@ def test_check_names_vouch_not_answering_and_a_backup_missing_or_a_day_old(index
     monkeypatch.setattr(admin, "answers", lambda port=None: True)
     assert admin.check(index, now=T + 26 * 3600) == []
     assert admin.check(index, now=T + 27 * 3600) == ["The newest backup is 27 h old"]
+
+
+def test_the_check_asks_nothing_of_a_chain_where_vouch_reads_none(vouch, monkeypatch):
+    monkeypatch.setenv("VOUCH_PORT", str(vouch.port))
+    assert admin.unpublished() is None
 
 
 def test_the_cli_check_prints_each_problem_or_nothing(index, monkeypatch, capsys):

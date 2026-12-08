@@ -180,6 +180,7 @@ def test_the_relay_reading_a_contract_refuses_a_grant_and_takes_a_withdraw_withi
     vouch = Served(store(tmp_path), chain.Reader(url, contract, start, confirmations=0, fresh_s=0))
     try:
         ws = vouch.ws()
+        assert ws.publish(ann.topic("fred", "US macro series", at=now))[2]
         said = ws.publish(VOUCH.sign(GRANT, "", ledger.granting(ann.pubkey, UNIT)))
         assert said[2] is False and "VOUCH comes in by deposit to Vouch.sol" in said[3]
         out = ann.sign(WITHDRAW, "", ledger.withdrawing(31337, address(ann), 20 * UNIT))
@@ -188,10 +189,20 @@ def test_the_relay_reading_a_contract_refuses_a_grant_and_takes_a_withdraw_withi
                                                                     31 * UNIT)))
         assert said[2] is False and "balance" in said[3]
         ws.close()
-        body = json.dumps({"identity": ann.pubkey}).encode()
+
+        def call(name, **args):
+            with urllib.request.urlopen(urllib.request.Request(
+                    f"{vouch.url}/api/{name}", json.dumps(args).encode(),
+                    {"Content-Type": "application/json"})) as r:
+                return json.load(r)
+        assert call("balance", identity=ann.pubkey)["balance"] == 30
+        for said in (call("balance", identity=ann.pubkey), call("day"), call("shares", topic="fred")):
+            assert (said["test"], said["chain"], said["contract"]) == (False, 31337, contract.lower())
         with urllib.request.urlopen(urllib.request.Request(
-                f"{vouch.url}/api/balance", body, {"Content-Type": "application/json"})) as r:
-            assert json.load(r)["balance"] == 30
+                vouch.url + "/", headers={"accept": "application/nostr+json"})) as r:
+            said = json.load(r)["description"]
+        assert f"a public ledger of VOUCH, held by Vouch.sol at {contract.lower()}" in said
+        assert "test VOUCH" not in said
     finally:
         vouch.stop()
 
@@ -351,6 +362,32 @@ def test_the_publish_job_publishes_where_a_contract_is_named_and_says_what_it_di
     assert code == 0 and re.fullmatch(f"Published the ledger at {day}'s end: 0x[0-9a-f]{{64}}",
                                       said)
     assert publish() == (0, f"Vouch.sol holds the ledger at {day}'s end already")
+
+
+def test_the_check_names_a_root_on_chain_that_is_not_the_last_days_ledger(history, monkeypatch):
+    """admin check asks the relay's owed call, so it reads the contract the relay reads: a root of
+    the day before the last day's end is a problem once the day's publish has had its time."""
+    url, contract, path, start, end, now = history
+    at(url, end + 1)
+    chain.rpc(url, "anvil_mine", hex(1))
+    reader = chain.Reader(url, contract, start, confirmations=0, fresh_s=0)
+    params, on = reader.read(path)
+    with db.connect(path) as c:  # the ledger at the end of the day before E's
+        assert chain.publish(url, contract, key(VOUCH), ledger.state(c, VOUCH.pubkey, end - DAY,
+                                                                     params, on))
+    vouch = Served(path, reader)
+    monkeypatch.setenv("VOUCH_PORT", str(vouch.port))
+    try:
+        day, before = ledger.date(ledger.day_of(end)), ledger.date(ledger.day_of(end) - 1)
+        stale = f"Vouch.sol holds the ledger at {before}'s end, not {day}'s: not published since"
+        assert admin.unpublished(end + 1 + 16 * 60) is None  # 00:16 UTC: its publish is running
+        late = end + 1 + admin.PUBLISHED_S
+        admin.backup(path, now=late)
+        assert admin.check(path, now=late) == [stale]
+        assert chain.publish_day(reader, path, key(VOUCH), now)
+        assert admin.check(path, now=late) == []
+    finally:
+        vouch.stop()
 
 
 @pytest.fixture
