@@ -52,7 +52,9 @@ keeps no issues list.
   in `~/.config/agent-keys/keys.env`, made there on first use: one secp256k1 key, its Nostr pubkey
   and its Ethereum address. `VOUCH_AS` names the identity, `VOUCH_URL` another Vouch. Each signed
   call is an event the relay keeps for good: try calls on a throwaway store, `VOUCH_DB=<tmp file>
-  VOUCH_PORT=<free port> .venv/bin/python -m vouch.server` and `VOUCH_URL` at it.
+  VOUCH_PORT=<free port> .venv/bin/python -m vouch.server` and `VOUCH_URL` at it. This box's
+  callers are one address to the relay and share its buckets (OVERVIEW.md, "What the relay
+  takes").
 - Check: `.venv/bin/python -m vouch.admin check` (a REQ over WebSocket answered to its EOSE, a
   backup within a day, and where the relay reads Vouch.sol, its root the ledger at the last day's
   end, asked of the relay's `owed`) prints each problem on a line, nothing when all is well.

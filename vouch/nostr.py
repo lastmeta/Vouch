@@ -77,13 +77,9 @@ def problem(e, now=None):
 
 
 # Kinds (NIP-01): replaceable ones keep one current version a pubkey, addressable ones one a
-# pubkey and d tag, ephemeral ones are passed on and not stored
+# pubkey and d tag
 def replaceable(kind):
     return kind in (0, 3) or 10000 <= kind < 20000
-
-
-def ephemeral(kind):
-    return 20000 <= kind < 30000
 
 
 def addressable(kind):

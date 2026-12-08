@@ -25,12 +25,10 @@ LINKED = re.compile(r"\]\([^)\s]*\)|^\[[^\]\n]+\]:[ \t]*\S+[ \t]*$", re.M)  # a 
 
 def accept(c, e):
     """(ok, message, kept) for an event sent to the relay, as its OK message says it, kept true
-    when it is new and stored. An ephemeral event is ok and passed on, never kept."""
+    when it is new and stored."""
     if why := nostr.problem(e):
         return False, f"invalid: {why}", False
     e = {k: e[k] for k in nostr.FIELDS}
-    if nostr.ephemeral(e["kind"]):
-        return True, "", False
     if c.execute("select 1 from events where id = ?", (e["id"],)).fetchone():
         return True, "duplicate: already have this event", False
     d = (nostr.tag(e, "d") or "") if nostr.addressable(e["kind"]) else None

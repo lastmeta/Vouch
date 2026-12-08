@@ -4,6 +4,7 @@ streamable HTTP) and the same call as JSON at POST /api/<call>, on the SDK's one
 `python -m vouch.server`, as services.sh does."""
 import inspect
 import json
+import math
 import re
 from pathlib import Path
 
@@ -16,7 +17,7 @@ from starlette.responses import JSONResponse, PlainTextResponse
 from starlette.routing import WebSocketRoute
 
 from vouch import chain, db, kb, keys, ledger, nostr, port, store
-from vouch.relay import MAX_MESSAGE, MAX_SUBS, Relay
+from vouch.relay import MAX_MESSAGE, MAX_SUBS, Relay, address, client
 
 NIPS = [1, 9, 10, 11, 22, 25, 50, 54]
 READS = ("search", "topic", "thread", "balance", "day", "shares", "owed")
@@ -199,7 +200,7 @@ def info(relay):
             "supported_nips": NIPS,
             "limitation": {"max_message_length": MAX_MESSAGE, "max_subscriptions": MAX_SUBS,
                            "max_limit": store.MAX_LIMIT, "auth_required": False,
-                           "payment_required": False, "restricted_writes": False}}
+                           "payment_required": False, "restricted_writes": True}}  # its kinds
 
 
 def app(path=None, secret=None, reader=None, near=None):
@@ -240,7 +241,8 @@ def app(path=None, secret=None, reader=None, near=None):
             return JSONResponse({"error": f"a call's body is a JSON object of its arguments:"
                                           f" {e}"}, 400)
         except Refused as e:
-            return JSONResponse({"error": str(e)}, 400)
+            return JSONResponse({"error": str(e)},
+                                429 if str(e).startswith("rate-limited:") else 400)
         except LookupError as e:
             return JSONResponse({"error": str(e)}, 404)
 
@@ -251,7 +253,25 @@ def app(path=None, secret=None, reader=None, near=None):
                                          enable_dns_rebinding_protection=False))
     served.routes.append(WebSocketRoute("/", relay.serve))
     served.add_middleware(RequestBodyLimitMiddleware, max_body_size=MAX_MESSAGE)  # /api's too
+    served.add_middleware(Bounded, relay=relay)
     return served
+
+
+class Bounded:
+    """Each HTTP call takes one of its address's requests (OVERVIEW.md, "What the relay takes"):
+    none left, HTTP 429 with Retry-After. The address is then the one served (relay.client), so
+    an event the call publishes takes one of its events."""
+    def __init__(self, app, relay):
+        self.app, self.relay = app, relay
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http":
+            client.set(scope.get("client") and address(scope["client"][0]))
+            if wait := self.relay.calls.take(client.get()):
+                refused = JSONResponse({"error": self.relay.calls.why(wait)}, 429,
+                                       {"retry-after": str(math.ceil(wait))})
+                return await refused(scope, receive, send)
+        await self.app(scope, receive, send)
 
 
 def _tool(fn):

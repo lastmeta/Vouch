@@ -1,10 +1,23 @@
-"""The relay over a real WebSocket, as any Nostr client speaks to it (NIP-01, 09, 11, 50)."""
+"""The relay over a real WebSocket, as any Nostr client speaks to it (NIP-01, 09, 11, 50), and
+what it takes of one address (OVERVIEW.md, "What the relay takes")."""
 import json
 import sqlite3
 import time
 import urllib.request
 
+import pytest
+from websockets.exceptions import InvalidStatus
+
+from vouch import relay
 from conftest import VOUCH
+
+
+@pytest.fixture
+def tight(monkeypatch):
+    """The relay's bounds made small; named before vouch, so set before the relay starts."""
+    monkeypatch.setattr(relay, "WRITES", (3, 60))
+    monkeypatch.setattr(relay, "CALLS", (6, 30))
+    monkeypatch.setattr(relay, "CONNECTIONS", 2)
 
 
 def test_an_event_is_kept_and_a_req_gives_it_then_eose(client, ann):
@@ -130,15 +143,72 @@ def test_nip11_names_the_relay_its_key_and_nips(vouch):
     assert doc["name"] == "Vouch" and doc["pubkey"] == VOUCH.pubkey
     assert {1, 9, 11, 22, 50, 54} <= set(doc["supported_nips"])
     assert "a public ledger of test VOUCH" in doc["description"]  # it reads no chain
+    assert doc["limitation"] == {
+        "max_message_length": 128 * 1024, "max_subscriptions": 20, "max_limit": 500,
+        "auth_required": False, "payment_required": False, "restricted_writes": True}
     with urllib.request.urlopen(vouch.url + "/") as r:
         assert "Nostr relay" in r.read().decode()
 
 
-def test_an_ephemeral_event_is_passed_on_never_kept(vouch, client, ann):
-    client.req("e", {"kinds": [20001]})
-    other = vouch.ws()
-    e = ann.sign(20001, "now only", at=int(time.time()))
-    assert other.publish(e)[2] is True
-    assert client.read() == ["EVENT", "e", e]
-    assert other.req("again", {"kinds": [20001]}) == []
+def test_a_kind_not_vouchs_own_is_blocked_and_not_kept(client, ann):
+    for kind in (3, 4, 10002, 20001, 30023):
+        e = ann.sign(kind, "not Vouch's conversation")
+        said = client.publish(e)
+        assert said[:3] == ["OK", e["id"], False] and said[3].startswith("blocked: "), said
+    assert client.req("s", {"authors": [ann.pubkey]}) == []
+
+
+def test_an_addresss_bucket_of_events_then_rate_limited(tight, vouch, client, ann):
+    for n in range(3):
+        assert client.publish(ann.sign(1, f"n{n}"))[2] is True
+    other, late = vouch.ws(), ann.sign(1, "one more")  # the same address on another connection
+    assert other.publish(late) == ["OK", late["id"], False, "rate-limited: an address's 3 events"
+                                   " are taken, one comes back each 60 s: again in 60 s"]
+    assert client.req("s", {"ids": [late["id"]]}) == []
     other.close()
+
+
+def test_an_addresss_bucket_of_requests_then_rate_limited(tight, client, ann):
+    why = "rate-limited: an address's 6 requests are taken, one comes back each 30 s: again in 30 s"
+    for n in range(6):
+        client.send("CLOSE", f"none{n}")  # each a message, none answered
+    client.send("REQ", "s", {})
+    assert client.read() == ["CLOSED", "s", why]
+    e = ann.sign(1, "not read")
+    assert client.publish(e) == ["OK", e["id"], False, why]
+    client.send("PING")
+    assert client.read() == ["NOTICE", why]
+
+
+def test_a_bucket_is_one_addresss_and_fills_again():
+    b = relay.Buckets("events", 2, 60)
+    assert [b.take("203.0.113.9", now=0) for _ in range(3)] == [0, 0, 60]
+    assert b.take("203.0.113.10", now=0) == 0
+    assert b.take("203.0.113.9", now=59) == 1 and b.take("203.0.113.9", now=60) == 0
+    assert b.take(None, now=0) == 0 and None not in b.full  # this process's own caller
+    b.take("198.51.100.1", now=1000)  # by now the others' are full again, and forgotten
+    assert set(b.full) == {"198.51.100.1"}
+    assert relay.address("203.0.113.9") == "203.0.113.9"
+    assert relay.address("2001:db8:1:2:aaaa::1") == relay.address("2001:db8:1:2:bbbb::2") \
+        != relay.address("2001:db8:1:3::1")
+
+
+def test_an_address_holds_so_many_connections(tight, vouch):
+    held = [vouch.ws(), vouch.ws()]
+    with pytest.raises(InvalidStatus):
+        vouch.ws()
+    held.pop().close()
+    for _ in range(100):  # once the relay has seen it close
+        try:
+            held.append(vouch.ws())
+            break
+        except InvalidStatus:
+            time.sleep(0.05)
+    assert len(held) == 2 and held[1].req("s", {}) == []
+    for c in held:
+        c.close()
+
+
+def test_a_req_holds_so_many_filters(client):
+    client.send("REQ", "many", *[{"kinds": [1]}] * 11)
+    assert client.read() == ["CLOSED", "many", "invalid: a REQ holds at most 10 filters"]

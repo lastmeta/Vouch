@@ -10,7 +10,7 @@ from starlette.testclient import TestClient
 
 import time
 
-from vouch import ledger, nostr, server
+from vouch import ledger, nostr, relay, server
 from vouch.ledger import AWARD, BACK, BOUNTY, BUY, GRANT, STAKE, UNIT
 from conftest import VOUCH
 
@@ -143,3 +143,24 @@ def test_the_ledger_read_by_balance_day_and_shares(api, ann, bob):
     assert api.api("day", {"date": "1999-01-01"})[0] == 404
     assert api.api("day", {"date": "yesterday"}) == (400, {"error": "day: a date is YYYY-MM-DD"})
     assert api.api("balance", {"identity": "ann"})[0] == 400
+
+
+def test_past_an_addresss_buckets_a_write_is_refused_and_a_call_429(tmp_path, monkeypatch, ann):
+    """What the relay takes of one address holds over MCP and JSON as over the WebSocket: MCP's
+    calls come from one address here (the transport's), JSON's from another (the test client's)."""
+    monkeypatch.setattr(relay, "WRITES", (2, 60))
+    monkeypatch.setattr(relay, "CALLS", (30, 30))
+    s = Served(tmp_path / "events.db")
+    notes = iter(ann.sign(1, f"n{n}", [["t", "vouch"]]) for n in range(6))
+    with s.http:
+        assert [s.ok("publish", event=next(notes))["message"] for _ in range(2)] == ["", ""]
+        text, error = s.tool("publish", event=next(notes))
+        assert error and text.startswith("rate-limited: an address's 2 events are taken"), text
+        assert [s.api("publish", {"event": next(notes)})[0] for _ in range(2)] == [200, 200]
+        code, said = s.api("publish", {"event": next(notes)})
+        assert code == 429 and said["error"].startswith("rate-limited: an address's 2 events")
+        assert {s.api("search", {"query": "n1"})[0] for _ in range(27)} == {200}
+        r = s.http.post("/api/search", json={"query": "n1"})
+        assert r.status_code == 429 and r.headers["retry-after"] == "30"
+        assert r.json() == {"error": "rate-limited: an address's 30 requests are taken, one"
+                                     " comes back each 30 s: again in 30 s"}
