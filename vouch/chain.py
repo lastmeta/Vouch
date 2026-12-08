@@ -27,8 +27,7 @@ LOCAL = 31337  # anvil's chain id: Vouch's chain on this box (services.sh's vouc
 FRESH_S = 2  # Base's block time: a read within it of the last reads no blocks
 LOOKBACK_DAYS = 7  # day ends a root is looked for at; published daily, it is of the last or the one
 # before
-PUBLIC_RPC = {84532: "https://sepolia.base.org", LOCAL: "http://127.0.0.1:8547"}  # a chain's
-# public RPC (Base's docs; vouch-chain's on this box), VOUCH_RPC's default for the CLI's
+RPC = {LOCAL: "http://127.0.0.1:8547"}  # a chain's RPC, VOUCH_RPC's default for the CLI's
 # transactions
 
 

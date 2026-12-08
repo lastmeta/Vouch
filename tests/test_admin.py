@@ -184,7 +184,7 @@ def test_vouchs_chain_keeps_its_state_and_starts_again_when_it_dies(tmp_path):
     run, started = services(tmp_path)
     anvil = ("anvil --port 8547 --mixed-mining --block-time 300 --state /shared/vouch/chain.json"
              " --state-interval 30 -q")
-    assert chain.PUBLIC_RPC[chain.LOCAL] == "http://127.0.0.1:8547"
+    assert chain.RPC[chain.LOCAL] == "http://127.0.0.1:8547"
     assert run(started["vouch-chain"]) == [anvil, "sleep 5", anvil, "sleep 5"]
 
 

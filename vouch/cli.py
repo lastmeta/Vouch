@@ -192,9 +192,9 @@ def on_chain(pubkey):
 
 
 def transact(id, secret, contract, signature, *args):
-    """A transaction to the contract signed by secret, sent on chain id's RPC (VOUCH_RPC, else its
-    public one) and mined; its hash."""
-    if not (at := os.environ.get("VOUCH_RPC") or chain.PUBLIC_RPC.get(id)):
+    """A transaction to the contract signed by secret, sent on chain id's RPC (VOUCH_RPC, else
+    chain.RPC's) and mined; its hash."""
+    if not (at := os.environ.get("VOUCH_RPC") or chain.RPC.get(id)):
         raise Error(f"name chain {id}'s RPC: VOUCH_RPC")
     try:
         return chain.send(at, secret, contract, chain.calldata(signature, *args))

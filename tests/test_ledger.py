@@ -47,7 +47,7 @@ def asked(asker, at=T + 10):
     return [asker.ask("which macro data?", at), grant(asker, 110 * UNIT, at)]
 
 
-CHAIN = 84532  # Base Sepolia's id, these tests' contract's chain
+CHAIN = 31337  # these tests' contract's chain, vouch-chain's id (chain.LOCAL)
 
 
 def on_chain(*deposits, first=D0):
