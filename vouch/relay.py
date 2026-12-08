@@ -1,7 +1,8 @@
 """Vouch's relay (NIP-01 over WebSocket): EVENT answered by OK, REQ by the stored events that
 match and EOSE, then each new match pushed live till CLOSE; an ask answered at once by Vouch's
-own key (kb.answer); a money event refused when the ledger would refuse it (ledger.refusal). One
-Relay serves every connection, the WebSocket's and the JSON API's."""
+own key (kb.answer); a money event refused when the ledger would refuse it (ledger.refusal), the
+ledger with Vouch.sol's deposits when a chain.Reader is given, else of test VOUCH. One Relay
+serves every connection, the WebSocket's and the JSON API's."""
 import asyncio
 import json
 import threading
@@ -17,23 +18,33 @@ MAX_MESSAGE = 512 * 1024  # bytes of one message from a client
 
 
 class Relay:
-    def __init__(self, path, secret):
-        self.path, self.secret = path, secret
+    def __init__(self, path, secret, chain=None):
+        self.path, self.secret, self.chain = path, secret, chain
         self.pubkey = nostr.pubkey(secret)
         self.listeners = set()
         self.lock = threading.Lock()  # one write at a time: a version's supersession is atomic
         db.init(path)
 
+    def onchain(self):
+        """The ledger's params and chain: the contract's, read up to date, or test VOUCH's."""
+        return self.chain.read(self.path) if self.chain else (ledger.PARAMS, None)
+
+    def held(self, c):
+        """The ledger now: c's events, with the contract's deposits when a chain is read."""
+        return ledger.state(c, self.pubkey, None, *self.onchain())
+
     def _accept(self, e):
+        params, on = self.onchain()  # before the store is written: the reader keeps its deposits
         with self.lock, db.connect(self.path) as c:
             if isinstance(e, dict) and e.get("kind") in ledger.KINDS and not nostr.problem(e) \
-                    and (why := ledger.refusal(c, e, self.pubkey)):
+                    and (why := ledger.refusal(c, e, self.pubkey, None, params, on)):
                 return False, f"invalid: {why}", []
             ok, why, kept = store.accept(c, e)
             made = [{k: e[k] for k in nostr.FIELDS}] \
                 if ok and (kept or nostr.ephemeral(e["kind"])) else []
             if kept and kb.is_ask(e) and store.get(c, e["id"]):
-                made.append(kb.answer(c, e, self.secret))
+                made.append(kb.answer(c, e, self.secret, held=ledger.state(
+                    c, self.pubkey, None, params, on)))
         return ok, why, made
 
     async def publish(self, e):

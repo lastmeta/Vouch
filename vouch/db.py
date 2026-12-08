@@ -1,4 +1,5 @@
-"""SQLite: every event as its author signed it, kept whole, and what the relay derived from them.
+"""SQLite: every event as its author signed it, kept whole, what the relay derived from them and
+what it read of Vouch.sol's chain (vouch/chain.py).
 The old design's index (/shared/vouch/vouch.db) is left as it was, its record."""
 import os
 import sqlite3
@@ -46,6 +47,19 @@ create table if not exists served (     -- the topics an answer named, best firs
     version text not null references events(id),  -- the version shown then
     score real not null,                -- BM25, higher better
     primary key (ask, rank)
+);
+create table if not exists deposits (   -- each Deposited log of Vouch.sol read: VOUCH in
+    contract text not null,             -- its address, lowercase
+    block integer not null,
+    log integer not null,               -- its index in the block
+    identity text not null,             -- the Nostr key credited, hex
+    amount integer not null,            -- micro-VOUCH
+    at integer not null,                -- its block's time
+    primary key (contract, block, log)
+);
+create table if not exists chain_read ( -- the block each contract's logs are read to
+    contract text primary key,
+    block integer not null
 );
 """
 

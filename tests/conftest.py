@@ -69,10 +69,11 @@ def keyfile(tmp_path, monkeypatch):
 
 
 class Served:
-    """Vouch served for real, on a free port of 127.0.0.1, as services.sh serves it."""
-    def __init__(self, path):
+    """Vouch served for real, on a free port of 127.0.0.1, as services.sh serves it, its ledger
+    reading the contract reader reads when one is given."""
+    def __init__(self, path, reader=None):
         self.path = path
-        self.app = server.app(path, VOUCH.secret)
+        self.app = server.app(path, VOUCH.secret, reader)
         self.server = uvicorn.Server(uvicorn.Config(
             self.app, host="127.0.0.1", port=0, log_level="warning", ws="websockets-sansio",
             ws_max_size=MAX_MESSAGE))

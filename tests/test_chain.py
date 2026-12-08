@@ -1,21 +1,24 @@
 """Vouch.sol read and published (vouch/chain.py): the root of what each address is owed,
 OpenZeppelin's StandardMerkleTree byte for byte, and the ledger on the chain proved against the
-contract on a private anvil: deployed by its script, deposits credited from its logs, the ledger's
-totals and root published by Vouch's key, and withdrawals claimed with their proofs."""
+contract on a private anvil: deployed by its script, deposits read from its logs in windows and
+kept, the relay reading them, the ledger's totals and root published by Vouch's key, and
+withdrawals claimed with their proofs."""
+import json
 import os
 import re
 import socket
 import subprocess
 import time
+import urllib.request
 from pathlib import Path
 
 import pytest
 from eth_account import Account
 from eth_utils import keccak
 
-from vouch import chain, ledger
-from vouch.ledger import AWARD, BOUNTY, DAY, UNIT, WITHDRAW
-from conftest import VOUCH, Who
+from vouch import chain, db, ledger
+from vouch.ledger import AWARD, BOUNTY, DAY, GRANT, UNIT, WITHDRAW
+from conftest import VOUCH, Served, Who
 
 FOUNDRY = Path.home() / ".foundry/bin"
 CONTRACTS = Path(__file__).resolve().parent.parent / "contracts"
@@ -113,8 +116,87 @@ def balance(url, contract, of):
     return chain.call(url, contract, "balanceOf(address)", of)[0]
 
 
+def store(tmp_path):
+    path = tmp_path / "events.db"
+    db.init(path)
+    return path
+
+
+def put(url, by, contract, who, n):
+    """VOUCH deposited by by for who's Nostr key."""
+    chain.send(url, key(by), contract, chain.calldata(
+        "deposit(bytes32,uint256)", bytes.fromhex(who.pubkey), n))
+
+
+def head(url):
+    return int(chain.rpc(url, "eth_blockNumber"), 16)
+
+
+def test_deposits_are_read_from_the_start_block_in_windows_and_kept_so_a_read_takes_new_blocks(
+        anvil, tmp_path, monkeypatch, ann, bob, carl):
+    url, depositor, path = anvil, Who("depositor"), store(tmp_path)
+    chain.rpc(url, "anvil_setBalance", address(depositor), hex(10**18))
+    chain.rpc(url, "anvil_mine", hex(5))  # blocks before the deploy, never read
+    contract = deploy(url, depositor, emission=UNIT, cap=10**6 * UNIT, reserve=1000 * UNIT,
+                      reserve_to=address(depositor), publisher=address(VOUCH))
+    start = head(url)
+    put(url, depositor, contract, ann, 1)
+    chain.rpc(url, "anvil_mine", hex(4))
+    put(url, depositor, contract, bob, 2)  # the head: within confirmations, not read yet
+    ranges, rpc = [], chain.rpc
+
+    def spy(at, method, *params):
+        if method == "eth_getLogs":
+            ranges.append((int(params[0]["fromBlock"], 16), int(params[0]["toBlock"], 16)))
+        return rpc(at, method, *params)
+    monkeypatch.setattr(chain, "rpc", spy)
+
+    reader = chain.Reader(url, contract, start, confirmations=1, window=3, fresh_s=0)
+    assert [d.identity for d in reader.read(path)[1].deposits] == [ann.pubkey]
+    assert ranges == [(start, start + 2), (start + 3, start + 5)]
+    rpc(url, "anvil_mine", hex(1))
+    assert [d.identity for d in reader.read(path)[1].deposits] == [ann.pubkey, bob.pubkey]
+    assert ranges[2:] == [(start + 6, start + 6)]
+
+    restarted = chain.Reader(url, contract, start, confirmations=1, window=3, fresh_s=60)
+    _, on = restarted.read(path)  # from the store: no block read twice
+    assert ranges[3:] == [] and on == reader.read(path)[1]
+    put(url, depositor, contract, carl, 3)
+    rpc(url, "anvil_mine", hex(1))
+    assert restarted.read(path)[1] == on and ranges[3:] == []  # within fresh_s: none read
+
+
+def test_the_relay_reading_a_contract_refuses_a_grant_and_takes_a_withdraw_within_a_deposit(
+        anvil, tmp_path, ann):
+    url, depositor, now = anvil, Who("depositor"), int(time.time())
+    chain.rpc(url, "anvil_setBalance", address(depositor), hex(10**18))
+    at(url, now - 60)  # the relay's clock is this box's
+    contract = deploy(url, depositor, emission=UNIT, cap=10**6 * UNIT, reserve=1000 * UNIT,
+                      reserve_to=address(depositor), publisher=address(VOUCH))
+    start = head(url)
+    at(url, now - 30)
+    put(url, depositor, contract, ann, 50 * UNIT)
+    vouch = Served(store(tmp_path), chain.Reader(url, contract, start, confirmations=0, fresh_s=0))
+    try:
+        ws = vouch.ws()
+        said = ws.publish(VOUCH.sign(GRANT, "", ledger.granting(ann.pubkey, UNIT)))
+        assert said[2] is False and "VOUCH comes in by deposit to Vouch.sol" in said[3]
+        out = ann.sign(WITHDRAW, "", ledger.withdrawing(31337, address(ann), 20 * UNIT))
+        assert ws.publish(out) == ["OK", out["id"], True, ""]
+        said = ws.publish(ann.sign(WITHDRAW, "", ledger.withdrawing(31337, address(ann),
+                                                                    31 * UNIT)))
+        assert said[2] is False and "balance" in said[3]
+        ws.close()
+        body = json.dumps({"identity": ann.pubkey}).encode()
+        with urllib.request.urlopen(urllib.request.Request(
+                f"{vouch.url}/api/balance", body, {"Content-Type": "application/json"})) as r:
+            assert json.load(r)["balance"] == 30
+    finally:
+        vouch.stop()
+
+
 def test_the_ledger_on_the_chain_credits_deposits_publishes_its_root_and_pays_claims(anvil, ann,
-                                                                                    bob):
+                                                                                    bob, tmp_path):
     url, depositor = anvil, Who("depositor")
     for who in (depositor, VOUCH):  # gas
         chain.rpc(url, "anvil_setBalance", address(who), hex(10**18))
@@ -124,9 +206,8 @@ def test_the_ledger_on_the_chain_credits_deposits_publishes_its_root_and_pays_cl
                       publisher=address(VOUCH))
     for who, n, t in ((ann, 120, T + 2000), (bob, 5, T + 2001)):
         at(url, t)
-        chain.send(url, key(depositor), contract, chain.calldata(
-            "deposit(bytes32,uint256)", bytes.fromhex(who.pubkey), n * UNIT))
-    params, on = chain.read(url, contract)
+        put(url, depositor, contract, who, n * UNIT)
+    params, on = chain.Reader(url, contract, confirmations=0).read(store(tmp_path))
     assert (params.emission, params.cap, params.reserve) == (1000 * UNIT, 10**6 * UNIT, 1000 * UNIT)
     assert (on.id, on.first_day) == (31337, D0) and on.deposits == (
         ledger.Deposit(ann.pubkey, 120 * UNIT, T + 2000),

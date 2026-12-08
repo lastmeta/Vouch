@@ -13,7 +13,7 @@ from pydantic import validate_call
 from starlette.responses import JSONResponse, PlainTextResponse
 from starlette.routing import WebSocketRoute
 
-from vouch import db, kb, keys, ledger, nostr, port, store
+from vouch import chain, db, kb, keys, ledger, nostr, port, store
 from vouch.relay import MAX_MESSAGE, MAX_SUBS, Relay
 
 NIPS = [1, 9, 10, 11, 22, 25, 50, 54]
@@ -41,7 +41,7 @@ def calls(relay):
         if event is None:
             if not text.strip():
                 raise Refused("ask: text, or event, your signed ask")
-            topics = await relay.read(lambda c: kb.match(c, text, held(c)))
+            topics = await relay.read(lambda c: kb.match(c, text, relay.held(c)))
             return {"ask": None, "answer": None, "text": kb.answer_text(topics), "topics": topics}
         if why := nostr.problem(event):
             raise Refused(f"invalid: {why}")
@@ -62,7 +62,7 @@ def calls(relay):
     async def topic(name: str) -> dict:
         """A topic by its name (normalized as NIP-54 says): the version shown, every version with
         its author and how many reacted + to it, and the comments on it."""
-        if (found := await relay.read(lambda c: kb.topic(c, name, held(c)))) is None:
+        if (found := await relay.read(lambda c: kb.topic(c, name, relay.held(c)))) is None:
             raise LookupError(f"no topic {kb.normalize(name)!r} yet")
         return found
 
@@ -86,7 +86,7 @@ def calls(relay):
         weighs its + on a bounty's replies), its shares in each topic and the version each backs,
         and all it has earned."""
         who = _pubkey(identity)
-        led = await relay.read(held)
+        led = await relay.read(relay.held)
         return {"identity": who, "npub": nostr.npub(who), "test": True,
                 "balance": ledger.as_vouch(led.balance[who]),
                 "staked": ledger.as_vouch(led.staked[who]),
@@ -99,7 +99,7 @@ def calls(relay):
         """A day's awards paid (UTC, YYYY-MM-DD, today when none; today's so far, not yet paid):
         VOUCH awarded, minted as their top-up and burned as fees, and what each reply's author and
         each topic's editors, talkers and holders earned, in test VOUCH."""
-        led = await relay.read(held)
+        led = await relay.read(relay.held)
         try:
             d = ledger.parse_date(date) if date else ledger.day_of(led.until)
         except ValueError:
@@ -113,16 +113,13 @@ def calls(relay):
         """A topic's shares (by its name): how many are sold, what the next costs, the VOUCH in
         its curve, each holder's and the shares behind each version, the most backed shown."""
         d = kb.normalize(topic)
-        led = await relay.read(held)
+        led = await relay.read(relay.held)
         supply = led.supply(d)
         return {"topic": d, "test": True, "supply": supply,
                 "price": ledger.as_vouch(ledger.cost(supply, 1, led.params.share_price)),
                 "reserve": ledger.as_vouch(led.reserve[d]),
                 "holders": {who: n for who, n in led.shares[d].items() if n},
                 "backing": led.backing(d)}
-
-    def held(c):
-        return ledger.state(c, relay.pubkey)
 
     async def _publish(event):
         ok, why = await relay.publish(event)
@@ -162,10 +159,13 @@ def info(relay):
                            "payment_required": False, "restricted_writes": False}}
 
 
-def app(path=None, secret=None):
+def app(path=None, secret=None, reader=None):
     """Vouch on the events at path (db.path() when none, made if new), answering asks with
-    secret's key (Vouch's own, VOUCH_KEY_VOUCH, when none): / the relay, /mcp and /api/<call>."""
-    relay = Relay(Path(path or db.path()), secret or keys.secret("vouch"))
+    secret's key (Vouch's own, VOUCH_KEY_VOUCH, when none), its ledger reading the contract
+    reader reads (the environment's, chain.configured(), when none): / the relay, /mcp and
+    /api/<call>."""
+    relay = Relay(Path(path or db.path()), secret or keys.secret("vouch"),
+                  reader or chain.configured())
     served_calls = calls(relay)
     mcp = MCPServer(name="vouch", title="Vouch", instructions=INSTRUCTIONS)
     for name, fn in served_calls.items():

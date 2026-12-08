@@ -1,8 +1,11 @@
 """Vouch.sol on its chain (ECONOMICS.md, "VOUCH") over Ethereum's JSON-RPC: what the ledger reads of
-it (its supply, first day and Deposited logs), the root of what each address is owed in all, and
-the ledger's totals and root published by Vouch's key. eth-abi encodes and eth-account signs, as
-Satori's publisher builds its calldata by hand, so no web3."""
+it (its supply, first day and Deposited logs, kept in the store as read), the root of what each
+address is owed in all, and the ledger's totals and root published by Vouch's key. eth-abi encodes
+and eth-account signs, as Satori's publisher builds its calldata by hand, so no web3."""
 import json
+import os
+import sys
+import threading
 import time
 import urllib.request
 from dataclasses import replace
@@ -11,11 +14,14 @@ from eth_abi import decode, encode
 from eth_account import Account
 from eth_utils import keccak
 
-from vouch import ledger
+from vouch import db, ledger
 
 DEPOSITED = "0x" + keccak(text="Deposited(bytes32,address,uint256)").hex()
 PUBLISH = "publish(bytes32,uint256,uint256,uint256)"
 WAIT_S = 60  # the most a transaction waits for its receipt
+LOG_WINDOW = 200  # blocks an eth_getLogs reads: Base's public RPC refuses more (coined's indexer)
+CONFIRMATIONS = 5  # blocks behind the head a read stops, so no deposit read is reorganized away
+FRESH_S = 2  # Base's block time: a read within it of the last reads no blocks
 
 
 def rpc(url, method, *params):
@@ -63,26 +69,84 @@ def send(url, key, to, data):
     raise TimeoutError(f"{sent} not mined in {WAIT_S} s")
 
 
-def read(url, contract):
-    """Vouch.sol as the ledger takes it: PARAMS with the contract's supply (emission, cap,
-    reserve), and its chain's id, first day and every deposit so far."""
-    emission, cap, reserve, first = (call(url, contract, f"{name}()")[0]
-                                     for name in ("emission", "cap", "reserve", "firstDay"))
-    params = replace(ledger.PARAMS, emission=emission, cap=cap, reserve=reserve)
-    return params, ledger.Chain(int(rpc(url, "eth_chainId"), 16), first, deposits(url, contract))
+class Reader:
+    """Vouch.sol as the ledger takes it, read as its chain grows: PARAMS with the contract's supply
+    (emission, cap, reserve), its chain's id and first day, read once, and every deposit so far.
+    Its Deposited logs are read from start, the block it was deployed in, to CONFIRMATIONS behind
+    the head, LOG_WINDOW blocks a call, each window kept in the store (deposits, chain_read), so a
+    read, a restart's too, takes new blocks only; a read within fresh_s of the last takes none. A
+    read that fails leaves what was read: a deposit not read yet only refuses a spend till it is."""
+
+    def __init__(self, url, contract, start=0, confirmations=CONFIRMATIONS, window=LOG_WINDOW,
+                 fresh_s=FRESH_S):
+        self.url, self.contract, self.start = url, contract.lower(), start
+        self.confirmations, self.window, self.fresh_s = confirmations, window, fresh_s
+        self.params = self.id = self.first = None
+        self.deposits, self.read_to = (), None
+        self.read_at = float("-inf")
+        self.lock = threading.Lock()
+
+    def read(self, path):
+        """(params, ledger.Chain) for the ledger, the deposits of the store at path brought up to
+        date first."""
+        with self.lock:
+            if self.params is None:
+                emission, cap, reserve, self.first = (
+                    call(self.url, self.contract, f"{name}()")[0]
+                    for name in ("emission", "cap", "reserve", "firstDay"))
+                self.id = int(rpc(self.url, "eth_chainId"), 16)
+                self.params = replace(ledger.PARAMS, emission=emission, cap=cap, reserve=reserve)
+                self._kept(path)
+            if time.monotonic() - self.read_at >= self.fresh_s:
+                try:
+                    self._catch_up(path)
+                    self.read_at = time.monotonic()
+                except (OSError, RuntimeError, ValueError) as e:  # what was read stands
+                    print(f"vouch.chain: reading {self.contract}'s deposits: {e}", file=sys.stderr,
+                          flush=True)
+            return self.params, ledger.Chain(self.id, self.first, self.deposits)
+
+    def _kept(self, path):
+        with db.connect(path) as c:
+            self.deposits = tuple(ledger.Deposit(r["identity"], r["amount"], r["at"])
+                                  for r in c.execute(
+                                      "select identity, amount, at from deposits where contract = ?"
+                                      " order by block, log", (self.contract,)))
+            row = c.execute("select block from chain_read where contract = ?",
+                            (self.contract,)).fetchone()
+        self.read_to = row["block"] if row else self.start - 1
+
+    def _catch_up(self, path):
+        """Each window's Deposited logs, in the chain's order, its identity (the indexed bytes32, a
+        Nostr key), amount and block's time, kept with the block read to."""
+        head = int(rpc(self.url, "eth_blockNumber"), 16) - self.confirmations
+        while self.read_to < head:
+            start, end = self.read_to + 1, min(self.read_to + self.window, head)
+            logs = rpc(self.url, "eth_getLogs", {"address": self.contract, "topics": [DEPOSITED],
+                                                 "fromBlock": hex(start), "toBlock": hex(end)})
+            at = {}
+            for log in logs:
+                if (b := log["blockNumber"]) not in at:
+                    at[b] = int(rpc(self.url, "eth_getBlockByNumber", b, False)["timestamp"], 16)
+            rows = [(self.contract, int(log["blockNumber"], 16), int(log["logIndex"], 16),
+                     log["topics"][1][2:], int(log["data"], 16), at[log["blockNumber"]])
+                    for log in logs]
+            with db.connect(path) as c:
+                c.executemany("insert into deposits values (?, ?, ?, ?, ?, ?)", rows)
+                c.execute("insert into chain_read values (?, ?) on conflict (contract) do update"
+                          " set block = excluded.block", (self.contract, end))
+            self.deposits += tuple(ledger.Deposit(*r[3:]) for r in rows)
+            self.read_to = end
 
 
-def deposits(url, contract):
-    """Each Deposited log of the contract, in the chain's order: its identity (the indexed
-    bytes32, a Nostr key), amount and its block's time."""
-    logs = rpc(url, "eth_getLogs", {"address": contract, "topics": [DEPOSITED],
-                                    "fromBlock": "0x0", "toBlock": "latest"})
-    at = {}
-    for log in logs:
-        if (b := log["blockNumber"]) not in at:
-            at[b] = int(rpc(url, "eth_getBlockByNumber", b, False)["timestamp"], 16)
-    return tuple(ledger.Deposit(log["topics"][1][2:], int(log["data"], 16), at[log["blockNumber"]])
-                 for log in logs)
+def configured():
+    """The Reader of the contract the environment names, VOUCH_CONTRACT on VOUCH_RPC from block
+    VOUCH_START_BLOCK; None when it names none, so the ledger grants test VOUCH."""
+    if not (contract := os.environ.get("VOUCH_CONTRACT", "").strip()):
+        return None
+    if not (url := os.environ.get("VOUCH_RPC", "").strip()):
+        raise ValueError("VOUCH_CONTRACT names a contract: VOUCH_RPC names its chain's RPC")
+    return Reader(url, contract, int(os.environ.get("VOUCH_START_BLOCK") or 0))
 
 
 def leaf(address, total):

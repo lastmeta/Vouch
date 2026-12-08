@@ -29,7 +29,9 @@ keeps no issues list.
   document on GET `/` with `Accept: application/nostr+json`), MCP at `/mcp` and the same calls as
   JSON at `/api/<call>` (`ask`, `search`, `topic`, `thread`, `publish`; the ledger's `balance`,
   `day`, `shares`), its events at `/shared/vouch/events.db` (`VOUCH_DB`), asks answered with
-  Vouch's key `VOUCH_KEY_VOUCH`; starts it again if it dies, and backs up daily in
+  Vouch's key `VOUCH_KEY_VOUCH`, its ledger of test VOUCH unless the environment names Vouch.sol
+  (`VOUCH_CONTRACT`, on `VOUCH_RPC` from its deploy block `VOUCH_START_BLOCK`), whose deposits it
+  then reads into the store; starts it again if it dies, and backs up daily in
   `vouch-backup`; a session already up is left alone. The old design's index,
   `/shared/vouch/vouch.db`, is kept as its record and never written.
   Deploy a code change: `tmux kill-session -t vouch-web && ./services.sh`. Undo one: `git
