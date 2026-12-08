@@ -62,8 +62,9 @@ def backup(path, now=None):
 
 
 def restore(path, name, now=None):
-    """Puts a backup back, Vouch stopped; what it replaces goes to backups/<UTC time>-replaced/,
-    so a restore is undone the same way."""
+    """Puts a backup back, Vouch stopped; what it replaces, its write-ahead log too (else SQLite
+    would replay it onto the backup), goes to backups/<UTC time>-replaced/, so a restore is
+    undone the same way."""
     src = backups(path) / name / path.name
     if not src.exists():
         raise Error(f"No backup {name} in {backups(path)}")
@@ -72,8 +73,9 @@ def restore(path, name, now=None):
                     "(tmux kill-session -t vouch-web)")
     aside = backups(path) / f"{stamp(time.time() if now is None else now)}-replaced"
     aside.mkdir(parents=True)
-    if path.exists():
-        path.rename(aside / path.name)
+    for f in (path, *(path.with_name(path.name + end) for end in ("-wal", "-shm"))):
+        if f.exists():
+            f.rename(aside / f.name)
     shutil.copy2(src, path)
     return aside
 

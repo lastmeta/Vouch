@@ -5,6 +5,7 @@ ledger a root is of found again, for a claim's proof. eth-abi encodes and eth-ac
 Satori's publisher builds its calldata by hand, so no web3."""
 import json
 import os
+import sqlite3
 import sys
 import threading
 import time
@@ -111,7 +112,8 @@ class Reader:
                 try:
                     self._catch_up(path)
                     self.read_at = time.monotonic()
-                except (OSError, RuntimeError, ValueError) as e:  # what was read stands
+                except (OSError, RuntimeError, ValueError, sqlite3.Error) as e:
+                    # what was read stands
                     print(f"vouch.chain: reading {self.contract}'s deposits: {e}", file=sys.stderr,
                           flush=True)
             return self.params, ledger.Chain(self.id, self.first, self.deposits)

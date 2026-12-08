@@ -71,6 +71,29 @@ def test_a_restore_brings_the_backup_back_and_keeps_what_it_replaced(index, ann)
     assert events(index) == 0 and events(aside / "events.db") == 1
 
 
+def test_a_restore_moves_the_log_a_killed_relay_left_aside_with_what_it_replaced(index):
+    """A relay killed after a write leaves its write-ahead log: left beside the backup put back,
+    SQLite would replay it there."""
+    dest = admin.backup(index, now=T)
+    subprocess.run([sys.executable, "-c", "import os, sqlite3, sys\n"
+                    "c = sqlite3.connect(sys.argv[1])\n"
+                    "c.execute('pragma wal_autocheckpoint = 0')\n"
+                    "c.execute(\"insert into chain_read values ('x', 1)\")\n"
+                    "c.commit()\n"
+                    "os._exit(0)", str(index)], check=True)  # killed, never closed
+    assert index.with_name("events.db-wal").exists()
+    aside = admin.restore(index, dest.name, now=T + 60)
+    assert not index.with_name("events.db-wal").exists()
+
+    def read(path):
+        c = sqlite3.connect(path)
+        try:
+            return c.execute("select count(*) from chain_read").fetchone()[0]
+        finally:
+            c.close()
+    assert read(index) == 0 and read(aside / "events.db") == 1
+
+
 def test_a_restore_refuses_while_vouch_answers(index, monkeypatch):
     dest = admin.backup(index, now=T)
     monkeypatch.setattr(admin, "answers", lambda port=None: True)
@@ -166,6 +189,24 @@ def services(tmp_path, contract=""):
     run(f"{site}/services.sh", UP="1")
     assert made.read_text() == ""  # a session up is left be
     return run, started
+
+
+def test_a_read_left_open_never_blocks_the_relays_writes(tmp_path):
+    """The store keeps SQLite's write-ahead log: a reader mid-statement (prime's page held one
+    across its calls to the relay, which then could not write and failed) and a writer go on
+    together, the reader seeing the store as it began."""
+    path = tmp_path / "events.db"
+    db.init(path)
+    reader = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=0)
+    with db.connect(path) as c:
+        c.execute("insert into chain_read values ('a', 1), ('b', 1)")
+    rows = reader.execute("select contract from chain_read")
+    rows.fetchone()  # a statement open, as a loop broken out of leaves it
+    with db.connect(path) as c:
+        c.execute("pragma busy_timeout = 0")
+        c.execute("insert into chain_read values ('c', 1)")
+    assert [r for r in rows] == [("b",)]
+    reader.close()
 
 
 def test_every_start_makes_a_backup_first(tmp_path):

@@ -83,6 +83,9 @@ def connect(path: Path):
 
 
 def init(path: Path):
+    """The schema, and SQLite's write-ahead log, so a reader (the CHECK, prime's page, a backup)
+    never blocks the relay's writes nor they it; the mode is kept in the file."""
     path.parent.mkdir(parents=True, exist_ok=True)
     with connect(path) as c:
+        c.execute("pragma journal_mode = wal")
         c.executescript(SCHEMA)
