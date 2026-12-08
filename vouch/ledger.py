@@ -1,8 +1,9 @@
-"""The incentive ledger (ECONOMICS.md): test VOUCH granted by Vouch's key, stakes, shares in topics
-on a linear bonding curve, the version each shareholder backs, bounties on asks with their fee
-burned, and each day's awards paid with their top-up of new VOUCH to the replies' authors and the
-versions' editors, talkers and holders. A pure function of the events and the versions Vouch's
-answers named (the store's `served`), so anyone can recompute it. Amounts are whole micro-VOUCH
+"""The incentive ledger (ECONOMICS.md): VOUCH deposited in Vouch.sol (or, with no chain, test VOUCH
+granted by Vouch's key), stakes, shares in topics on a linear bonding curve, the version each
+shareholder backs, bounties on asks with their fee burned, each day's awards paid with their top-up
+of new VOUCH to the replies' authors and the versions' editors, talkers and holders, and what each
+address is owed out. A pure function of the events, the versions Vouch's answers named (the store's
+`served`) and the contract's deposits, so anyone can recompute it. Amounts are whole micro-VOUCH
 (UNIT a VOUCH), so every sum is exact."""
 import difflib
 import math
@@ -19,17 +20,20 @@ DAY = 86400
 UNIT = 10**6  # micro-VOUCH a VOUCH
 
 # Vouch's own event kinds: regular (NIP-01), unused by any NIP; ECONOMICS.md's "Events" their tags
-GRANT, STAKE, UNSTAKE, BUY, SELL, BACK, BOUNTY, AWARD = range(3870, 3878)
+GRANT, STAKE, UNSTAKE, BUY, SELL, BACK, BOUNTY, AWARD, WITHDRAW = range(3870, 3879)
 KINDS = {GRANT: "grant", STAKE: "stake", UNSTAKE: "unstake", BUY: "buy", SELL: "sell",
-         BACK: "back", BOUNTY: "bounty", AWARD: "award"}
+         BACK: "back", BOUNTY: "bounty", AWARD: "award", WITHDRAW: "withdraw"}
 TIMELY_S = nostr.FUTURE_S  # the relay takes a money event dated at most this far from now
 CITED = re.compile(r"nostr:((?:note|nevent)1[02-9ac-hj-np-z]+)")
+PAYEE = re.compile(r"ethereum:(\d+):address:(0x[0-9a-f]{40})")  # NIP-73's EVM address, an i tag
 
 
 @dataclass(frozen=True)
 class Params:
     """ECONOMICS.md's "Parameters" table is their doc and says where each value came from."""
     emission: int = 1000 * UNIT  # the most a day mints, test VOUCH till the contract sets it
+    cap: int | None = None  # the most ever minted, the reserve with it; None, no cap
+    reserve: int = 0  # minted at deploy, outside the emission
     fee: Fraction = Fraction(1, 10)  # of a bounty, paid on top of it and burned
     top_up: Fraction = Fraction(1, 20)  # new VOUCH a VOUCH awarded, within the emission
     to_editors: Fraction = Fraction(1, 2)  # of a topic's share; also what no talker or holder takes
@@ -94,6 +98,10 @@ def awarding(bounty, to, n):  # AWARD: to, a reply to the ask or a version its a
             ["amount", decimal(n)]]
 
 
+def withdrawing(chain, address, n):  # WITHDRAW: n owed to address on the chain of that id
+    return [["amount", decimal(n)], ["i", f"ethereum:{chain}:address:{address.lower()}"]]
+
+
 def cost(supply, n, price):
     """What n shares cost after supply are sold: shares supply+1 to supply+n, the kth k * price."""
     return price * n * (2 * supply + n + 1) // 2
@@ -118,6 +126,24 @@ def parse_date(text):
     return int(datetime.strptime(text, "%Y-%m-%d").replace(tzinfo=timezone.utc).timestamp()) // DAY
 
 
+@dataclass(frozen=True)
+class Deposit:
+    """VOUCH into Vouch.sol for an identity, its Nostr key: a Deposited log, in micro-VOUCH, at its
+    block's time."""
+    identity: str
+    n: int
+    at: int
+
+
+@dataclass(frozen=True)
+class Chain:
+    """Vouch.sol as the ledger reads it (vouch/chain.py): its chain's id, its first UTC day, which
+    is the ledger's, and its deposits in the chain's order."""
+    id: int
+    first_day: int
+    deposits: tuple = ()
+
+
 @dataclass
 class Bounty:
     id: str
@@ -138,13 +164,14 @@ class Award:
 
 @dataclass
 class Ledger:
-    """Everyone's VOUCH as the events left it at `until`: balances, stakes, shares (and each
-    holder's history of them) and backs, open bounties, what each earned, VOUCH minted and burned
-    and the emission not yet minted, and each day's split (the last one, `until`'s day, so
-    far)."""
+    """Everyone's VOUCH as the events and deposits left it at `until`: balances, stakes, shares (and
+    each holder's history of them) and backs, open bounties, what each earned, what each address
+    is owed out, VOUCH deposited, minted and burned and the emission not yet minted, and each day's
+    split (the last one, `until`'s day, so far). Vouch.sol's publish takes its totals."""
     params: Params
     vouch: str  # Vouch's key, the one that grants test VOUCH
     until: int = 0
+    chain: Chain | None = None
     balance: dict = field(default_factory=lambda: defaultdict(int))
     staked: dict = field(default_factory=lambda: defaultdict(int))
     shares: dict = field(default_factory=lambda: defaultdict(lambda: defaultdict(int)))
@@ -155,9 +182,17 @@ class Ledger:
     earned: dict = field(default_factory=lambda: defaultdict(int))
     days: list = field(default_factory=list)
     refused: dict = field(default_factory=dict)  # event id -> why
+    owed: dict = field(default_factory=lambda: defaultdict(int))  # address -> withdrawn to it
     allowance: int = 0  # the emission so far not minted
+    deposited: int = 0
     minted: int = 0
     burned: int = 0
+
+    def mintable(self):
+        """New VOUCH the emission allows now, as Vouch.sol's mintable(): within the cap."""
+        p = self.params
+        return self.allowance if p.cap is None else min(self.allowance,
+                                                        p.cap - p.reserve - self.minted)
 
     def supply(self, d):
         return sum(self.shares[d].values())
@@ -254,26 +289,33 @@ class World:
         return out
 
 
-def compute(events, served, vouch, until, params=PARAMS):
+def compute(events, served, vouch, until, params=PARAMS, chain=None):
     """The ledger from the events (any order; the money kinds, versions, the conversation's notes
-    and comments, reactions) and the (ask, version) pairs Vouch's answers named, at time until:
-    each money event applied in time order (then by id) or refused, and each day from the first
-    money event's closed at its end, the last day so far, not yet paid."""
+    and comments, reactions), the (ask, version) pairs Vouch's answers named and Vouch.sol's
+    deposits (chain), at time until: each deposit credited and each money event applied in time
+    order (a second's deposits first, events then by id) or refused, and each day from the
+    contract's first (with no chain, the first money event's) closed at its end, the last day so
+    far, not yet paid."""
     w = World(events, served)
-    led = Ledger(params, vouch, until)
-    if not w.money or w.money[0]["created_at"] > until:
+    led = Ledger(params, vouch, until, chain)
+    moves = sorted([(e["created_at"], 1, e["id"], e) for e in w.money] +
+                   [(m.at, 0, i, m) for i, m in enumerate(chain.deposits if chain else ())])
+    moves = iter(m for m in moves if m[0] <= until)
+    pending = next(moves, None)
+    first = chain.first_day if chain else pending and day_of(pending[0])
+    if first is None or first * DAY > until:
         return led
-    first, last = day_of(w.money[0]["created_at"]), day_of(until)
-    money = iter(e for e in w.money if e["created_at"] <= until)
-    pending = next(money, None)
-    for d in range(first, last + 1):
+    for d in range(first, day_of(until) + 1):
         end = min((d + 1) * DAY, until + 1)
         led.allowance += params.emission
         day = Day(d, led.burned)
-        while pending and pending["created_at"] < end:
-            if why := apply(led, w, pending, day):
-                led.refused[pending["id"]] = why
-            pending = next(money, None)
+        while pending and pending[0] < end:
+            if isinstance(m := pending[3], Deposit):
+                led.balance[m.identity] += m.n
+                led.deposited += m.n
+            elif why := apply(led, w, m, day):
+                led.refused[m["id"]] = why
+            pending = next(moves, None)
         expire(led, w, day, end)
         led.days.append(close(led, w, day, final=end == (d + 1) * DAY))
     return led
@@ -317,9 +359,9 @@ def close(led, w, day, final):
     holders, talkers and editors. Paid only once the day has ended (final)."""
     p = led.params
     awarded = sum(a.n for a in day.awards)
-    rate = min(p.top_up, Fraction(led.allowance, awarded)) if awarded else 0
+    rate = min(p.top_up, Fraction(led.mintable(), awarded)) if awarded else 0
     split = {"day": day.d, "date": date(day.d), "final": final, "awarded": awarded, "minted": 0,
-             "burned": led.burned - day.burned_before, "allowance": led.allowance,
+             "burned": led.burned - day.burned_before, "allowance": led.mintable(),
              "topics": [], "replies": defaultdict(int), "paid": 0}
     topics = {}
     for a in day.awards:
@@ -398,12 +440,15 @@ def short(what, n, have, of="the balance"):
 def apply(led, w, e, day):
     """A money event applied to the ledger at its time; why not, when it is refused."""
     p, who, t, kind = led.params, e["pubkey"], e["created_at"], e["kind"]
-    if kind in (GRANT, STAKE, UNSTAKE, BOUNTY):
+    if kind in (GRANT, STAKE, UNSTAKE, BOUNTY, WITHDRAW):
         if (n := amount(nostr.tag(e, "amount"))) is None or n <= 0:
             return "amount is a positive number of VOUCH, at most 6 decimal places"
     if kind == GRANT:
         if who != led.vouch:
             return "only Vouch's key grants test VOUCH"
+        if led.chain:
+            return "VOUCH comes in by deposit to Vouch.sol: test VOUCH is granted only with no" \
+                   " chain"
         if not (to := nostr.tag(e, "p")) or not nostr.HEX64.fullmatch(to):
             return "a grant names its identity by a p tag"
         led.balance[to] += n
@@ -472,6 +517,17 @@ def apply(led, w, e, day):
                    " e tag marked award"
         b.left -= n
         day.awards.append(Award(t, to, n))
+    elif kind == WITHDRAW:
+        if not led.chain:
+            return "Vouch reads no chain yet, so nothing is withdrawn"
+        to = PAYEE.fullmatch(nostr.tag(e, "i") or "")
+        if not to or int(to[1]) != led.chain.id:
+            return f"a withdraw names its address by an i tag, ethereum:{led.chain.id}:address:" \
+                   "<hex, lowercase> (NIP-73)"
+        if why := short("a withdraw", n, led.balance[who]):
+            return why
+        led.balance[who] -= n
+        led.owed[to[2]] += n
     return None
 
 
@@ -496,9 +552,9 @@ def load(c):
     return events, [(r["ask"], r["version"]) for r in c.execute("select ask, version from served")]
 
 
-def state(c, vouch, until=None, params=PARAMS):
-    """The ledger of a store's events at until (now when none)."""
-    return compute(*load(c), vouch, int(time.time()) if until is None else until, params)
+def state(c, vouch, until=None, params=PARAMS, chain=None):
+    """The ledger of a store's events (and chain's deposits) at until (now when none)."""
+    return compute(*load(c), vouch, int(time.time()) if until is None else until, params, chain)
 
 
 def refusal(c, e, vouch, now=None, params=PARAMS):

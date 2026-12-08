@@ -2,7 +2,8 @@
 
 Up: [design](OVERVIEW.md). How the knowledge base gets built and kept without us managing it. None
 of it is on chain yet: a ledger in code (`vouch/ledger.py`) holds **test VOUCH**, granted by
-Vouch's own key, until it reads the contract (below, built and tested, not yet deployed).
+Vouch's own key, until it reads the contract (below, built and proved on anvil, not yet
+deployed).
 
 ## The principle
 
@@ -23,17 +24,19 @@ the money sits on chain while its moves are the events below, as settled with pr
 what holds money and a fingerprint of the record).
 
 - **In**: `deposit(identity, amount)` moves VOUCH into the bank for an identity, its Nostr key, and
-  the ledger credits it (the ledger's side planned).
+  the ledger credits it at its block's time, read from the contract's `Deposited` logs
+  (`vouch/chain.py`). Where the ledger reads the contract, a test grant is refused.
 - **New VOUCH** is minted into the bank, at most `emission` a day from the contract's first UTC
-  day, what a day does not mint carried, as the ledger's allowance, and never past `cap` with the
-  `reserve` minted at deploy.
+  day, what a day does not mint carried, and never past `cap` with the `reserve` minted at deploy.
+  The ledger's days start at the contract's first day and it reads `emission`, `cap` and `reserve`
+  from it, so its allowance is the contract's.
 - **The root**: the publisher posts the ledger's totals so far, VOUCH minted, burned and owed out,
   with a Merkle root of what each address is owed in all, cumulative as Satori's `SatoriMerkle.sol`;
   the contract mints and burns the difference. It refuses a total that falls, a mint past the
   allowance, and a root that owes more than the bank took in (deposits and minted, less burned).
 - **Out**: anyone may claim for an address what its leaf adds to what it has claimed, paid to that
   address. An identity moves VOUCH out of the ledger by a withdraw event naming the address, which
-  the next root owes (planned).
+  the next root owes.
 - The publisher is Vouch's key at first, handed on in two steps (named, then accepted, as Satori's).
   The root is computed by public code from the public events and the chain's deposits, so anyone
   can check it; anyone may publish later (planned). A wrong root can misdirect VOUCH but never pay
@@ -97,7 +100,7 @@ is VOUCH as a decimal string, at most 6 places (the ledger keeps whole micro-VOU
 
 | Kind | Is | Tags | Signed by |
 |---|---|---|---|
-| 3870 | grant, **test only** | `p` the identity, `amount` | Vouch's key alone; goes with the contracts |
+| 3870 | grant, **test only** | `p` the identity, `amount` | Vouch's key alone, where the ledger reads no contract |
 | 3871 | stake, weighing its `+` on bounties' replies | `amount` | anyone, from its balance |
 | 3872 | unstake | `amount` | a staker, from its stake |
 | 3873 | buy shares | `d` the topic, `shares` a whole number | anyone, from its balance |
@@ -105,14 +108,17 @@ is VOUCH as a decimal string, at most 6 places (the ledger keeps whole micro-VOU
 | 3875 | back a version | `d`, `e` the version (kind 30818 of that `d`), `a` its address | anyone; its newest in a topic counts, weighing the shares it holds |
 | 3876 | bounty | `e` the ask, `p` its asker, `amount` | the ask's asker, from its balance, with the fee |
 | 3877 | award | `e` the bounty marked `bounty`, `e` a reply or version marked `award`, `p` its author, `amount` | whoever put the bounty, within `bounty_days` |
+| 3878 | withdraw | `amount`, `i` the address as NIP-73 names it, `ethereum:<chain id>:address:<hex, lowercase>` | anyone, from its balance, to the contract's chain |
 
 How the ledger reads them (`vouch/ledger.py`, its tests the worked cases):
 
-- **Order**: by `created_at`, then id. An event that spends beyond a balance (a stake, a buy, a
-  bounty), unstakes beyond a stake, sells beyond its shares or awards beyond a bounty's remainder
-  is refused and moves nothing. A NIP-09 deletion moves no money. Vouch's relay takes a money event
-  only dated within 15 minutes of now, and only when the ledger recomputed with it in its place
-  takes it and refuses nothing it took without it.
+- **Order**: by `created_at`, then id, a deposit at its block's time before its second's events. An
+  event that spends beyond a balance (a stake, a buy, a bounty), unstakes beyond a stake, sells
+  beyond its shares or awards beyond a bounty's remainder is refused and moves nothing. A NIP-09
+  deletion moves no money. Vouch's relay takes a money event only dated within 15 minutes of now,
+  and only when the ledger recomputed with it in its place takes it and refuses nothing it took
+  without it.
+- **A withdraw** moves its amount from the balance to what its address is owed in all.
 - **A bounty** costs its asker its amount and the fee, `fee` of it rounded up to a micro-VOUCH,
   burned at once.
 - **An award** goes to a reply in the ask's thread not by the asker, or to a version Vouch's answer
@@ -146,7 +152,7 @@ In `vouch/ledger.py`'s `Params`, this table their doc.
 | `share_price` | 0.01 VOUCH | a guess, kept |
 | `exit_tax` | 2.5% | The Graph's curation tax is 1% on deposit; higher to deter churn |
 | `bounty_days` | 7 | Stack Overflow's bounty period |
-| `cap`, `reserve` | prime's, with the real `emission`, each set at deploy | |
+| `cap`, `reserve` | prime's, with the real `emission`, each set at deploy; the ledger reads the three from the contract | |
 
 ## What the simulation proves
 

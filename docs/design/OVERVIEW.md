@@ -44,7 +44,8 @@ its own assertion.
   it unrecommended.
 - **Reputation** attaches to identities alone: what an identity earned and staked
   ([ECONOMICS.md](ECONOMICS.md)).
-- **A payout address**: an identity's profile names an address on Base for VOUCH (planned).
+- **A payout address**: an identity's withdraw names the address on Base its VOUCH goes to
+  ([ECONOMICS.md](ECONOMICS.md), "VOUCH").
 
 ## The conversation
 

@@ -1,9 +1,10 @@
-"""The incentive ledger (ECONOMICS.md): test VOUCH, stakes, shares on the bonding curve, the
-version shown by shares, bounties and their fee, and each day's awards paid with their top-up,
-from the events and the versions Vouch's answers named alone."""
+"""The incentive ledger (ECONOMICS.md): VOUCH deposited or test VOUCH, stakes, shares on the bonding
+curve, the version shown by shares, bounties and their fee, each day's awards paid with their
+top-up and withdrawals to addresses, from the events, the versions Vouch's answers named and the
+contract's deposits alone."""
 from vouch import kb, ledger, nostr, store
 from vouch.ledger import (AWARD, BACK, BOUNTY, BUY, DAY, GRANT, PARAMS, SELL, STAKE, UNIT, UNSTAKE,
-                          Params)
+                          WITHDRAW, Params)
 from conftest import VOUCH
 
 T = 1_700_006_400  # a UTC midnight: day 0 of these tests
@@ -28,9 +29,9 @@ def back(who, version, at=T + 3):
     return who.sign(BACK, "", ledger.backing(version), at)
 
 
-def run(events, served=(), until=T + DAY - 1, params=PARAMS):
+def run(events, served=(), until=T + DAY - 1, params=PARAMS, chain=None):
     return ledger.compute(events, [(a["id"], v["id"]) for a, v in served], VOUCH.pubkey, until,
-                          params)
+                          params, chain)
 
 
 def bounty(asker, ask, n, at):
@@ -44,6 +45,19 @@ def award(asker, b, to, n, at):
 def asked(asker, at=T + 10):
     """An ask and VOUCH enough for a 100 VOUCH bounty and its fee."""
     return [asker.ask("which macro data?", at), grant(asker, 110 * UNIT, at)]
+
+
+CHAIN = 84532  # Base Sepolia's id, these tests' contract's chain
+
+
+def on_chain(*deposits, first=D0):
+    """Vouch.sol as the ledger reads it: its first day and each deposit, (who, n, at)."""
+    return ledger.Chain(CHAIN, first, tuple(ledger.Deposit(who.pubkey, n, at)
+                                            for who, n, at in deposits))
+
+
+def withdraw(who, n, to, at, chain=CHAIN):
+    return who.sign(WITHDRAW, "", ledger.withdrawing(chain, to, n), at)
 
 
 def paid(split):
@@ -334,3 +348,45 @@ def test_a_ledger_event_is_refused_by_the_relay_when_late_or_beyond_a_balance(cl
     assert client.publish(first)[2:] == [False, "invalid: it would leave a money event already"
                                                 " taken beyond its balance: date it later"]
     assert client.req("s", {"kinds": [STAKE]}) == [ok]
+
+
+def test_vouch_comes_in_by_deposit_to_the_contract_and_a_grant_is_refused_with_a_chain(ann, bob):
+    v = bob.topic("fred", "US macro series", at=T)
+    ask = ann.ask("which macro data?", T + 10)
+    b = bounty(ann, ask, 100 * UNIT, T + 10)  # in the deposit's second: the deposit comes first
+    g = grant(bob, UNIT, T + 20)
+    led = run([v, ask, b, g], [(ask, v)], chain=on_chain((ann, 110 * UNIT, T + 10)))
+    assert led.refused == {g["id"]: "VOUCH comes in by deposit to Vouch.sol: test VOUCH is granted"
+                                    " only with no chain"}
+    assert led.deposited == 110 * UNIT and led.balance[ann.pubkey] == 0
+    assert led.burned == 10 * UNIT and led.balance[bob.pubkey] == 0
+
+
+def test_the_days_start_at_the_contracts_first_day_and_mint_within_its_cap(ann, bob):
+    v = bob.topic("fred", "US macro series", at=T)
+    ask = ann.ask("which macro data?", T + 10)
+    b = bounty(ann, ask, 100 * UNIT, T + 30)
+    events, chain = [v, ask, b, award(ann, b, v, 100 * UNIT, T + 40)], \
+        on_chain((ann, 110 * UNIT, T), first=D0 - 2)
+    led = run(events, [(ask, v)], params=Params(emission=2 * UNIT), chain=chain)
+    assert [d["day"] for d in led.days] == [D0 - 2, D0 - 1, D0]
+    assert led.minted == 5 * UNIT  # within three days' emission, 6 VOUCH
+    capped = Params(emission=2 * UNIT, cap=13 * UNIT, reserve=10 * UNIT)
+    led = run(events, [(ask, v)], params=capped, chain=chain)
+    assert led.minted == 3 * UNIT and led.balance[bob.pubkey] == 103 * UNIT  # the cap's room
+
+
+def test_a_withdraw_moves_vouch_from_a_balance_to_what_its_address_is_owed(ann, bob):
+    to = "0x" + "ab" * 20
+    events = [withdraw(ann, 4 * UNIT, to, T + 1), withdraw(ann, 3 * UNIT, to.upper(), T + 2),
+              withdraw(ann, 5 * UNIT, to, T + 3), withdraw(ann, UNIT, to, T + 4, chain=8453),
+              ann.sign(WITHDRAW, "", ledger.staking(UNIT), T + 5), withdraw(bob, UNIT, to, T + 6)]
+    led = run(events, chain=on_chain((ann, 10 * UNIT, T)))
+    assert led.owed == {to: 7 * UNIT} and led.balance[ann.pubkey] == 3 * UNIT
+    named = f"a withdraw names its address by an i tag, ethereum:{CHAIN}:address:<hex, lowercase>" \
+        " (NIP-73)"
+    assert [led.refused.get(e["id"]) for e in events] == [
+        None, None, "a withdraw, 5 VOUCH, is more than the balance, 3", named, named,
+        "a withdraw, 1 VOUCH, is more than the balance, 0"]
+    led = run(events[:1])
+    assert led.refused == {events[0]["id"]: "Vouch reads no chain yet, so nothing is withdrawn"}
