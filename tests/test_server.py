@@ -11,7 +11,7 @@ from starlette.testclient import TestClient
 import time
 
 from vouch import ledger, nostr, server
-from vouch.ledger import BACK, BUY, GRANT, STAKE, UNIT
+from vouch.ledger import AWARD, BACK, BOUNTY, BUY, GRANT, STAKE, UNIT
 from conftest import VOUCH
 
 URL = "http://vouch.example"  # any host: Vouch guards nothing by it
@@ -108,28 +108,33 @@ def test_a_refusal_says_why_both_ways(api, ann):
 
 def test_the_ledger_read_by_balance_day_and_shares(api, ann, bob):
     """Test VOUCH granted, staked, shares bought and a version backed, each a signed event; the
-    day's split from a staked reader's ask; each call the same over MCP and JSON."""
+    day's awards from a bounty on an ask its answer named the topic for; each call the same over
+    MCP and JSON."""
     now = int(time.time()) - 60
     fred = bob.topic("fred-api", "US macro series: CPI, rates.", title="FRED API", at=now)
     api.ok("publish", event=fred)
-    rs = ledger.PARAMS.reader_stake
-    for n, e in enumerate((VOUCH.sign(GRANT, "", ledger.granting(ann.pubkey, rs + UNIT), now + 1),
-                           ann.sign(STAKE, "", ledger.staking(rs), now + 2),
-                           ann.sign(BUY, "", ledger.trading("fred-api", 3), now + 3),
-                           ann.sign(BACK, "", ledger.backing(fred), now + 4))):
+    ask = ann.ask("US macro series for a model?", now + 5)
+    for e in (VOUCH.sign(GRANT, "", ledger.granting(ann.pubkey, 20 * UNIT), now + 1),
+              ann.sign(STAKE, "", ledger.staking(5 * UNIT), now + 2),
+              ann.sign(BUY, "", ledger.trading("fred-api", 3), now + 3),
+              ann.sign(BACK, "", ledger.backing(fred), now + 4)):
         assert api.ok("publish", event=e)["message"] == ""
-    api.ok("ask", event=ann.ask("US macro series for a model?", now + 5))
+    api.ok("ask", event=ask)
+    bounty = ann.sign(BOUNTY, "", ledger.offering(ask, 10 * UNIT), now + 6)
+    for e in (bounty, ann.sign(AWARD, "", ledger.awarding(bounty, fred, 10 * UNIT), now + 7)):
+        assert api.ok("publish", event=e)["message"] == ""
     me = api.ok("balance", identity=nostr.npub(ann.pubkey))
     assert me == {"identity": ann.pubkey, "npub": nostr.npub(ann.pubkey), "test": True,
-                  "balance": 1 - 0.06, "staked": rs / UNIT, "reader": True,
+                  "balance": pytest.approx(20 - 5 - 0.06 - 11), "staked": 5,
                   "shares": {"fred-api": 3}, "backs": {"fred-api": fred["id"]}, "earned": 0}
     assert api.api("balance", {"identity": ann.pubkey}) == (200, me)
     today = api.ok("day")
-    assert today["test"] and not today["final"] and today["readers"] == 1
-    assert today["date"] == ledger.date(ledger.day_of(now))
+    assert today["test"] and not today["final"] and today["date"] == ledger.date(
+        ledger.day_of(now))
+    assert today["awarded"] == 10 and today["minted"] == 0.5 and today["burned"] == 1
     [t] = today["topics"]
-    assert t["topic"] == "fred-api" and t["use"] == 1
-    assert sum(t["editors"].values()) + sum(t["holders"].values()) == today["pool"]
+    assert t["topic"] == "fred-api" and t["paid"] == today["paid"] == 10.5
+    assert sum(t["editors"].values()) + sum(t["holders"].values()) == pytest.approx(10.5)
     assert set(t["holders"]) == {ann.pubkey} and set(t["editors"]) == {bob.pubkey}
     assert api.ok("shares", topic="FRED API") == {
         "topic": "fred-api", "test": True, "supply": 3, "price": 0.04, "reserve": 0.06,

@@ -82,24 +82,23 @@ def calls(relay):
         return {"id": event["id"], "message": why, **({"vouch": got} if got else {})}
 
     async def balance(identity: str) -> dict:
-        """An identity's test VOUCH (by its pubkey, hex or npub): its balance, its stake and
-        whether its asks count as use, its shares in each topic and the version each backs, and
-        all it has earned."""
+        """An identity's test VOUCH (by its pubkey, hex or npub): its balance, its stake (which
+        weighs its + on a bounty's replies), its shares in each topic and the version each backs,
+        and all it has earned."""
         who = _pubkey(identity)
         led = await relay.read(held)
         return {"identity": who, "npub": nostr.npub(who), "test": True,
                 "balance": ledger.as_vouch(led.balance[who]),
                 "staked": ledger.as_vouch(led.staked[who]),
-                "reader": led.staked[who] >= led.params.reader_stake,
                 "shares": {d: n for d, holders in sorted(led.shares.items())
                            if (n := holders.get(who))},
                 "backs": {d: v for d, backs in sorted(led.backs.items()) if (v := backs.get(who))},
                 "earned": ledger.as_vouch(led.earned[who])}
 
     async def day(date: str = "") -> dict:
-        """A day's split of the pool (UTC, YYYY-MM-DD, today when none; today's so far): the pool,
-        each topic's use and share, and what each editor, talker and holder earned, in test
-        VOUCH."""
+        """A day's awards paid (UTC, YYYY-MM-DD, today when none; today's so far, not yet paid):
+        VOUCH awarded, minted as their top-up and burned as fees, and what each reply's author and
+        each topic's editors, talkers and holders earned, in test VOUCH."""
         led = await relay.read(held)
         try:
             d = ledger.parse_date(date) if date else ledger.day_of(led.until)

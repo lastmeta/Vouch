@@ -6,7 +6,7 @@ import time
 
 import pytest
 
-from vouch import cli, keys, ledger, nostr
+from vouch import cli, keys, nostr
 from conftest import VOUCH
 
 
@@ -102,18 +102,17 @@ def test_test_vouch_granted_staked_traded_backed_and_a_bounty_awarded(run, vouch
     bounty on its ask and awards it; balance and day read the ledger."""
     monkeypatch.setattr(keys, "KEYS", keyfile)
     keyfile.write_text(f"VOUCH_KEY_VOUCH={VOUCH.secret}\n")
-    rs = ledger.as_vouch(ledger.PARAMS.reader_stake)
     code, wrote = run("--as", "bob", "topic", "write", "FRED API", "--text", "US macro series")
     assert code == 0 and run("--as", "ann", "whoami")[0] == 0
-    code, granted = run("--as", "vouch", "grant", "ann", str(rs + 10))
+    code, granted = run("--as", "vouch", "grant", "ann", "15")
     assert code == 0 and granted["balance"]["identity"] == VOUCH.pubkey
     assert run("--as", "ann", "grant", "ann", "5") == (1, "invalid: only Vouch's key grants"
                                                           " test VOUCH")
     assert run("--as", "ann", "stake", "x") == (1, "'x' is not an amount: VOUCH, at most 6"
                                                    " decimal places")
     time.sleep(1)  # an event that needs another a second after it: the ledger orders by time
-    code, staked = run("--as", "ann", "stake", str(rs))
-    assert code == 0 and staked["balance"]["reader"] and staked["balance"]["balance"] == 10
+    code, staked = run("--as", "ann", "stake", "5")
+    assert code == 0 and staked["balance"]["staked"] == 5 and staked["balance"]["balance"] == 10
     code, bought = run("--as", "ann", "buy", "FRED API", "4")
     assert code == 0 and bought["balance"]["shares"] == {"fred-api": 4}
     code, backed = run("--as", "ann", "back", wrote["id"])
@@ -124,11 +123,11 @@ def test_test_vouch_granted_staked_traded_backed_and_a_bounty_awarded(run, vouch
     code, asked = run("--as", "ann", "ask", "Where can I get US macro series?")
     code, replied = run("--as", "carl", "reply", asked["id"], "FRED, keyed or not")
     code, offered = run("--as", "ann", "bounty", asked["id"], "2")
-    assert code == 0
+    assert code == 0 and offered["balance"]["balance"] == pytest.approx(10 - 0.1 + 0.039 - 2.2)
     time.sleep(1)
     code, awarded = run("--as", "ann", "award", offered["id"], replied["id"], "1.5")
     assert code == 0
-    assert run("balance", "carl")[1]["earned"] == 1.5
     code, today = run("day")
-    assert code == 0 and today["test"] and today["readers"] == 1
-    assert [t["topic"] for t in today["topics"]] == ["fred-api"]
+    assert code == 0 and today["test"] and not today["final"]  # paid when the day ends
+    carl = run("--as", "carl", "whoami")[1]["pubkey"]
+    assert today["replies"] == {carl: 1.575} and today["burned"] == 0.2  # 1.5 and its top-up

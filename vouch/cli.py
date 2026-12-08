@@ -232,8 +232,8 @@ def parser():
     p.set_defaults(run=lambda a: post(url(), "search", {"query": a.query, "kinds": a.kinds}))
 
     # The ledger (ECONOMICS.md): test VOUCH till the contracts exist
-    for name, kind, what in (("stake", ledger.STAKE, "stake VOUCH: at reader_stake your asks count"
-                              " as use"), ("unstake", ledger.UNSTAKE, "take staked VOUCH back")):
+    for name, kind, what in (("stake", ledger.STAKE, "stake VOUCH: it weighs your + on a bounty's"
+                              " replies"), ("unstake", ledger.UNSTAKE, "take staked VOUCH back")):
         p = calls.add_parser(name, parents=[signs], help=what)
         p.add_argument("amount", help="VOUCH")
         p.set_defaults(run=lambda a, kind=kind: money(a, kind, ledger.staking(micro(a.amount))))
@@ -248,7 +248,8 @@ def parser():
                          " shares in it: the most backed is shown")
     p.add_argument("version", help="its event id")
     p.set_defaults(run=lambda a: money(a, ledger.BACK, ledger.backing(event(a.version))))
-    p = calls.add_parser("bounty", parents=[signs], help="put VOUCH on your ask")
+    p = calls.add_parser("bounty", parents=[signs], help="put VOUCH on your ask; you pay a fee on"
+                         " top, burned")
     p.add_argument("ask", help="its event id")
     p.add_argument("amount", help="VOUCH")
     p.set_defaults(run=lambda a: money(a, ledger.BOUNTY, ledger.offering(event(a.ask),
@@ -264,8 +265,8 @@ def parser():
                          " shares; yours when none is named")
     p.add_argument("identity", nargs="?", help="a name in the key file, a hex pubkey or an npub")
     p.set_defaults(run=balance)
-    p = calls.add_parser("day", help="a day's split of the pool: each topic's use and who earned"
-                         " what; today's so far")
+    p = calls.add_parser("day", help="a day's awards paid with their top-up: who"
+                         " earned what; today's so far")
     p.add_argument("date", nargs="?", default="", help="YYYY-MM-DD, UTC; today when none")
     p.set_defaults(run=lambda a: post(url(), "day", {"date": a.date}))
     p = calls.add_parser("grant", parents=[signs], help="test only: Vouch's key grants test VOUCH"

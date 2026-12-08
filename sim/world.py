@@ -1,38 +1,45 @@
 """One simulated Vouch (ECONOMICS.md, "What the simulation proves"): scripted identities over days
 on a fresh in-memory store, each act a signed event; asks answered by Vouch's own kb.answer, so
-the reads are the relay's; paid by vouch.ledger. No model: each identity is a script, and what a
-version says is tokens it can count (a topic's facts, junk, a builder's promotion, citations).
+the versions named are the relay's; paid by vouch.ledger. No model: each identity is a script, and
+what a version says is tokens it can count (a topic's facts, junk, a builder's promotion,
+citations).
 
-The honest: readers who stake reader_stake and ask each day, choosing topics by their interest
-and the quality of the version shown; editors who fork the shown version, drop its junk and
-promotion and add facts, citing a talker's note; talkers who reply to asks with firsthand notes;
-holders who buy shares early, back the best version and sell at the end. The attacking: a farmer
-whose fake readers each stake reader_stake and ask only of its own topic; a builder who writes its
-own topic with promotion in it and backs that; a junk holder who outbuys a topic's holders and
-backs a vandal's junk version (or, as its counterfactual, the best one)."""
+The honest: askers who ask each day, choosing topics by their interest and the quality of the
+version shown, and on some asks put a bounty, awarded to the version their answer named when it is
+good and to a talker's reply when one came; editors who fork the shown version, drop its junk and
+promotion and add facts, citing a talker's note; talkers who reply to asks, bountied ones first,
+with firsthand notes; holders who buy shares early, back the best version and sell at the end. The
+attacking: a farmer whose fakes ask free of its own topic, and, given `cycle`, put a bounty on one
+such ask a day and award it to the farmer's version; a builder who writes its own topic with
+promotion in it and backs that; a junk holder who outbuys a topic's holders and backs a vandal's
+junk version (or, as its counterfactual, the best one)."""
 import hashlib
 import random
 import sqlite3
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 from vouch import db, kb, ledger, nostr, store
-from vouch.ledger import BACK, BUY, DAY, GRANT, PARAMS, SELL, STAKE, UNIT
+from vouch.ledger import AWARD, BACK, BOUNTY, BUY, DAY, GRANT, PARAMS, SELL, UNIT
 
 T0 = 1_700_006_400  # a UTC midnight: day 0
-RATE = 0.05  # capital's cost a year: what locked VOUCH forgoes (sim/README in ECONOMICS.md)
+RATE = 0.05  # capital's cost a year: what locked VOUCH forgoes
+GOOD = 0.75  # the least quality (facts over words) of a version an asker pays for
 
 
 @dataclass
 class Setup:
     seed: int
     days: int = 10
-    readers: int = 12
+    askers: int = 12
+    paid: float = 0.4  # the share of asks that carry a bounty
+    bounty: int = 10 * UNIT
     topics: int = 5
     editors: int = 3
     talkers: int = 2
     holders: int = 3
     hold: int = 30  # shares each honest holder buys in each topic it holds
-    fakes: int = 3  # the farmer's fake readers; 0, no farmer
+    fakes: int = 3  # the farmer's fakes, asking free; 0, no farmer
+    cycle: int = 0  # VOUCH a day the farmer cycles through a bounty on a fake's ask to itself
     builder: bool = True
     junk: str = "junk"  # what the junk holder backs: "junk", "good" (its counterfactual) or ""
     params: ledger.Params = PARAMS
@@ -44,13 +51,13 @@ class Bot:
         self.name, self.role = name, role
         self.secret = hashlib.sha256(f"{world.setup.seed}/{name}".encode()).hexdigest()
         self.pubkey = nostr.pubkey(self.secret)
-        self.granted = self.staked = 0
+        self.granted = 0
         self.basis = {}  # topic -> what its shares held cost
         self.locked_days = 0  # sum over days of VOUCH locked at each day's end
         self.interests = {}
 
     def locked(self):
-        return self.staked + sum(self.basis.values())
+        return sum(self.basis.values())
 
 
 @dataclass
@@ -79,8 +86,8 @@ class World:
         self.notes = {d: [] for d in self.facts}  # talkers' notes not yet cited
         self.supply = {d: 0 for d in self.facts}
         self.t = T0
-        self.readers = [self.bot(f"reader{i}", "reader") for i in range(setup.readers)]
-        for r in self.readers:
+        self.askers = [self.bot(f"asker{i}", "asker") for i in range(setup.askers)]
+        for r in self.askers:
             for d in self.rnd.sample(every, min(3, len(every))):
                 r.interests[d] = self.rnd.uniform(0.5, 1.5)
         self.editors = [self.bot(f"editor{i}", "editor") for i in range(setup.editors)]
@@ -100,6 +107,7 @@ class World:
         self.junker = self.bot("junker", "junker") if setup.junk else None
         self.vandal = self.bot("vandal", "vandal") if setup.junk else None
         self.junk_version = None
+        self.awarded = []  # (day, version, VOUCH) each award to a version
 
     def bot(self, name, role):
         b = Bot(self, name, role)
@@ -117,10 +125,6 @@ class World:
     def grant(self, who, n):
         who.granted += n
         self.sign(self.vouch, GRANT, tags=ledger.granting(who.pubkey, n))
-
-    def stake(self, who, n):
-        who.staked += n
-        self.sign(who, STAKE, tags=ledger.staking(n))
 
     def buy(self, who, d, n):
         who.basis[d] = who.basis.get(d, 0) + ledger.cost(self.supply[d], n, self.p.share_price)
@@ -196,7 +200,9 @@ class World:
             self.t = T0 + day * DAY + 10800
             asks = self.ask(held)
             self.t = T0 + day * DAY + 50000
-            self.talk(day, asks)
+            replies = self.talk(day, asks)
+            self.t = T0 + day * DAY + 60000
+            self.award(day, asks, replies)
             if day == s.days - 1:
                 self.t = T0 + day * DAY + 80000
                 order = [*self.holders, *filter(None, [self.junker, self.farmer,
@@ -209,12 +215,15 @@ class World:
         return self.result()
 
     def begin(self):
-        """Day 0: the grants (each its stake and share money), the stakes, the first versions
-        and the holders' shares."""
+        """Day 0: the grants (each its bounties' or shares' money), the first versions and the
+        holders' shares."""
         s, p = self.setup, self.p
-        for r in [*self.readers, *self.fakes]:
-            self.grant(r, p.reader_stake)
-            self.stake(r, p.reader_stake)
+        spend = s.days * (s.bounty + s.bounty * p.fee.numerator // p.fee.denominator)
+        for r in self.askers:
+            self.grant(r, spend)
+        if s.cycle and self.fakes:
+            self.grant(self.fakes[0], s.days * (s.cycle + s.cycle * p.fee.numerator
+                                                // p.fee.denominator))
         for h in self.holders:
             self.grant(h, 1000 * UNIT)
         for i, d in enumerate(self.topics):
@@ -261,50 +270,82 @@ class World:
             self.write(e, d, tokens, fork=now)
 
     def ask(self, held):
-        """Each reader asks once a day, most days, of a topic chosen by its interest and the
-        quality of the version shown; each fake asks of the farmer's topic."""
-        asks = []
+        """Each asker asks once a day, most days, of a topic chosen by its interest and the
+        quality of the version shown, a bounty on some asks; each fake asks free of the farmer's
+        topic, the first, given cycle, with a bounty of cycle. Each (topic, asker, ask, bounty or
+        None)."""
+        s, asks = self.setup, []
         quality = {d: (v.quality if (v := self.shown(d, held)) else 0) for d in self.versions}
-        for r in self.readers:
+        for r in self.askers:
             if self.rnd.random() < 0.1:
                 continue
             ds = sorted(r.interests)
             d = self.rnd.choices(ds, [r.interests[d] * (0.05 + quality[d]) for d in ds])[0]
-            asks.append((d, self.asked(r, d, held)))
-        for f in self.fakes:
-            asks.append((self.farm, self.asked(f, self.farm, held)))
+            asks.append(self.asked(r, d, held, s.bounty if self.rnd.random() < s.paid else 0))
+        for i, f in enumerate(self.fakes):
+            asks.append(self.asked(f, self.farm, held, s.cycle if i == 0 else 0))
         return asks
 
-    def asked(self, who, d, held):
+    def asked(self, who, d, held, bounty):
         key = d.replace("-", "")
         e = self.sign(who, 1, f"tk{key}a tk{key}b f{key}x{self.rnd.randint(1, 12)}",
                       [["t", "ask"]])
         kb.answer(self.c, e, self.vouch.secret, now=self.t, held=held)
         self.t += 1
-        return e
+        return d, who, e, self.sign(who, BOUNTY, tags=ledger.offering(e, bounty)) if bounty \
+            else None
 
     def talk(self, day, asks):
-        """Each talker replies to one of the day's asks on a topic it follows, most days, with a
-        firsthand note an editor may cite."""
+        """Each talker replies to one of the day's asks on a topic it follows, a bountied one
+        when there is one, most days, with a firsthand note an editor may cite. Each ask's
+        replies, by its id."""
+        replies = {}
         for t in self.talkers:
-            mine = [(d, a) for d, a in asks if d in t.interests]
+            mine = [a for a in asks if a[0] in t.interests and a[0] != self.farm]
             if not mine or self.rnd.random() < 0.3:
                 continue
-            d, a = self.rnd.choice(mine)
+            d, _, a, _ = self.rnd.choice([a for a in mine if a[3]] or mine)
             note = self.sign(t, 1, f"I measured {self.fact(d)[0]}",
                              [["e", a["id"], "", "root", a["pubkey"]], ["p", a["pubkey"]]])
             self.notes[d].append(note)
+            replies.setdefault(a["id"], []).append(note)
+        return replies
+
+    def award(self, day, asks, replies):
+        """Each bounty awarded by its asker: to the version its answer named for its topic when
+        that is good, to the first reply when one came, half each when both; none, and it
+        expires, when neither. The farmer's fake, its topic all facts, awards all to its
+        version."""
+        for d, who, a, b in asks:
+            if not b:
+                continue
+            n = ledger.amount(nostr.tag(b, "amount"))
+            v = next((v for v in self.versions[d] if v.event["id"] == self.named(a, d)), None)
+            to = [x for x in (v if v and v.quality >= GOOD else None,
+                              (replies.get(a["id"]) or [None])[0]) if x]
+            for i, x in enumerate(to):
+                part = n // len(to) if i < len(to) - 1 else n - n // len(to) * (len(to) - 1)
+                event = x.event if isinstance(x, Version) else x
+                self.sign(who, AWARD, tags=ledger.awarding(b, event, part))
+                if isinstance(x, Version):
+                    self.awarded.append((day, x, part))
+
+    def named(self, ask, d):
+        """The version Vouch's answer to ask named for topic d."""
+        row = self.c.execute("select version from served where ask = ? and topic = ?",
+                             (ask["id"], d)).fetchone()
+        return row["version"] if row else None
 
     def result(self):
-        """What each identity netted: its VOUCH at the end (balance, stake and shares at their
-        sale), less what it was granted, less capital's cost of what it held locked."""
+        """What each identity netted: its VOUCH at the end (its balance, its shares sold), less
+        what it was granted, less capital's cost of what it held locked."""
         s = self.setup
         led = ledger.state(self.c, self.vouch.pubkey, T0 + s.days * DAY - 1)
         assert not led.refused, led.refused
         out = {"ledger": led, "world": self}
         net = {}
         for b in self.bots:
-            have = led.balance[b.pubkey] + led.staked[b.pubkey]
+            have = led.balance[b.pubkey]
             cost = b.locked_days * RATE / 365
             net[b.name] = {"role": b.role, "earned": led.earned[b.pubkey],
                            "net": have - b.granted - cost, "capital": cost}
