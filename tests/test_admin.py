@@ -1,5 +1,6 @@
 """Vouch run on this box (CLAUDE.md, "Run"): served by services.sh, its events backed up at each
 start and each day, put back from a backup, and checked."""
+import re
 import shutil
 import socket
 import sqlite3
@@ -139,7 +140,7 @@ def services(tmp_path, contract=""):
     (tmp_path / ".foundry/bin").mkdir(parents=True)
     bin_.mkdir()
     text = (REPO / "services.sh").read_text()
-    (site / "services.sh").write_text(text.replace("\ncontract= ", f"\ncontract={contract} "))
+    (site / "services.sh").write_text(re.sub(r"\ncontract=\S* ", f"\ncontract={contract} ", text))
     (site / "services.sh").chmod(0o755)
 
     def stand_in(path, body):

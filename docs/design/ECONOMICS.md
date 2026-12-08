@@ -150,14 +150,14 @@ In `vouch/ledger.py`'s `Params`, this table their doc.
 
 | Name | Value | From |
 |---|---|---|
-| `emission` | 1,000 test VOUCH a day, the most a day mints | a placeholder till prime sets the supply and schedule |
+| `emission` | 1,000 VOUCH a day, the most a day mints | a placeholder till prime sets the supply and schedule |
 | `fee` | 10% of a bounty, burned | a guess: any fee above `top_up` makes self-dealing lose |
 | `top_up` | 5% of each award | half the fee, so cycling one's own VOUCH loses 5% of it |
 | `to_editors`, `to_talkers`, `to_holders` | 50%, 20%, 30% | the starting guess, kept: at it the simulation's honest editors, talkers and holders each net positive; the simulation does not tune it |
 | `share_price` | 0.01 VOUCH | a guess, kept |
 | `exit_tax` | 2.5% | The Graph's curation tax is 1% on deposit; higher to deter churn |
 | `bounty_days` | 7 | Stack Overflow's bounty period |
-| `cap`, `reserve` | prime's, with the real `emission`, each set at deploy; the ledger reads the three from the contract | |
+| `cap`, `reserve` | 10,000,000 VOUCH in all and 1,000,000 of it minted at deploy to Vouch's key, set at deploy; the ledger reads the three from the contract | placeholders till prime sets the supply |
 
 ## What the simulation proves
 
