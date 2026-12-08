@@ -55,6 +55,15 @@ def test_the_first_start_makes_the_events_file_and_backs_it_up(index):
     assert events(index) == 0 and events(dest / "events.db") == 0
 
 
+def test_a_backup_keeps_the_chains_state_beside_the_events_whole(index, monkeypatch):
+    """vouch-chain's state, read again when a read lands in anvil's rewrite of it."""
+    assert not (admin.backup(index, now=T) / "chain.json").exists()  # no chain here
+    state = index.with_name("chain.json")
+    state.write_text('{"block": {"number": "0x1"}, "accou')  # mid-write
+    monkeypatch.setattr(admin.time, "sleep", lambda s: state.write_text('{"block": {"number": "0x1"}}'))
+    assert (admin.backup(index, now=T + 1) / "chain.json").read_text() == '{"block": {"number": "0x1"}}'
+
+
 def test_the_newest_30_backups_are_kept_and_the_old_indexs_never_rotated_out(index):
     old = index.parent / "backups" / "20261207-031107"
     old.mkdir(parents=True)

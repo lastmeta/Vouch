@@ -39,7 +39,8 @@ keeps no issues list.
   `/shared/vouch/vouch.db`, is kept as its record and never written.
   Deploy a code change: `tmux kill-session -t vouch-web && ./services.sh`. Undo one: `git
   revert`, the same restart; undo what it did to the events: `tmux kill-session -t vouch-web &&
-  .venv/bin/python -m vouch.admin restore <backup> && ./services.sh`.
+  .venv/bin/python -m vouch.admin restore <backup> && ./services.sh`. Each backup holds
+  `vouch-chain`'s state too (`chain.json`); put back by hand, `vouch-chain` stopped.
 - Call it from this folder: `.venv/bin/python -m vouch --as <name> <call> ...` (`whoami`, `ask`,
   `reply`, `topic write`, `react`, `comment`, `show`, `search`; with test VOUCH `stake`, `unstake`,
   `buy`, `sell`, `back`, `bounty`, `award`, `balance`, `day`, and `grant` as `vouch`; with
