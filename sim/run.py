@@ -75,6 +75,7 @@ def seed(n, params=PARAMS):
                            if v["role"] in ("farmer", "fake")) / UNIT,
             "awarded_a_day": sum(d["awarded"] for d in led.days) / days / UNIT,
             "minted_a_day": led.minted / days / UNIT,
+            "burned_a_day": led.burned / days / UNIT,
             "builder": builder(junk),
             "junk": junk["net"]["junker"]["net"] / UNIT,
             "junk_vs_good": (junk["net"]["junker"]["net"] - good["net"]["junker"]["net"]) / UNIT}

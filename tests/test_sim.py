@@ -30,6 +30,13 @@ def test_cycling_ones_own_vouch_through_a_bounty_loses_the_fee_less_the_top_up(m
     assert measured["cycling"][0] == pytest.approx(-lost, abs=0.1)  # and capital's cost
 
 
+def test_a_bounty_burns_more_than_its_award_mints(measured):
+    """So the VOUCH in existence only falls: a bounty's fee is burned as it is put, before the
+    top-up its award mints, and top_up is under fee (the means are sums over the seeds)."""
+    made, burned = measured["minted_a_day"][0], measured["burned_a_day"][0]
+    assert 0 < made * PARAMS.fee <= burned * PARAMS.top_up
+
+
 def test_a_builders_own_versions_earn_only_what_survives_others_editing(measured):
     assert measured["builder_promo_awards"] == 0  # no version awarded held its promotion
     assert measured["builder_took"][2] < 0.9  # its share of its topic's editing pay, once edited

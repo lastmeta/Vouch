@@ -47,8 +47,11 @@ what holds money and a fingerprint of the record).
   can check it; anyone may publish later (planned). A wrong root can misdirect VOUCH but never pay
   out more than came in.
 
-Its total supply and schedule, and any share kept back, are prime's to set: the contract takes
-`emission`, `cap` and `reserve` at deploy.
+The supply is the `reserve`. A bounty's fee is burned as the bounty is put and its award mints
+less (`top_up` is under `fee`), so by the ledger's rules the VOUCH in existence only falls from
+what the contract mints at deploy, to one address; `emission` and `cap` bound only how much of
+what was burned the publisher may mint back. Whoever holds the reserve holds the first of every
+VOUCH: who that is, and so the three the contract takes at deploy, are prime's to set.
 
 Queries are free. Services that add value are paid in VOUCH: bounties (below) first, paid
 queries later.
@@ -182,6 +185,6 @@ days); `tests/test_sim.py` asserts each claim over 6.
   share of what was awarded (72% [67, 77]).
 - **Backing junk loses**: the junk holder nets -22.0 [-28.8, -15.2], 8.1 [0.7, 15.5] less than
   with the same shares behind the best version, as askers stop paying for the topic.
-
-What it shows of the design: askers awarding 40 VOUCH a day mint 2 a day, far under the emission;
-new VOUCH grows only as paid demand does.
+- **A bounty burns more than its award mints**: askers awarding 40 VOUCH a day burn 5.3 [4.8,
+  5.8] a day, their fees and what no one won of a bounty, and mint 2.0 [1.8, 2.2], far under the
+  emission. New VOUCH grows only as paid demand does, and the VOUCH in existence only falls.
