@@ -18,7 +18,8 @@ the fee burned on it, and paying oneself always loses.
 
 ## VOUCH
 
-Vouch's own token, an ERC-20 on Base with 6 decimals, so one unit is the ledger's micro-VOUCH. One
+Vouch's own token, an ERC-20 with 6 decimals, so one unit is the ledger's micro-VOUCH, on a local
+chain on Vouch's box (prime, 12-08, in place of a public test chain's). One
 contract, `contracts/src/Vouch.sol`, is both the token and the bank that holds the ledger's VOUCH:
 the money sits on chain while its moves are the events below, as settled with prime (on chain only
 what holds money and a fingerprint of the record).

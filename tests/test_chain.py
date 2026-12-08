@@ -356,7 +356,7 @@ def test_the_publish_job_publishes_where_a_contract_is_named_and_says_what_it_di
     code, said = publish()
     assert code == 1 and said.startswith("Not published: ") and "not past" in said
     at(url, end + 1)
-    chain.rpc(url, "anvil_mine", hex(chain.CONFIRMATIONS + 1))
+    chain.rpc(url, "anvil_mine", hex(1))  # anvil is chain.LOCAL: read to its head
     day = ledger.date(ledger.day_of(end))
     code, said = publish()
     assert code == 0 and re.fullmatch(f"Published the ledger at {day}'s end: 0x[0-9a-f]{{64}}",

@@ -22,11 +22,14 @@ PUBLISH = "publish(bytes32,uint256,uint256,uint256)"
 WAIT_S = 60  # the most a transaction waits for its receipt
 LOG_WINDOW = 200  # blocks an eth_getLogs reads: Base's public RPC refuses more (coined's indexer)
 CONFIRMATIONS = 5  # blocks behind the head a read stops, so no deposit read is reorganized away
+LOCAL = 31337  # anvil's chain id: Vouch's chain on this box (services.sh's vouch-chain), one node
+# that mines each transaction at once and never reorganizes, so its deposits are read to its head
 FRESH_S = 2  # Base's block time: a read within it of the last reads no blocks
 LOOKBACK_DAYS = 7  # day ends a root is looked for at; published daily, it is of the last or the one
 # before
-PUBLIC_RPC = {84532: "https://sepolia.base.org"}  # a chain's public RPC (Base's docs), VOUCH_RPC's
-# default for the CLI's transactions
+PUBLIC_RPC = {84532: "https://sepolia.base.org", LOCAL: "http://127.0.0.1:8547"}  # a chain's
+# public RPC (Base's docs; vouch-chain's on this box), VOUCH_RPC's default for the CLI's
+# transactions
 
 
 def rpc(url, method, *params):
@@ -78,11 +81,12 @@ class Reader:
     """Vouch.sol as the ledger takes it, read as its chain grows: PARAMS with the contract's supply
     (emission, cap, reserve), its chain's id and first day, read once, and every deposit so far.
     Its Deposited logs are read from start, the block it was deployed in, to CONFIRMATIONS behind
-    the head, LOG_WINDOW blocks a call, each window kept in the store (deposits, chain_read), so a
-    read, a restart's too, takes new blocks only; a read within fresh_s of the last takes none. A
-    read that fails leaves what was read: a deposit not read yet only refuses a spend till it is."""
+    the head (none on LOCAL), LOG_WINDOW blocks a call, each window kept in the store (deposits,
+    chain_read), so a read, a restart's too, takes new blocks only; a read within fresh_s of the
+    last takes none. A read that fails leaves what was read: a deposit not read yet only refuses a
+    spend till it is."""
 
-    def __init__(self, url, contract, start=0, confirmations=CONFIRMATIONS, window=LOG_WINDOW,
+    def __init__(self, url, contract, start=0, confirmations=None, window=LOG_WINDOW,
                  fresh_s=FRESH_S):
         self.url, self.contract, self.start = url, contract.lower(), start
         self.confirmations, self.window, self.fresh_s = confirmations, window, fresh_s
@@ -100,6 +104,8 @@ class Reader:
                     call(self.url, self.contract, f"{name}()")[0]
                     for name in ("emission", "cap", "reserve", "firstDay"))
                 self.id = int(rpc(self.url, "eth_chainId"), 16)
+                if self.confirmations is None:
+                    self.confirmations = 0 if self.id == LOCAL else CONFIRMATIONS
                 self.params = replace(ledger.PARAMS, emission=emission, cap=cap, reserve=reserve)
                 self._kept(path)
             if time.monotonic() - self.read_at >= self.fresh_s:

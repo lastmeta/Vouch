@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from vouch import admin, db, store
+from vouch import admin, chain, db, store
 
 T = 1_800_000_000  # a now, fixed
 REPO = Path(__file__).parent.parent
@@ -131,11 +131,12 @@ def test_vouch_serves_this_box_on_its_port_and_answers_says_so(tmp_path):
 
 
 def services(tmp_path, contract=""):
-    """services.sh, its contract named when one is given, run against stand-ins for tmux, the
+    """services.sh, its contract named when one is given, run against stand-ins for tmux, anvil, the
     venv's Python, date and sleep (none real, and tmux pointed at a folder of its own; the second
     sleep ends the loop it is in): (run, the sessions it started, each name to its command)."""
     site, bin_, log, made = tmp_path / "site", tmp_path / "bin", tmp_path / "log", tmp_path / "made"
     (site / ".venv/bin").mkdir(parents=True)
+    (tmp_path / ".foundry/bin").mkdir(parents=True)
     bin_.mkdir()
     text = (REPO / "services.sh").read_text()
     (site / "services.sh").write_text(text.replace("\ncontract= ", f"\ncontract={contract} "))
@@ -148,6 +149,7 @@ def services(tmp_path, contract=""):
                             f"new-session) printf '%s\\0%s\\0' \"$4\" \"$7\" >> {made};; esac")
     stand_in(site / ".venv/bin/python",
              f'echo "python $*${{VOUCH_CONTRACT:+ on $VOUCH_CONTRACT}}" >> {log}')
+    stand_in(tmp_path / ".foundry/bin/anvil", f'echo "anvil $*" >> {log}')
     stand_in(bin_ / "date", f"echo {T}")
     stand_in(bin_ / "sleep", f'echo "sleep $1" >> {log}; [ $(grep -c ^sleep {log}) -lt 2 ] || kill $PPID')
     env = {"PATH": f"{bin_}:/usr/bin:/bin", "TMUX_TMPDIR": str(tmp_path), "HOME": str(tmp_path)}
@@ -169,17 +171,27 @@ def test_every_start_makes_a_backup_first(tmp_path):
     """vouch-web backs up, then serves and serves again when it dies; vouch-backup backs up after
     each day; with no contract named, the ledger is test VOUCH's and nothing is published."""
     run, started = services(tmp_path)
-    assert set(started) == {"vouch-web", "vouch-backup"}
+    assert set(started) == {"vouch-chain", "vouch-web", "vouch-backup"}
     backup, serve = "python -m vouch.admin backup", "python -m vouch.server"
     assert run(started["vouch-web"]) == [backup, serve, "sleep 5", serve, "sleep 5"]
     assert run(started["vouch-backup"]) == ["sleep 86400", backup, "sleep 86400"]
+
+
+def test_vouchs_chain_keeps_its_state_and_starts_again_when_it_dies(tmp_path):
+    """vouch-chain serves chain.LOCAL's RPC, mines each transaction and a block each 5 minutes,
+    and keeps its state on /shared across its restarts."""
+    run, started = services(tmp_path)
+    anvil = ("anvil --port 8547 --mixed-mining --block-time 300 --state /shared/vouch/chain.json"
+             " --state-interval 30 -q")
+    assert chain.PUBLIC_RPC[chain.LOCAL] == "http://127.0.0.1:8547"
+    assert run(started["vouch-chain"]) == [anvil, "sleep 5", anvil, "sleep 5"]
 
 
 def test_where_a_contract_is_named_vouch_reads_it_and_publishes_at_each_start_and_day(tmp_path):
     """The relay and the publisher read the contract services.sh names; vouch-publish publishes
     at its start, then 16 minutes after each UTC midnight, when the day before is settled."""
     run, started = services(tmp_path, "0xabc")
-    assert set(started) == {"vouch-web", "vouch-backup", "vouch-publish"}
+    assert set(started) == {"vouch-chain", "vouch-web", "vouch-backup", "vouch-publish"}
     assert run(started["vouch-web"])[1] == "python -m vouch.server on 0xabc"
     publish, wait = "python -m vouch.admin publish on 0xabc", "sleep 58560"  # T is 08:00 UTC
     assert run(started["vouch-publish"]) == [publish, wait, publish, wait]
