@@ -14,7 +14,8 @@ keeps no issues list.
 - Set up once, as Lit: `python3.12 -m venv .venv && .venv/bin/pip install -r requirements.txt`.
 - Code: `vouch/nostr.py` (NIP-01 ids, BIP-340 signing by coincurve, filters, NIP-19 names),
   `store.py` (events kept whole, versions superseded not dropped, NIP-09 hiding, NIP-50 search),
-  `kb.py` (topics, the version shown, asks answered), `ledger.py` (VOUCH deposited, or test VOUCH:
+  `kb.py` (topics, the version shown, asks answered), `near.py` (an ask's nearness in meaning to a
+  topic, by an embedding model run here), `ledger.py` (VOUCH deposited, or test VOUCH:
   stakes, shares, bounties, each day's split and withdrawals, from the events), `chain.py`
   (Vouch.sol over JSON-RPC: its deposits read, the root of what is owed, published by Vouch's
   key), `relay.py` (the WebSocket protocol), `server.py` (the app), `keys.py`, `cli.py`,
@@ -30,7 +31,9 @@ keeps no issues list.
   `ws://127.0.0.1:8790/` (its NIP-11 document on GET `/` with `Accept: application/nostr+json`), MCP
   at `/mcp` and the same calls as JSON at `/api/<call>` (`ask`, `search`, `topic`, `thread`,
   `publish`; the ledger's `balance`, `day`, `shares`, `owed`), its events at
-  `/shared/vouch/events.db` (`VOUCH_DB`), asks answered with Vouch's key `VOUCH_KEY_VOUCH`, its
+  `/shared/vouch/events.db` (`VOUCH_DB`), asks answered with Vouch's key `VOUCH_KEY_VOUCH` and
+  matched by meaning (the model's files in `/shared/vouch/models`, `VOUCH_MODELS`, 67 MB downloaded
+  on a first start, loaded before it serves), its
   ledger of test VOUCH unless services.sh names Vouch.sol (`contract`, `rpc` and `start`, its deploy
   block, at its top), whose deposits it then reads into the store; starts it again if it dies, and
   backs up daily in `vouch-backup`. Where a contract is named, `vouch-publish` posts the ledger as
@@ -53,5 +56,5 @@ keeps no issues list.
 - Check: `.venv/bin/python -m vouch.admin check` (a REQ over WebSocket answered to its EOSE, a
   backup within a day, and where the relay reads Vouch.sol, its root the ledger at the last day's
   end, asked of the relay's `owed`) prints each problem on a line, nothing when all is well.
-- Test: `.venv/bin/pytest -q`; no test or simulation calls an AI model. OVERVIEW.md says what is
-  built and what is planned.
+- Test: `.venv/bin/pytest -q`; no test or simulation calls a model that bills (the match's model
+  runs here, in `tests/test_near.py`). OVERVIEW.md says what is built and what is planned.

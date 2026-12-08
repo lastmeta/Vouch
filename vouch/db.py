@@ -40,13 +40,19 @@ create table if not exists answered (   -- each ask and Vouch's answer to it
     ask text primary key references events(id),
     answer text not null references events(id)
 );
-create table if not exists served (     -- the topics an answer named, best first: the reads the
-    ask text not null references events(id),  -- ledger counts (ECONOMICS.md, "Use")
+create table if not exists served (     -- the topics an answer named, best first: an award
+    ask text not null references events(id),  -- may go to a version among them (ledger.py)
     rank integer not null,              -- 1: the best match
     topic text not null,                -- its d
     version text not null references events(id),  -- the version shown then
-    score real not null,                -- BM25, higher better
+    score real not null,                -- its nearness to the ask (near.py); BM25 by words alone
     primary key (ask, rank)
+);
+create table if not exists vectors (    -- each topic version's embedding, made once (near.py)
+    event text not null references events(id),
+    model text not null,                -- the model that made it
+    vector blob not null,               -- float32s, unit length
+    primary key (event, model)
 );
 create table if not exists deposits (   -- each Deposited log of Vouch.sol read: VOUCH in
     contract text not null,             -- its address, lowercase

@@ -139,8 +139,9 @@ def test_the_cli_check_prints_each_problem_or_nothing(index, monkeypatch, capsys
 
 def test_vouch_serves_this_box_on_its_port_and_answers_says_so(tmp_path):
     """python -m vouch.server, as services.sh starts it: on 127.0.0.1 at VOUCH_PORT, the events
-    at VOUCH_DB made as it starts, Vouch's key made in the key file on its first start; answers
-    is a REQ over WebSocket answered to its EOSE."""
+    at VOUCH_DB made as it starts, Vouch's key made in the key file on its first start, the
+    match's model loaded from this box's folder before it serves (seconds); answers is a REQ over
+    WebSocket answered to its EOSE."""
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
@@ -151,7 +152,7 @@ def test_vouch_serves_this_box_on_its_port_and_answers_says_so(tmp_path):
                                    "VOUCH_PORT": str(port), "HOME": str(tmp_path)},
                               stderr=subprocess.DEVNULL)
     try:
-        for _ in range(100):
+        for _ in range(300):
             if admin.answers(port):
                 break
             time.sleep(0.1)

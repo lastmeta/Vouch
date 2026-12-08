@@ -51,7 +51,7 @@ def calls(relay):
         if event is None:
             if not text.strip():
                 raise Refused("ask: text, or event, your signed ask")
-            topics = await relay.read(lambda c: kb.match(c, text, relay.held(c)))
+            topics = await relay.read(lambda c: kb.match(c, text, relay.held(c), relay.near))
             return {"ask": None, "answer": None, "text": kb.answer_text(topics), "topics": topics}
         if why := nostr.problem(event):
             raise Refused(f"invalid: {why}")
@@ -202,13 +202,13 @@ def info(relay):
                            "payment_required": False, "restricted_writes": False}}
 
 
-def app(path=None, secret=None, reader=None):
+def app(path=None, secret=None, reader=None, near=None):
     """Vouch on the events at path (db.path() when none, made if new), answering asks with
     secret's key (Vouch's own, VOUCH_KEY_VOUCH, when none), its ledger reading the contract
-    reader reads (the environment's, chain.configured(), when none): / the relay, /mcp and
-    /api/<call>."""
+    reader reads (the environment's, chain.configured(), when none), an ask matched by meaning
+    when near (near.named) is given: / the relay, /mcp and /api/<call>."""
     relay = Relay(Path(path or db.path()), secret or keys.secret("vouch"),
-                  reader or chain.configured())
+                  reader or chain.configured(), near)
     served_calls = calls(relay)
     mcp = MCPServer(name="vouch", title="Vouch", instructions=instructions(relay.chain))
     for name, fn in served_calls.items():
@@ -268,5 +268,8 @@ def _tool(fn):
 
 if __name__ == "__main__":  # on 127.0.0.1 alone: this box's agents
     import uvicorn
-    uvicorn.run(app(), host="127.0.0.1", port=port(), ws="websockets-sansio",
+
+    from vouch import near
+    near.model()  # loaded before the first ask, so none waits on it and a start without it fails
+    uvicorn.run(app(near=near.named), host="127.0.0.1", port=port(), ws="websockets-sansio",
                 ws_max_size=MAX_MESSAGE)

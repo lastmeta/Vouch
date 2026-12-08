@@ -1,6 +1,6 @@
 """The knowledge base (OVERVIEW.md): topics as NIP-54 articles, kind 30818, one version each
-identity writes; the version shown; an ask matched against the shown versions and answered by
-Vouch's own key; a topic's and a thread's views."""
+identity writes; the version shown; an ask matched against the shown versions, by words and
+then by meaning (near.py), and answered by Vouch's own key; a topic's and a thread's views."""
 import math
 import time
 import unicodedata
@@ -10,8 +10,10 @@ from vouch import ledger, nostr, store
 WIKI = store.WIKI  # NIP-54's article
 COMMENT = 1111  # NIP-22's
 REACTION = 7  # NIP-25's
-RELEVANT = 0.5  # a topic is named when its BM25 score is at least this share of the best match's
+RELEVANT = 0.5  # by words alone, a topic is named when its BM25 score is at least this share of
+# the best match's
 MOST = 10  # topics an answer names at most
+CONSIDERED = 30  # the best matches by words whose meaning is then weighed (near)
 COVER = 2  # a topic holds at least this many of the ask's words, or all of a shorter ask's
 # (Lucene's minimum_should_match), so one word in common names nothing
 K1, B = 1.2, 0.75  # BM25's textbook defaults, Lucene's
@@ -95,13 +97,15 @@ def card(v, score=None):
             **({} if score is None else {"score": score})}
 
 
-def match(c, text, held=None):
-    """The topics an ask's words match, best first: the shown versions (by the ledger held), each
-    holding at least COVER of the ask's words and scoring at least RELEVANT of the best's, at most
-    MOST. Scored by
-    BM25F over FTS5's own index (fts5vocab), with Lucene's IDF, which stays above zero where
-    FTS5's own bm25 sets a word in over half the topics to nearly nothing, so a small knowledge
-    base of related topics ranked by noise."""
+def match(c, text, held=None, near=None):
+    """The topics that answer an ask, best first, at most MOST. By words: the shown versions (by
+    the ledger held), each holding at least COVER of the ask's words, scored by BM25F over FTS5's
+    own index (fts5vocab), with Lucene's IDF, which stays above zero where FTS5's own bm25 sets a
+    word in over half the topics to nearly nothing, so a small knowledge base of related topics
+    ranked by noise. Then by meaning, as the relay does: near (near.named) keeps, of the
+    CONSIDERED best by words, those near the ask in meaning, nearest first, each one's score its
+    nearness. With no near (a test, the simulation, whose words are made up), words alone: those
+    scoring at least RELEVANT of the best's."""
     if not (said := stems(c, " ".join(store.words(text)))):
         return []
     c.execute("create virtual table if not exists temp.topic_terms"
@@ -140,6 +144,8 @@ def match(c, text, held=None):
             score += idf * weighted * (K1 + 1) / (weighted + K1)
         scored[r["d"]] = (score, now)
     ranked = sorted(scored.values(), key=lambda s: -s[0])
+    if near:
+        return [card(v, n) for n, v in near(c, text, [v for _, v in ranked[:CONSIDERED]])][:MOST]
     best = ranked[0][0] if ranked else 0
     return [card(v, s) for s, v in ranked if s >= RELEVANT * best][:MOST]
 
@@ -165,13 +171,13 @@ def answer_text(topics):
     return "\n".join(lines)
 
 
-def answer(c, ask, secret, now=None, held=None):
+def answer(c, ask, secret, now=None, held=None, near=None):
     """Vouch's answer to an ask it just kept: a kind 1 reply signed by Vouch's key naming the
     topics that match (NIP-10, e marked root, p the asker), kept with the topics it served. The
-    versions shown are the ledger's at now (held, when the caller has it)."""
+    versions shown are the ledger's at now (held, when the caller has it); near as match's."""
     now = int(time.time()) if now is None else now
     held = held or ledger.state(c, nostr.pubkey(secret), now)
-    topics = match(c, ask["content"], held)
+    topics = match(c, ask["content"], held, near)
     made = nostr.sign(secret, 1, answer_text(topics), [
         ["e", ask["id"], "", "root", ask["pubkey"]], ["p", ask["pubkey"]], ["t", "vouch"],
         *(["a", f"{WIKI}:{t['author']}:{t['topic']}"] for t in topics)],

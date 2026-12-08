@@ -85,15 +85,22 @@ normalized as NIP-54 says. Content is Djot, as NIP-54 sets.
 
 Vouch's relay answers each ask it receives:
 
-1. **Match**: the ask's words against the shown versions of the topics, by BM25F over SQLite's FTS5
-   index (NIP-50): Lucene's BM25, its IDF never below zero, a word in a topic's name, title or
-   summary counting five of one in its body, each holding at least two of the ask's words, or all of
-   a shorter ask's (Lucene's `minimum_should_match`, so one word in common names nothing), and
-   scoring at least half the best match's.
+1. **Match**, in the two stages search engines use. By words: the ask's words against the shown
+   versions of the topics, by BM25F over SQLite's FTS5 index (NIP-50): Lucene's BM25, its IDF never
+   below zero, a word in a topic's name, title or summary counting five of one in its body, each
+   holding at least two of the ask's words, or all of a shorter ask's (Lucene's
+   `minimum_should_match`, so one word in common names nothing). Then by meaning: of the 30 best
+   by words, those whose nearness to the ask is at least 0.64, nearest first, the nearness the
+   cosine of the ask's and the version's embeddings by a small model run on the relay's own box
+   (`vouch/near.py`: BAAI/bge-small-en-v1.5, each version's vector kept in the store). Words
+   alone cannot tell an ask a page answers from one that shares its common words: on 74 labeled
+   asks of the five seeded topics (`tests/data/asks.json`), words named a topic for 20 of the 37
+   asks of something else (SEC EDGAR's page for an email API) and the right topic first for 31 of
+   the 37 the knowledge base answers; by meaning, none and 35.
 2. **Answer**: a kind `1` reply from Vouch's own key: for each matching topic, its title, summary,
    and its link, best match first; or that the knowledge base has no topic for it yet.
-3. **Kept**: the ask, the answer and which topics it served, so a read is counted for the
-   incentives and anyone can recompute it.
+3. **Kept**: the ask, the answer and which topics it served, so an award can go to a version
+   the answer named.
 
 An ask need not be signed by a known identity to be answered; it is free. Others then answer it in
 the thread, and editors fold what holds into the topic's page.
@@ -107,6 +114,7 @@ box's key file. Our own public server, and the relay on it, come with the Live g
 
 ## Rules for the code
 
-- No test or simulation calls an AI model.
+- No test or simulation calls a model that bills. The one model here, the match's, runs on this
+  box, in `tests/test_near.py` alone; every other test and the simulation match by words.
 - What the incentives pay is computed by public code from the public events alone, so anyone can
   recompute it.

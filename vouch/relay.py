@@ -1,8 +1,9 @@
 """Vouch's relay (NIP-01 over WebSocket): EVENT answered by OK, REQ by the stored events that
 match and EOSE, then each new match pushed live till CLOSE; an ask answered at once by Vouch's
 own key (kb.answer); a money event refused when the ledger would refuse it (ledger.refusal), the
-ledger with Vouch.sol's deposits when a chain.Reader is given, else of test VOUCH. One Relay
-serves every connection, the WebSocket's and the JSON API's."""
+ledger with Vouch.sol's deposits when a chain.Reader is given, else of test VOUCH; an ask matched
+by meaning when near (near.named) is given, else by words alone. One Relay serves every
+connection, the WebSocket's and the JSON API's."""
 import asyncio
 import json
 import threading
@@ -18,8 +19,8 @@ MAX_MESSAGE = 512 * 1024  # bytes of one message from a client
 
 
 class Relay:
-    def __init__(self, path, secret, chain=None):
-        self.path, self.secret, self.chain = path, secret, chain
+    def __init__(self, path, secret, chain=None, near=None):
+        self.path, self.secret, self.chain, self.near = path, secret, chain, near
         self.pubkey = nostr.pubkey(secret)
         self.listeners = set()
         self.lock = threading.Lock()  # one write at a time: a version's supersession is atomic
@@ -44,7 +45,7 @@ class Relay:
                 if ok and (kept or nostr.ephemeral(e["kind"])) else []
             if kept and kb.is_ask(e) and store.get(c, e["id"]):
                 made.append(kb.answer(c, e, self.secret, held=ledger.state(
-                    c, self.pubkey, None, params, on)))
+                    c, self.pubkey, None, params, on), near=self.near))
         return ok, why, made
 
     async def publish(self, e):

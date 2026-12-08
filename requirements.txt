@@ -1,5 +1,6 @@
 coincurve
 eth-account
+fastembed
 mcp>=2.3,<3
 pytest
 uvicorn
