@@ -131,3 +131,13 @@ def test_test_vouch_granted_staked_traded_backed_and_a_bounty_awarded(run, vouch
     assert code == 0 and today["test"] and not today["final"]  # paid when the day ends
     carl = run("--as", "carl", "whoami")[1]["pubkey"]
     assert today["replies"] == {carl: 1.575} and today["burned"] == 0.2  # 1.5 and its top-up
+
+
+def test_money_on_a_chain_is_said_to_wait_for_one_while_vouch_reads_none(run):
+    said = "Vouch reads no chain yet, so nothing is withdrawn or owed"
+    assert run("--as", "ann", "withdraw", "1") == (1, said)
+    assert run("--as", "ann", "deposit", "1") == (1, said)
+    assert run("--as", "ann", "claim") == (1, said)
+    assert run("--as", "ann", "owed") == (1, said)
+    code, held = run("--as", "ann", "balance")
+    assert code == 0 and held["test"] is True and "chain" not in held

@@ -34,9 +34,13 @@ what holds money and a fingerprint of the record).
   with a Merkle root of what each address is owed in all, cumulative as Satori's `SatoriMerkle.sol`;
   the contract mints and burns the difference. It refuses a total that falls, a mint past the
   allowance, and a root that owes more than the bank took in (deposits and minted, less burned).
+  It is posted each day at 00:16 UTC, the ledger as the day before ended: the relay takes no event
+  dated before that end any more (15 minutes back at most), so no total has to fall, and a root's
+  ledger is found from the root alone.
 - **Out**: anyone may claim for an address what its leaf adds to what it has claimed, paid to that
-  address. An identity moves VOUCH out of the ledger by a withdraw event naming the address, which
-  the next root owes.
+  address; the `owed` call gives claim's arguments, the proof among them. An identity moves VOUCH
+  out of the ledger by a withdraw event naming the address, which the root posted once its day
+  ends owes.
 - The publisher is Vouch's key at first, handed on in two steps (named, then accepted, as Satori's).
   The root is computed by public code from the public events and the chain's deposits, so anyone
   can check it; anyone may publish later (planned). A wrong root can misdirect VOUCH but never pay

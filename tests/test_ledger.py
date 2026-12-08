@@ -389,4 +389,4 @@ def test_a_withdraw_moves_vouch_from_a_balance_to_what_its_address_is_owed(ann, 
         None, None, "a withdraw, 5 VOUCH, is more than the balance, 3", named, named,
         "a withdraw, 1 VOUCH, is more than the balance, 0"]
     led = run(events[:1])
-    assert led.refused == {events[0]["id"]: "Vouch reads no chain yet, so nothing is withdrawn"}
+    assert led.refused == {events[0]["id"]: ledger.NO_CHAIN}

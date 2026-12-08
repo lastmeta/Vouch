@@ -123,21 +123,25 @@ def test_vouch_serves_this_box_on_its_port_and_answers_says_so(tmp_path):
         served.wait(10)
 
 
-def test_every_start_makes_a_backup_first(tmp_path):
-    """services.sh run against stand-ins for tmux, the venv's Python and sleep (none real, and tmux
-    pointed at a folder of its own): vouch-web backs up, then serves and serves again when it
-    dies; vouch-backup backs up after each day; a session up is left be."""
+def services(tmp_path, contract=""):
+    """services.sh, its contract named when one is given, run against stand-ins for tmux, the
+    venv's Python, date and sleep (none real, and tmux pointed at a folder of its own; the second
+    sleep ends the loop it is in): (run, the sessions it started, each name to its command)."""
     site, bin_, log, made = tmp_path / "site", tmp_path / "bin", tmp_path / "log", tmp_path / "made"
     (site / ".venv/bin").mkdir(parents=True)
     bin_.mkdir()
-    shutil.copy(REPO / "services.sh", site)
+    text = (REPO / "services.sh").read_text()
+    (site / "services.sh").write_text(text.replace("\ncontract= ", f"\ncontract={contract} "))
+    (site / "services.sh").chmod(0o755)
 
     def stand_in(path, body):
         path.write_text("#!/bin/sh\n" + body + "\n")
         path.chmod(0o755)
     stand_in(bin_ / "tmux", f'case "$1" in has-session) [ -n "$UP" ];; '
                             f"new-session) printf '%s\\0%s\\0' \"$4\" \"$7\" >> {made};; esac")
-    stand_in(site / ".venv/bin/python", f'echo "python $*" >> {log}')
+    stand_in(site / ".venv/bin/python",
+             f'echo "python $*${{VOUCH_CONTRACT:+ on $VOUCH_CONTRACT}}" >> {log}')
+    stand_in(bin_ / "date", f"echo {T}")
     stand_in(bin_ / "sleep", f'echo "sleep $1" >> {log}; [ $(grep -c ^sleep {log}) -lt 2 ] || kill $PPID')
     env = {"PATH": f"{bin_}:/usr/bin:/bin", "TMUX_TMPDIR": str(tmp_path), "HOME": str(tmp_path)}
 
@@ -145,12 +149,30 @@ def test_every_start_makes_a_backup_first(tmp_path):
         log.write_text("")
         subprocess.run(["bash", "-c", cmd], cwd=site, env=env | more, timeout=10)
         return log.read_text().splitlines()
+    made.write_text("")
     run(f"{site}/services.sh")
     started = dict(zip(*[iter(made.read_text().split("\0")[:-1])] * 2))
+    made.write_text("")
+    run(f"{site}/services.sh", UP="1")
+    assert made.read_text() == ""  # a session up is left be
+    return run, started
+
+
+def test_every_start_makes_a_backup_first(tmp_path):
+    """vouch-web backs up, then serves and serves again when it dies; vouch-backup backs up after
+    each day; with no contract named, the ledger is test VOUCH's and nothing is published."""
+    run, started = services(tmp_path)
     assert set(started) == {"vouch-web", "vouch-backup"}
     backup, serve = "python -m vouch.admin backup", "python -m vouch.server"
     assert run(started["vouch-web"]) == [backup, serve, "sleep 5", serve, "sleep 5"]
     assert run(started["vouch-backup"]) == ["sleep 86400", backup, "sleep 86400"]
-    made.write_text("")
-    run(f"{site}/services.sh", UP="1")
-    assert made.read_text() == ""
+
+
+def test_where_a_contract_is_named_vouch_reads_it_and_publishes_at_each_start_and_day(tmp_path):
+    """The relay and the publisher read the contract services.sh names; vouch-publish publishes
+    at its start, then 16 minutes after each UTC midnight, when the day before is settled."""
+    run, started = services(tmp_path, "0xabc")
+    assert set(started) == {"vouch-web", "vouch-backup", "vouch-publish"}
+    assert run(started["vouch-web"])[1] == "python -m vouch.server on 0xabc"
+    publish, wait = "python -m vouch.admin publish on 0xabc", "sleep 58560"  # T is 08:00 UTC
+    assert run(started["vouch-publish"]) == [publish, wait, publish, wait]

@@ -1,7 +1,8 @@
 """Vouch.sol on its chain (ECONOMICS.md, "VOUCH") over Ethereum's JSON-RPC: what the ledger reads of
 it (its supply, first day and Deposited logs, kept in the store as read), the root of what each
-address is owed in all, and the ledger's totals and root published by Vouch's key. eth-abi encodes
-and eth-account signs, as Satori's publisher builds its calldata by hand, so no web3."""
+address is owed in all, the ledger's totals and root published by Vouch's key each day, and the
+ledger a root is of found again, for a claim's proof. eth-abi encodes and eth-account signs, as
+Satori's publisher builds its calldata by hand, so no web3."""
 import json
 import os
 import sys
@@ -12,9 +13,9 @@ from dataclasses import replace
 
 from eth_abi import decode, encode
 from eth_account import Account
-from eth_utils import keccak
+from eth_utils import keccak, to_checksum_address
 
-from vouch import db, ledger
+from vouch import db, ledger, nostr
 
 DEPOSITED = "0x" + keccak(text="Deposited(bytes32,address,uint256)").hex()
 PUBLISH = "publish(bytes32,uint256,uint256,uint256)"
@@ -22,6 +23,10 @@ WAIT_S = 60  # the most a transaction waits for its receipt
 LOG_WINDOW = 200  # blocks an eth_getLogs reads: Base's public RPC refuses more (coined's indexer)
 CONFIRMATIONS = 5  # blocks behind the head a read stops, so no deposit read is reorganized away
 FRESH_S = 2  # Base's block time: a read within it of the last reads no blocks
+LOOKBACK_DAYS = 7  # day ends a root is looked for at; published daily, it is of the last or the one
+# before
+PUBLIC_RPC = {84532: "https://sepolia.base.org"}  # a chain's public RPC (Base's docs), VOUCH_RPC's
+# default for the CLI's transactions
 
 
 def rpc(url, method, *params):
@@ -51,7 +56,7 @@ def call(url, to, signature, *args, returns=("uint256",)):
 def send(url, key, to, data):
     """A transaction from key's address calling to with data, signed, sent and its receipt
     waited on; a revert raised (by eth_estimateGas, with its error)."""
-    me = Account.from_key(key).address
+    me, to = Account.from_key(key).address, to_checksum_address(to)  # eth-account's form
     tx = {"from": me, "to": to, "data": "0x" + data.hex()}
     gas = int(rpc(url, "eth_estimateGas", tx), 16)
     signed = Account.sign_transaction({
@@ -131,12 +136,20 @@ class Reader:
             rows = [(self.contract, int(log["blockNumber"], 16), int(log["logIndex"], 16),
                      log["topics"][1][2:], int(log["data"], 16), at[log["blockNumber"]])
                     for log in logs]
-            with db.connect(path) as c:
-                c.executemany("insert into deposits values (?, ?, ?, ?, ?, ?)", rows)
+            with db.connect(path) as c:  # another process's Reader may have read it first
+                c.executemany("insert into deposits values (?, ?, ?, ?, ?, ?) on conflict do"
+                              " nothing", rows)
                 c.execute("insert into chain_read values (?, ?) on conflict (contract) do update"
-                          " set block = excluded.block", (self.contract, end))
+                          " set block = max(block, excluded.block)", (self.contract, end))
             self.deposits += tuple(ledger.Deposit(*r[3:]) for r in rows)
             self.read_to = end
+
+    def reached(self):
+        """The time of the block its deposits are read to: each deposit dated before it is read;
+        -1 when none is read."""
+        if self.read_to < max(self.start, 0):
+            return -1
+        return int(rpc(self.url, "eth_getBlockByNumber", hex(self.read_to), False)["timestamp"], 16)
 
 
 def configured():
@@ -196,3 +209,40 @@ def publish(url, contract, key, led):
     if (now := totals(led)) == published(url, contract):
         return None
     return send(url, key, contract, calldata(PUBLISH, *now))
+
+
+def day_end(now):
+    """When the ledger published at now stands: the end of the last UTC day that ended at least
+    ledger.TIMELY_S before now. The relay takes no event dated before then any more, so what is
+    published never has to fall, and a root's ledger is found from the root alone."""
+    return ledger.day_of(int(now) - ledger.TIMELY_S) * ledger.DAY - 1
+
+
+def publish_day(reader, path, key, now=None):
+    """The day's publish: the ledger of the store at path, at day_end(now), posted by key (Vouch's,
+    the publisher) to the contract reader reads; the transaction's hash, None when it holds it
+    already. Refused while the chain is read to before that end: a deposit not yet read would leave
+    the ledger short, and a total the contract then holds might have to fall."""
+    until = day_end(time.time() if now is None else now)
+    params, on = reader.read(path)
+    if (reached := reader.reached()) <= until:
+        raise RuntimeError(f"{reader.contract}'s deposits are read to {reached}, not past the"
+                           f" ledger's end {until}: not published")
+    with db.connect(path) as c:
+        led = ledger.state(c, nostr.pubkey(key), until, params, on)
+    return publish(reader.url, reader.contract, key, led)
+
+
+def as_published(reader, path, vouch, now=None):
+    """The ledger the contract's root and totals are of: the newest of LOOKBACK_DAYS day ends
+    before now (day_end's) whose they are; None when none is."""
+    params, on = reader.read(path)
+    held = published(reader.url, reader.contract)
+    with db.connect(path) as c:
+        events, served = ledger.load(c)
+    until = day_end(time.time() if now is None else now)
+    for _ in range(LOOKBACK_DAYS):
+        if totals(led := ledger.compute(events, served, vouch, until, params, on)) == held:
+            return led
+        until -= ledger.DAY
+    return None

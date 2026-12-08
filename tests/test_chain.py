@@ -16,7 +16,8 @@ import pytest
 from eth_account import Account
 from eth_utils import keccak
 
-from vouch import chain, db, ledger
+from vouch import admin, chain, cli, db, ledger
+from vouch import store as store_
 from vouch.ledger import AWARD, BOUNTY, DAY, GRANT, UNIT, WITHDRAW
 from conftest import VOUCH, Served, Who
 
@@ -237,3 +238,171 @@ def test_the_ledger_on_the_chain_credits_deposits_publishes_its_root_and_pays_cl
     with pytest.raises(RuntimeError, match=keccak(text="NothingToClaim()")[:4].hex()):
         chain.send(url, key(depositor), contract,
                    chain.calldata(claim, address(bob), 100 * UNIT, proofs[address(bob).lower()]))
+
+
+def test_two_readers_of_one_store_each_read_every_deposit_once(anvil, tmp_path, ann, bob):
+    """The relay's Reader and the publisher's, two processes on one store: what one read ahead
+    the other reads again without a clash, and the store keeps each deposit once and the furthest
+    block read."""
+    url, depositor, path = anvil, Who("depositor"), store(tmp_path)
+    chain.rpc(url, "anvil_setBalance", address(depositor), hex(10**18))
+    contract = deploy(url, depositor, emission=UNIT, cap=10**6 * UNIT, reserve=1000 * UNIT,
+                      reserve_to=address(depositor), publisher=address(VOUCH))
+    start = head(url)
+    put(url, depositor, contract, ann, 1)
+    relays = chain.Reader(url, contract, start, confirmations=0, fresh_s=0)
+    assert [d.identity for d in relays.read(path)[1].deposits] == [ann.pubkey]
+    put(url, depositor, contract, bob, 2)
+    publishers = chain.Reader(url, contract, start, confirmations=0, fresh_s=0)
+    assert [d.identity for d in publishers.read(path)[1].deposits] == [ann.pubkey, bob.pubkey]
+    assert relays.read(path)[1] == publishers.read(path)[1]  # bob's block read again, no clash
+    with db.connect(path) as c:
+        assert c.execute("select count(*) from deposits").fetchone()[0] == 2
+        assert c.execute("select block from chain_read").fetchone()[0] == head(url)
+
+
+def reply(who, ask, text, t):
+    return who.sign(1, text, [["e", ask["id"], "", "root", ask["pubkey"]], ["t", "vouch"]], t)
+
+
+@pytest.fixture
+def history(anvil, tmp_path, ann, bob):
+    """The ledger a day's publish takes, kept in a store: Vouch.sol deployed the day before the
+    last day that ended 15 minutes ago (E, chain.day_end), ann's 120 VOUCH deposited, her bounty
+    of 100 awarded that day to bob's reply (105 with its top-up, its fee of 10 burned), then on
+    E's day bob withdraws 100 to his address and ann 10 to hers; the chain read to the day before
+    E's."""
+    url, depositor, now = anvil, Who("depositor"), int(time.time())
+    end = chain.day_end(now)
+    day = (ledger.day_of(end) - 1) * DAY
+    for who in (depositor, VOUCH, ann, bob, Who("carl")):  # gas
+        chain.rpc(url, "anvil_setBalance", address(who), hex(10**18))
+    at(url, day + 100)
+    contract = deploy(url, depositor, emission=1000 * UNIT, cap=10**6 * UNIT,
+                      reserve=1000 * UNIT, reserve_to=address(depositor),
+                      publisher=address(VOUCH))
+    start = head(url)
+    at(url, day + 200)
+    put(url, depositor, contract, ann, 120 * UNIT)
+    ask = ann.ask("which macro data?", day + 300)
+    answer = reply(bob, ask, "FRED's", day + 310)
+    b = ann.sign(BOUNTY, "", ledger.offering(ask, 100 * UNIT), day + 320)
+    events = [ask, answer, b,
+              ann.sign(AWARD, "", ledger.awarding(b, answer, 100 * UNIT), day + 330),
+              bob.sign(WITHDRAW, "", ledger.withdrawing(31337, address(bob), 100 * UNIT),
+                       day + DAY + 60),
+              ann.sign(WITHDRAW, "", ledger.withdrawing(31337, address(ann), 10 * UNIT),
+                       day + DAY + 70)]
+    path = store(tmp_path)
+    with db.connect(path) as c:
+        for e in events:
+            assert store_.accept(c, e)[0]
+    return url, contract, path, start, end, now
+
+
+def test_a_days_publish_posts_the_ledger_at_the_end_of_the_last_day_15_minutes_gone(history, ann,
+                                                                                    bob):
+    url, contract, path, start, end, now = history
+    reader = chain.Reader(url, contract, start, confirmations=0, fresh_s=0)
+    with pytest.raises(RuntimeError, match="not published"):  # a deposit may not be read yet
+        chain.publish_day(reader, path, key(VOUCH), now)
+    at(url, end + 1)  # a block past E: every deposit up to E read
+    chain.rpc(url, "anvil_mine", hex(1))
+    assert chain.publish_day(reader, path, key(VOUCH), now)
+    params, on = reader.read(path)
+    with db.connect(path) as c:
+        led = ledger.state(c, VOUCH.pubkey, end, params, on)
+    assert not led.refused and dict(led.owed) == {address(bob).lower(): 100 * UNIT,
+                                                  address(ann).lower(): 10 * UNIT}
+    assert (led.minted, led.burned) == (5 * UNIT, 10 * UNIT)
+    assert chain.published(url, contract) == chain.totals(led)
+    assert chain.publish_day(reader, path, key(VOUCH), now) is None  # it holds it already
+    assert chain.as_published(reader, path, VOUCH.pubkey, now) == led  # found from the root
+    with db.connect(path) as c:  # a day on, bob's withdraw after E not yet published
+        assert store_.accept(c, bob.sign(WITHDRAW, "", ledger.withdrawing(
+            31337, address(bob), 5 * UNIT), end + 100))[0]
+    assert chain.as_published(reader, path, VOUCH.pubkey, now + DAY) == led
+
+
+def test_the_publish_job_publishes_where_a_contract_is_named_and_says_what_it_did(
+        history, keyfile, monkeypatch, capsys):
+    """python -m vouch.admin publish, as services.sh's vouch-publish runs it each day."""
+    url, contract, path, start, end, now = history
+    monkeypatch.setenv("VOUCH_DB", str(path))
+    for var in ("VOUCH_CONTRACT", "VOUCH_RPC", "VOUCH_START_BLOCK"):
+        monkeypatch.delenv(var, raising=False)
+
+    def publish():
+        code = admin.main(["publish"])
+        out, err = capsys.readouterr()
+        return code, (out or err).strip()
+    assert publish() == (1, "No contract named: VOUCH_CONTRACT, on VOUCH_RPC")
+    monkeypatch.setenv("VOUCH_CONTRACT", contract)
+    monkeypatch.setenv("VOUCH_RPC", url)
+    monkeypatch.setenv("VOUCH_START_BLOCK", str(start))
+    assert publish() == (1, "No Vouch key: VOUCH_KEY_VOUCH in the key file")
+    keyfile.write_text(f"VOUCH_KEY_VOUCH=0x{VOUCH.secret}\n")
+    code, said = publish()
+    assert code == 1 and said.startswith("Not published: ") and "not past" in said
+    at(url, end + 1)
+    chain.rpc(url, "anvil_mine", hex(chain.CONFIRMATIONS + 1))
+    day = ledger.date(ledger.day_of(end))
+    code, said = publish()
+    assert code == 0 and re.fullmatch(f"Published the ledger at {day}'s end: 0x[0-9a-f]{{64}}",
+                                      said)
+    assert publish() == (0, f"Vouch.sol holds the ledger at {day}'s end already")
+
+
+@pytest.fixture
+def cli_on(history, keyfile, monkeypatch, capsys, ann, bob):
+    """Vouch served, reading the contract, its day published; the CLI at it, ann's, bob's and
+    carl's keys in the key file, the chain's RPC named."""
+    url, contract, path, start, end, now = history
+    keyfile.write_text("".join(f"VOUCH_KEY_{w.name.upper()}=0x{w.secret}\n"
+                               for w in (ann, bob, Who("carl"))))
+    at(url, end + 1)
+    chain.rpc(url, "anvil_mine", hex(1))
+    reader = chain.Reader(url, contract, start, confirmations=0, fresh_s=0)
+    assert chain.publish_day(reader, path, key(VOUCH), now)
+    vouch = Served(path, reader)
+    monkeypatch.setenv("VOUCH_URL", vouch.url)
+    monkeypatch.setenv("VOUCH_RPC", url)
+
+    def run(*argv):
+        code = cli.main(list(argv))
+        out, err = capsys.readouterr()
+        return (code, json.loads(out)) if code == 0 else (code, err.strip())
+    yield run, url, contract, vouch
+    vouch.stop()
+
+
+def test_anyone_claims_for_an_address_what_the_published_root_owes_it(cli_on, ann, bob):
+    run, url, contract, vouch = cli_on
+    code, owed = run("--as", "carl", "owed", address(bob))
+    assert code == 0, owed
+    assert owed["chain"] == 31337 and owed["contract"] == contract.lower()
+    assert (owed["owed"], owed["claimed"]) == (100, 0)
+    code, paid = run("--as", "carl", "claim", address(bob))  # carl pays the gas, bob is paid
+    assert code == 0 and paid["paid"] == 100 and balance(url, contract, address(bob)) == 100 * UNIT
+    assert run("--as", "carl", "claim", address(bob)) == (
+        1, f"nothing to claim for {address(bob).lower()}: 100.0 VOUCH owed, all claimed")
+    code, paid = run("--as", "ann", "claim")  # her own address
+    assert code == 0 and paid["paid"] == 10 and balance(url, contract, address(ann)) == 10 * UNIT
+
+
+def test_withdraw_and_deposit_move_vouch_between_the_ledger_and_an_address(cli_on, ann, bob):
+    run, url, contract, vouch = cli_on
+    code, out = run("--as", "bob", "withdraw", "5")  # all he has left, to his own address
+    assert code == 0 and out["balance"]["balance"] == 0
+    code, owed = run("owed", address(bob))
+    assert owed["owed"] == 100  # the next day's root owes his 5
+    assert run("--as", "bob", "withdraw", "1")[0] == 1
+
+    assert run("--as", "ann", "claim")[0] == 0  # her 10 VOUCH, to her address
+    code, put = run("--as", "ann", "deposit", "3")  # back into the ledger
+    assert code == 0 and put["deposited"] == 3 and put["identity"] == ann.pubkey
+    assert balance(url, contract, address(ann)) == 7 * UNIT
+    chain.rpc(url, "anvil_mine", hex(1))
+    code, held = run("balance", ann.pubkey)
+    assert held["balance"] == 120 - 110 - 10 + 3 and held["chain"] == 31337
+    assert held["test"] is False

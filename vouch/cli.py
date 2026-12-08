@@ -3,8 +3,8 @@ identity whose key is in this box's key file (made there on its first use), publ
 relay over WebSocket at VOUCH_URL, read from its JSON API there; prints the call's JSON answer.
 
 Usage: python -m vouch [--as NAME] whoami | ask | reply | topic write | react | comment | show |
-search | stake | unstake | buy | sell | back | bounty | award | balance | day | grant ... (--help
-each)
+search | stake | unstake | buy | sell | back | bounty | award | balance | day | grant | withdraw |
+deposit | owed | claim ... (--help each)
 """
 import argparse
 import json
@@ -17,7 +17,7 @@ from pathlib import Path
 from websockets.exceptions import WebSocketException
 from websockets.sync.client import connect
 
-from vouch import kb, keys, ledger, nostr, port
+from vouch import chain, kb, keys, ledger, nostr, port
 
 TIMEOUT = 60  # seconds a call may take
 
@@ -179,6 +179,59 @@ def balance(args):
     return post(url(), "balance", {"identity": who})
 
 
+def address(args):
+    """The address named, else the signer's own on Base."""
+    return args.address or keys.identity("", signer(args)[1])["address"]
+
+
+def on_chain(pubkey):
+    """(chain id, contract) of the Vouch.sol the ledger reads, as the balance call names them."""
+    if "chain" not in (got := post(url(), "balance", {"identity": pubkey})):
+        raise Error(ledger.NO_CHAIN)
+    return got["chain"], got["contract"]
+
+
+def transact(id, secret, contract, signature, *args):
+    """A transaction to the contract signed by secret, sent on chain id's RPC (VOUCH_RPC, else its
+    public one) and mined; its hash."""
+    if not (at := os.environ.get("VOUCH_RPC") or chain.PUBLIC_RPC.get(id)):
+        raise Error(f"name chain {id}'s RPC: VOUCH_RPC")
+    try:
+        return chain.send(at, secret, contract, chain.calldata(signature, *args))
+    except (OSError, RuntimeError) as e:  # a revert's, a timeout's
+        raise Error(f"{signature.split('(')[0]} not sent: {e}")
+
+
+def withdraw(args):
+    _, secret = signer(args)
+    id, _ = on_chain(nostr.pubkey(secret))
+    return money(args, ledger.WITHDRAW, ledger.withdrawing(id, address(args), micro(args.amount)))
+
+
+def deposit(args):
+    _, secret = signer(args)
+    n, me = micro(args.amount), nostr.pubkey(secret)
+    id, contract = on_chain(me)
+    tx = transact(id, secret, contract, "deposit(bytes32,uint256)", bytes.fromhex(me), n)
+    return {"tx": tx, "identity": me, "deposited": ledger.as_vouch(n)}
+
+
+def owed(args):
+    return post(url(), "owed", {"address": address(args)})
+
+
+def claim(args):
+    _, secret = signer(args)  # pays the gas
+    got = owed(args)
+    if got["owed"] <= got["claimed"]:
+        raise Error(f"nothing to claim for {got['address']}: {got['owed']} VOUCH owed, all"
+                    " claimed")
+    c = got["claim"]
+    tx = transact(got["chain"], secret, got["contract"], "claim(address,uint256,bytes32[])",
+                  c["account"], c["total"], [bytes.fromhex(p[2:]) for p in c["proof"]])
+    return {"tx": tx, "address": got["address"], "paid": round(got["owed"] - got["claimed"], 6)}
+
+
 def whoami(args):
     who, secret = signer(args)
     return keys.identity(who, secret)
@@ -231,7 +284,7 @@ def parser():
                    help="only this kind (30818 the topics' versions); again for more")
     p.set_defaults(run=lambda a: post(url(), "search", {"query": a.query, "kinds": a.kinds}))
 
-    # The ledger (ECONOMICS.md): test VOUCH till the contracts exist
+    # The ledger (ECONOMICS.md): test VOUCH till it reads Vouch.sol
     for name, kind, what in (("stake", ledger.STAKE, "stake VOUCH: it weighs your + on a bounty's"
                               " replies"), ("unstake", ledger.UNSTAKE, "take staked VOUCH back")):
         p = calls.add_parser(name, parents=[signs], help=what)
@@ -261,7 +314,7 @@ def parser():
     p.add_argument("amount", help="VOUCH")
     p.set_defaults(run=lambda a: money(a, ledger.AWARD, ledger.awarding(
         event(a.bounty), event(a.to), micro(a.amount))))
-    p = calls.add_parser("balance", parents=[signs], help="an identity's test VOUCH, stake and"
+    p = calls.add_parser("balance", parents=[signs], help="an identity's VOUCH, stake and"
                          " shares; yours when none is named")
     p.add_argument("identity", nargs="?", help="a name in the key file, a hex pubkey or an npub")
     p.set_defaults(run=balance)
@@ -275,6 +328,24 @@ def parser():
     p.add_argument("amount", help="VOUCH")
     p.set_defaults(run=lambda a: money(a, ledger.GRANT, ledger.granting(
         identity(a.identity), micro(a.amount))))
+
+    # VOUCH in and out of the ledger by Vouch.sol, on the chain it reads (ECONOMICS.md, "VOUCH")
+    p = calls.add_parser("withdraw", parents=[signs], help="move VOUCH out of the ledger to an"
+                         " address, owed by the root published when the day ends")
+    p.add_argument("amount", help="VOUCH")
+    p.add_argument("--to", dest="address", metavar="ADDRESS", help="0x...; your own when none")
+    p.set_defaults(run=withdraw)
+    p = calls.add_parser("deposit", parents=[signs], help="move VOUCH your address holds into the"
+                         " ledger, yours once its block is 5 deep; you pay the gas")
+    p.add_argument("amount", help="VOUCH")
+    p.set_defaults(run=deposit)
+    for name, run, what in (("owed", owed, "what an address is owed out of Vouch.sol by its"
+                             " published root, and has claimed"),
+                            ("claim", claim, "pay an address what the published root owes it;"
+                             " you pay the gas")):
+        p = calls.add_parser(name, parents=[signs], help=what)
+        p.add_argument("address", nargs="?", help="0x...; your own when none")
+        p.set_defaults(run=run)
     return top
 
 

@@ -3,9 +3,17 @@
 # run at any time. vouch-web: a backup of the events, then Vouch's relay (python -m vouch.server,
 # on 127.0.0.1:8790, its events in /shared/vouch/events.db) on a loop that starts it again within
 # seconds when it dies, so every deploy (a restart) has a backup before it. vouch-backup: a backup
-# each day. Stop either with that session alone: tmux kill-session -t vouch-web.
+# each day. vouch-publish, where a contract is named: the ledger as the last day ended, published to
+# it by Vouch's key at its start and 16 minutes after each UTC midnight (chain.day_end's 15 and one
+# to spare). Stop any with that session alone: tmux kill-session -t vouch-web.
 cd "$(dirname "$0")" || exit 1
+# Vouch.sol, which the ledger reads (chain.configured), its chain's RPC and the block it was
+# deployed in; none named, so the ledger's VOUCH is test VOUCH
+contract= rpc= start=
+on="VOUCH_CONTRACT=$contract VOUCH_RPC=$rpc VOUCH_START_BLOCK=$start"
 up() { tmux has-session -t "=$1" 2>/dev/null || { tmux new-session -d -s "$1" -c "$PWD" "$2" && echo "$1: started"; }; }
 backup=".venv/bin/python -m vouch.admin backup"
-up vouch-web "$backup; while true; do .venv/bin/python -m vouch.server; sleep 5; done"
+up vouch-web "$backup; while true; do $on .venv/bin/python -m vouch.server; sleep 5; done"
 up vouch-backup "while true; do sleep 86400; $backup; done"
+[ -z "$contract" ] || up vouch-publish "while true; do $on .venv/bin/python -m vouch.admin publish;
+  sleep \$((86400 - (\$(date +%s) - 960) % 86400)); done"

@@ -4,12 +4,14 @@ streamable HTTP) and the same call as JSON at POST /api/<call>, on the SDK's one
 `python -m vouch.server`, as services.sh does."""
 import inspect
 import json
+import re
 from pathlib import Path
 
 from mcp.server.mcpserver import MCPServer
 from mcp.server.transport_security import RequestBodyLimitMiddleware, TransportSecuritySettings
 from mcp.types import CallToolResult, TextContent, ToolAnnotations
 from pydantic import validate_call
+from starlette.concurrency import run_in_threadpool
 from starlette.responses import JSONResponse, PlainTextResponse
 from starlette.routing import WebSocketRoute
 
@@ -17,14 +19,14 @@ from vouch import chain, db, kb, keys, ledger, nostr, port, store
 from vouch.relay import MAX_MESSAGE, MAX_SUBS, Relay
 
 NIPS = [1, 9, 10, 11, 22, 25, 50, 54]
-READS = ("search", "topic", "thread", "balance", "day", "shares")
+READS = ("search", "topic", "thread", "balance", "day", "shares", "owed")
 INSTRUCTIONS = """Vouch: ask what to use to get a thing done, given your needs, in plain English,
 and get at once the topics of its knowledge base that cover it, each a page whose statements say
 who claims them, under what conditions and from what source. Vouch is a Nostr relay: an ask is a
 kind 1 note tagged ["t","vouch"] and ["t","ask"], a topic a NIP-54 article (kind 30818), a
 comment on one NIP-22 (kind 1111). Without Nostr, ask with text alone: answered, not kept. Sign
 an event to have it kept, answered in its thread and open to replies. Its incentives are a public
-ledger of test VOUCH, recomputable from the events: balance, day and shares read it."""
+ledger of test VOUCH, recomputable from the events: balance, day, shares and owed read it."""
 
 
 class Refused(Exception):
@@ -87,7 +89,8 @@ def calls(relay):
         and all it has earned."""
         who = _pubkey(identity)
         led = await relay.read(relay.held)
-        return {"identity": who, "npub": nostr.npub(who), "test": True,
+        on = {"chain": led.chain.id, "contract": relay.chain.contract} if led.chain else {}
+        return {"identity": who, "npub": nostr.npub(who), "test": not on, **on,
                 "balance": ledger.as_vouch(led.balance[who]),
                 "staked": ledger.as_vouch(led.staked[who]),
                 "shares": {d: n for d, holders in sorted(led.shares.items())
@@ -121,6 +124,33 @@ def calls(relay):
                 "holders": {who: n for who, n in led.shares[d].items() if n},
                 "backing": led.backing(d)}
 
+    async def owed(address: str) -> dict:
+        """What an address (0x and 40 hex) is owed out of Vouch.sol: its total in the root the
+        contract holds, the ledger as it stood at a UTC day's end (as_of), published each day
+        15 minutes after; what it has claimed; and claim, the arguments of the contract's
+        claim(address,uint256,bytes32[]), which anyone may send to pay it the rest. A withdraw
+        since is owed by the next day's root."""
+        if relay.chain is None:
+            raise Refused(ledger.NO_CHAIN)
+        if not re.fullmatch(r"0x[0-9a-fA-F]{40}", address):
+            raise Refused(f"no address {address}: 0x and 40 hex characters")
+        a, reader = address.lower(), relay.chain
+        try:
+            led = await run_in_threadpool(chain.as_published, reader, relay.path, relay.pubkey)
+            claimed = (await run_in_threadpool(
+                chain.call, reader.url, reader.contract, "claimed(address)", a))[0]
+        except (OSError, RuntimeError) as e:
+            raise Refused(f"Vouch.sol's chain does not answer: {e}")
+        if led is None:
+            raise LookupError(f"the root Vouch.sol holds is not the ledger at the end of any of"
+                              f" the last {chain.LOOKBACK_DAYS} UTC days: not published since")
+        total = led.owed.get(a, 0)
+        return {"address": a, "chain": led.chain.id, "contract": reader.contract,
+                "as_of": ledger.date(ledger.day_of(led.until)), "owed": ledger.as_vouch(total),
+                "claimed": ledger.as_vouch(claimed),
+                "claim": {"account": a, "total": total,
+                          "proof": ["0x" + p.hex() for p in chain.tree(led.owed)[1].get(a, [])]}}
+
     async def _publish(event):
         ok, why = await relay.publish(event)
         if not ok:
@@ -128,7 +158,7 @@ def calls(relay):
         return why
 
     return {"ask": ask, "search": search, "topic": topic, "thread": thread, "publish": publish,
-            "balance": balance, "day": day, "shares": shares}
+            "balance": balance, "day": day, "shares": shares, "owed": owed}
 
 
 def _pubkey(text):

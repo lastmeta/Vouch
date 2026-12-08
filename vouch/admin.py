@@ -1,5 +1,6 @@
-"""Vouch run on this box (CLAUDE.md, "Run"): its events backed up, put back from a backup, and
-checked. Usage: python -m vouch.admin backup | restore <backup> | check"""
+"""Vouch run on this box (CLAUDE.md, "Run"): its events backed up, put back from a backup and
+checked, and its day's ledger published to Vouch.sol. Usage: python -m vouch.admin backup |
+restore <backup> | check | publish"""
 import argparse
 import json
 import re
@@ -13,7 +14,7 @@ from websockets.exceptions import WebSocketException
 from websockets.sync.client import connect
 
 import vouch
-from vouch import db
+from vouch import chain, db, keys, ledger
 
 BACKUP_S = 26 * 3600  # a daily backup, and two hours' grace
 KEEP = 30  # backups kept, the newest
@@ -98,6 +99,26 @@ def check(path, now=None):
     return problems
 
 
+def publish(path, now=None):
+    """The day's publish (chain.publish_day) by Vouch's key to the contract the environment names,
+    said in words."""
+    try:
+        if not (reader := chain.configured()):
+            raise Error("No contract named: VOUCH_CONTRACT, on VOUCH_RPC")
+    except ValueError as e:
+        raise Error(str(e))
+    if not (key := keys.secret("vouch", make=False)):
+        raise Error("No Vouch key: VOUCH_KEY_VOUCH in the key file")
+    now = time.time() if now is None else now
+    try:
+        tx = chain.publish_day(reader, path, key, now)
+    except (OSError, RuntimeError) as e:
+        raise Error(f"Not published: {e}")
+    day = ledger.date(ledger.day_of(chain.day_end(now)))
+    return f"Published the ledger at {day}'s end: {tx}" if tx else \
+        f"Vouch.sol holds the ledger at {day}'s end already"
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="python -m vouch.admin")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -105,6 +126,8 @@ def main(argv=None):
     put = sub.add_parser("restore", help="put a backup back, Vouch stopped")
     put.add_argument("backup", help="its folder's name in backups/")
     sub.add_parser("check", help="what is wrong now, one line each; nothing when all is well")
+    sub.add_parser("publish", help="the ledger at the last day's end, to the contract"
+                   " VOUCH_CONTRACT names, by Vouch's key")
     args = parser.parse_args(argv)
     path = db.path()
     try:
@@ -112,6 +135,8 @@ def main(argv=None):
             print(f"Backed up to {backup(path)}")
         elif args.command == "restore":
             print(f"Restored {args.backup}; what it replaced is in {restore(path, args.backup)}")
+        elif args.command == "publish":
+            print(publish(path))
         else:
             problems = check(path)
             print("".join(f"{p}\n" for p in problems), end="")

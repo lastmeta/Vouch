@@ -24,6 +24,7 @@ GRANT, STAKE, UNSTAKE, BUY, SELL, BACK, BOUNTY, AWARD, WITHDRAW = range(3870, 38
 KINDS = {GRANT: "grant", STAKE: "stake", UNSTAKE: "unstake", BUY: "buy", SELL: "sell",
          BACK: "back", BOUNTY: "bounty", AWARD: "award", WITHDRAW: "withdraw"}
 TIMELY_S = nostr.FUTURE_S  # the relay takes a money event dated at most this far from now
+NO_CHAIN = "Vouch reads no chain yet, so nothing is withdrawn or owed"
 CITED = re.compile(r"nostr:((?:note|nevent)1[02-9ac-hj-np-z]+)")
 PAYEE = re.compile(r"ethereum:(\d+):address:(0x[0-9a-f]{40})")  # NIP-73's EVM address, an i tag
 
@@ -519,7 +520,7 @@ def apply(led, w, e, day):
         day.awards.append(Award(t, to, n))
     elif kind == WITHDRAW:
         if not led.chain:
-            return "Vouch reads no chain yet, so nothing is withdrawn"
+            return NO_CHAIN
         to = PAYEE.fullmatch(nostr.tag(e, "i") or "")
         if not to or int(to[1]) != led.chain.id:
             return f"a withdraw names its address by an i tag, ethereum:{led.chain.id}:address:" \
