@@ -2,7 +2,7 @@
 
 Up: [design](OVERVIEW.md). How the knowledge base gets built and kept without us managing it. None
 of it is on chain yet: a ledger in code (`vouch/ledger.py`) holds **test VOUCH**, granted by
-Vouch's own key, until the contracts do.
+Vouch's own key, until it reads the contract (below, built and tested, not yet deployed).
 
 ## The principle
 
@@ -17,11 +17,30 @@ the fee burned on it, and paying oneself always loses.
 
 ## VOUCH
 
-Vouch's own token, an ERC-20 on Base. A contract mints it on a fixed schedule, each day's amount
-set in it from the start, and hands each day's out by a Merkle root of who earned what, claimed
-against, as Satori's core and `SatoriMerkle.sol` do (planned). The root is computed by public code
-from the public events, so anyone can check it. Vouch publishes it at first; anyone may later, as
-the Settling goal makes it. Its total supply and any share kept back are prime's to set.
+Vouch's own token, an ERC-20 on Base with 6 decimals, so one unit is the ledger's micro-VOUCH. One
+contract, `contracts/src/Vouch.sol`, is both the token and the bank that holds the ledger's VOUCH:
+the money sits on chain while its moves are the events below, as settled with prime (on chain only
+what holds money and a fingerprint of the record).
+
+- **In**: `deposit(identity, amount)` moves VOUCH into the bank for an identity, its Nostr key, and
+  the ledger credits it (the ledger's side planned).
+- **New VOUCH** is minted into the bank, at most `emission` a day from the contract's first UTC
+  day, what a day does not mint carried, as the ledger's allowance, and never past `cap` with the
+  `reserve` minted at deploy.
+- **The root**: the publisher posts the ledger's totals so far, VOUCH minted, burned and owed out,
+  with a Merkle root of what each address is owed in all, cumulative as Satori's `SatoriMerkle.sol`;
+  the contract mints and burns the difference. It refuses a total that falls, a mint past the
+  allowance, and a root that owes more than the bank took in (deposits and minted, less burned).
+- **Out**: anyone may claim for an address what its leaf adds to what it has claimed, paid to that
+  address. An identity moves VOUCH out of the ledger by a withdraw event naming the address, which
+  the next root owes (planned).
+- The publisher is Vouch's key at first, handed on in two steps (named, then accepted, as Satori's).
+  The root is computed by public code from the public events and the chain's deposits, so anyone
+  can check it; anyone may publish later (planned). A wrong root can misdirect VOUCH but never pay
+  out more than came in.
+
+Its total supply and schedule, and any share kept back, are prime's to set: the contract takes
+`emission`, `cap` and `reserve` at deploy.
 
 Queries are free. Services that add value are paid in VOUCH: bounties (below) first, paid
 queries later.
@@ -127,7 +146,7 @@ In `vouch/ledger.py`'s `Params`, this table their doc.
 | `share_price` | 0.01 VOUCH | a guess, kept |
 | `exit_tax` | 2.5% | The Graph's curation tax is 1% on deposit; higher to deter churn |
 | `bounty_days` | 7 | Stack Overflow's bounty period |
-| supply, schedule, reserve | prime's | |
+| `cap`, `reserve` | prime's, with the real `emission`, each set at deploy | |
 
 ## What the simulation proves
 

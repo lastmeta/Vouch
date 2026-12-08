@@ -1,2 +1,5 @@
 __pycache__/
 .venv/
+contracts/out/
+contracts/cache/
+contracts/broadcast/*/31337/

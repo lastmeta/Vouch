@@ -1,7 +1,8 @@
 # Vouch: design
 
 Up: [intent](../intent/INTENT.md). Made with prime in a design session on 2026-12-07; his words
-from it are kept whole in the vouch owner's `tree/vision.md`. A part not yet in code says planned.
+from it are kept whole in `/code/owners/intent/raw/2026-12-07.md`. A part not yet in code says
+planned.
 
 ## What it is
 
