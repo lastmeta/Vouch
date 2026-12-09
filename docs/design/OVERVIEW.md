@@ -138,6 +138,10 @@ bounds (`limitation`) and a refusal says why by NIP-01's prefix.
   is shown: each one's id and date and a current one's tags, found by the topic's name, once an
   ask for each topic its words match. Whole, it reads the versions it weighs by meaning alone,
   30 at most.
+- **Lengths**: BM25 weighs a word by its version's length against the mean of them all, and
+  FTS5 keeps both as it indexes a version: its words a column, and the totals. An ask reads
+  those, a row for each version it scores and one for the totals, and counts no version's
+  words.
 - **Writes**: an address's bucket (a token bucket) holds 30 events and gets one back each
   minute: an agent writes in a burst, an ask, its replies and reactions, and what the rate
   bounds is what is kept for good, 1,440 events a day. Past it an event is refused

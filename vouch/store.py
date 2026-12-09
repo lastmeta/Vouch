@@ -66,6 +66,11 @@ def accept(c, e):
     for table in ("words", "topic_words") if e["kind"] == WIKI else ("words",):
         c.execute(f"insert into {table} (rowid, title, content) values (?, ?, ?)",
                   (cur.lastrowid, title, text))
+    if e["kind"] == WIKI:
+        # FTS5 writes its totals at a sync, a commit's or a savepoint's (fts5SavepointMethod):
+        # one here, so an ask in this transaction weighs by them as of this version (kb.totals)
+        c.execute("savepoint version")
+        c.execute("release version")
     if e["kind"] == 5:
         hide(c, e)
     return True, "", True

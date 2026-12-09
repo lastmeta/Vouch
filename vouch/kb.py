@@ -105,12 +105,13 @@ def card(v, score=None):
 def match(c, text, held=None, near=None):
     """The topics that answer an ask, best first, at most MOST. By words: the shown versions (by
     the ledger held), each holding at least COVER of the ask's words, scored by BM25F over FTS5's
-    own index (fts5vocab), with Lucene's IDF, which stays above zero where FTS5's own bm25 sets a
-    word in over half the topics to nearly nothing, so a small knowledge base of related topics
-    ranked by noise. Then by meaning, as the relay does: near (near.named) keeps, of the
-    CONSIDERED best by words, those near the ask in meaning, nearest first, each one's score its
-    nearness. With no near (a test, the simulation, whose words are made up), words alone: those
-    scoring at least RELEVANT of the best's."""
+    own index (fts5vocab; a version's length and the totals as FTS5 keeps them), with Lucene's
+    IDF, which stays above zero where FTS5's own bm25 sets a word in over half the topics to
+    nearly nothing, so a small knowledge base of related topics ranked by noise. Then by
+    meaning, as the relay does: near (near.named) keeps, of the CONSIDERED best by words, those
+    near the ask in meaning, nearest first, each one's score its nearness. With no near (a test,
+    the simulation, whose words are made up), words alone: those scoring at least RELEVANT of
+    the best's."""
     if not (said := stems(c, " ".join(store.words(text)))):
         return []
     c.execute("create virtual table if not exists temp.topic_terms"
@@ -123,14 +124,7 @@ def match(c, text, held=None, near=None):
         tf.setdefault(row, {}).setdefault(term, {})[col] = n
     if not tf:
         return []
-    docs = c.execute("select count(*) from topic_words").fetchone()[0]
-    length = {}  # rowid -> column -> words
-    total = {col: 0 for col in FIELDS}
-    for row, col, n in c.execute(
-            "select doc, col, count(*) from temp.topic_terms group by doc, col"):
-        total[col] += n
-        if row in tf:
-            length.setdefault(row, {})[col] = n
+    docs, total = totals(c)
     mean = {col: total[col] / docs or 1 for col in FIELDS}
     df = {t: sum(t in terms for terms in tf.values()) for t in said}
     scored, now = {}, {}  # each topic's score, and the version it shows, found once
@@ -143,10 +137,10 @@ def match(c, text, held=None, near=None):
             now[r["d"]] = shown(c, r["d"], held)
         if now[r["d"]] != r["id"]:
             continue
-        score = 0.0
+        score, words = 0.0, length(c, r["rowid"])
         for t, cols in terms.items():
-            weighted = sum(w * cols.get(col, 0) / (1 - B + B * length[r["rowid"]].get(col, 0)
-                                                   / mean[col]) for col, w in FIELDS.items())
+            weighted = sum(w * cols.get(col, 0) / (1 - B + B * words[col] / mean[col])
+                           for col, w in FIELDS.items())
             idf = math.log(1 + (docs - df[t] + 0.5) / (df[t] + 0.5))
             score += idf * weighted * (K1 + 1) / (weighted + K1)
         scored[r["d"]] = (score, r["id"])
@@ -156,6 +150,37 @@ def match(c, text, held=None, near=None):
         return [card(v, n) for n, v in near(c, text, weighed)][:MOST]
     best = ranked[0][0] if ranked else 0
     return [card(store.get(c, id), s) for s, id in ranked[:MOST] if s >= RELEVANT * best]
+
+
+def varints(blob):
+    """The numbers in a blob of SQLite's varints, as FTS5 writes its sizes (fts5_varint.c): 7
+    bits a byte, the high bit set on all but a number's last. A count of words never reaches a
+    ninth byte, which would hold 8."""
+    out, n = [], 0
+    for byte in blob:
+        n = n << 7 | byte & 0x7f
+        if byte < 0x80:
+            out.append(n)
+            n = 0
+    return out
+
+
+def length(c, row):
+    """The words in each column of a version, by its row, as FTS5 kept them indexing it
+    (fts5_storage.c, sqlite3Fts5StorageIndexInsert: topic_words_docsize), where counting them
+    reads every word of every version kept (OVERVIEW.md, "What the relay takes")."""
+    sz = c.execute("select sz from topic_words_docsize where id = ?", (row,)).fetchone()[0]
+    return dict(zip(FIELDS, varints(sz)))
+
+
+def totals(c):
+    """(the versions the topics' index holds, the words in each column of them all), a
+    superseded or hidden one's too, as FTS5 keeps them: its averages record, row 1 of
+    topic_words_data, written at a sync (fts5StorageSaveTotals), which store.accept has it
+    make as each version is kept."""
+    block = c.execute("select block from topic_words_data where id = 1").fetchone()[0]
+    docs, *words = varints(block)
+    return docs, dict(zip(FIELDS, words))
 
 
 def stems(c, text):
