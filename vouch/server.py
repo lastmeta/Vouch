@@ -15,6 +15,7 @@ from mcp.server.transport_security import RequestBodyLimitMiddleware, TransportS
 from mcp.types import CallToolResult, TextContent, ToolAnnotations
 from pydantic import validate_call
 from starlette.concurrency import run_in_threadpool
+from starlette.requests import ClientDisconnect
 from starlette.responses import JSONResponse, PlainTextResponse
 from starlette.routing import Route, WebSocketRoute
 
@@ -350,7 +351,10 @@ class Bounded:
         call gives its place up: its body not all come, it is answered HTTP 408 and its
         connection closed, as a server that waited no longer for a request does (RFC 9110,
         15.5.9); its answer not all taken, the app returns with it unfinished and uvicorn
-        closes its connection."""
+        closes its connection. A call whose client is gone before its body has all come ends
+        here, nothing said: starlette's ClientDisconnect, raised before the app reads the body,
+        where /api's route and MCP's 2026-07-28 path let it through to uvicorn's log and the
+        SDK logged it as its own error, a traceback each."""
         task = asyncio.current_task()
         self.held[task] = call
         whole = False  # whether its body has all come
@@ -360,11 +364,15 @@ class Bounded:
             if whole:
                 return await receive()
             message = await call.wait("body", receive)
+            if message["type"] == "http.disconnect":
+                raise ClientDisconnect
             whole = not message.get("more_body")
             return message
         try:
             await self.app(scope, body, functools.partial(
                 pieces, functools.partial(call.wait, "answer", send)))
+        except ClientDisconnect:
+            pass
         except asyncio.CancelledError:
             if not call.gave:  # ended by its server, not for its place
                 raise

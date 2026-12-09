@@ -364,10 +364,10 @@ class Searched:
         assert s.recv(12, socket.MSG_PEEK) == b"HTTP/1.1 200"
         return s
 
-    def never_sent(self, source):
+    def never_sent(self, source, call=API):
         """The search's head sent and the relay waiting for its body, which it has said to
         send on (HTTP's 100), so the call holds its place: the socket, and the body."""
-        head, body = self.API
+        head, body = call
         s = self.send(source, head, b"expect: 100-continue\r\n",
                       b"content-length: %d\r\n\r\n" % len(body))
         assert s.recv(25) == b"HTTP/1.1 100 Continue\r\n\r\n"
@@ -510,6 +510,30 @@ def test_full_a_call_whose_body_never_comes_gives_way(searched):
     s, body = unsent[1]
     s.sendall(body)
     assert answer(s) == (200, None, whole)
+
+
+def test_a_call_whose_client_leaves_before_its_body_has_all_come_ends_with_nothing_logged(
+        searched, caplog):
+    """A client that closed its connection before its call's body had all come left an error
+    in the relay's log each time, a traceback: where the body is read starlette raises
+    ClientDisconnect, which /api's route did not catch nor MCP's 2026-07-28 path, and which the
+    SDK logged as its own error for a client that names no version. An address has a call a
+    second, so on a server that is the log's disk. Now the call ends where the relay learns its
+    client is gone, before any of the three reads its body: nothing said, nothing logged, its
+    place free."""
+    newer = searched.MCP[0] + b"mcp-protocol-version: 2026-07-28\r\n", searched.MCP[1]
+    for call in (searched.API, searched.MCP, newer):
+        gone = [searched.never_sent("127.0.0.2", call) for _ in range(2)]
+        assert searched.search("127.0.0.2") == refusal("an address has 2 calls answered at once")
+        for s, body in gone:
+            s.sendall(body[:9])
+            s.close()
+        for _ in range(100):  # once the relay has seen them gone
+            if (got := searched.search("127.0.0.2"))[0] == 200:
+                break
+            time.sleep(0.05)
+        assert got[0] == 200
+    assert [r.getMessage() for r in caplog.records] == []
 
 
 def test_mcp_offers_no_stream_at_get(vouch):

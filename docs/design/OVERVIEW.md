@@ -249,13 +249,14 @@ bounds (`limitation`) and a refusal says why by NIP-01's prefix.
   (`rate-limited:`, send it again) and its connection closed, and one whose answer is not all
   taken has its connection closed. So calls whose body never comes and answers never read
   refuse no one, and a call is ended only as another comes with the 100 held and none of them
-  that waits on its client has held its place longer. A call the relay is making, on a thread
-  or waiting the asks' turn, is never ended: with every one of the 100 so, one more is HTTP 429
-  the same way, whoever sends it. None is held open with nothing to say: `GET /mcp`, where MCP
-  lets a client hold a stream for what a server sends unasked, is HTTP 405, as MCP has a server
-  that offers none say, and a POST of `subscriptions/listen`, which asks for that stream as
-  MCP's 2026-07-28 has it, is answered that there is no such method (HTTP 404). Vouch's is
-  stateless and sends nothing but answers.
+  that waits on its client has held its place longer. One whose client closes its connection
+  before its body has all come ends there, its place free, nothing in the relay's log. A call
+  the relay is making, on a thread or waiting the asks' turn, is never ended: with every one of
+  the 100 so, one more is HTTP 429 the same way, whoever sends it. None is held open with
+  nothing to say: `GET /mcp`, where MCP lets a client hold a stream for what a server sends
+  unasked, is HTTP 405, as MCP has a server that offers none say, and a POST of
+  `subscriptions/listen`, which asks for that stream as MCP's 2026-07-28 has it, is answered
+  that there is no such method (HTTP 404). Vouch's is stateless and sends nothing but answers.
 - **Unsent**: a connection is answered as fast as it reads: each answer to a message it sent, a
   `REQ`'s stored events among them, waits on the one before, so a slow reader gets them all and
   one that does not read is heard no further. Stored events are read from the store as their
