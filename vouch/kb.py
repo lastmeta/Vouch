@@ -13,6 +13,8 @@ REACTION = store.REACTION  # NIP-25's
 RELEVANT = 0.5  # by words alone, a topic is named when its BM25 score is at least this share of
 # the best match's
 MOST = 10  # topics an answer names at most
+LISTED = 192  # characters of a title or a summary a list says: what NIP-54's client, wikistr,
+# lists of a summary (ArticleListItem.svelte)
 CONSIDERED = 30  # the best matches by words whose meaning is then weighed (near)
 COVER = 2  # a topic holds at least this many of the ask's words, or all of a shorter ask's
 # (Lucene's minimum_should_match), so one word in common names nothing
@@ -49,11 +51,18 @@ def versions(c, d):
     return [{**store.event(r), "current": bool(r["current"])} for r in rows]
 
 
+def listed(text):
+    """A version's title or summary as a list says it (NIP-54: a summary is "for display in
+    lists"): its first LISTED characters, and ... after one that holds more. Its tag keeps it
+    whole, as other relays do (OVERVIEW.md, "What the relay takes")."""
+    return text if len(text) <= LISTED else text[:LISTED] + "..."
+
+
 def card(v, score=None):
     """A version as an answer or a list names it: its topic, title, summary and naddr link."""
     d = nostr.tag(v, "d") or ""
-    return {"topic": d, "title": nostr.tag(v, "title") or d,
-            "summary": nostr.tag(v, "summary") or "",
+    return {"topic": d, "title": listed(nostr.tag(v, "title") or d),
+            "summary": listed(nostr.tag(v, "summary") or ""),
             "naddr": nostr.naddr(WIKI, v["pubkey"], d), "version": v["id"], "author": v["pubkey"],
             **({} if score is None else {"score": score})}
 
@@ -171,8 +180,10 @@ def topic(c, name):
     return {"topic": d, "shown": {**card(now), "event": now, "plus": plus[now["id"]],
                                   "shares": shares.get(now["id"], 0)},
             "versions": [{"id": v["id"], "author": v["pubkey"], "npub": nostr.npub(v["pubkey"]),
-                          "created_at": v["created_at"], "title": nostr.tag(v, "title") or d,
-                          "summary": nostr.tag(v, "summary") or "", "current": v["current"],
+                          "created_at": v["created_at"],
+                          "title": listed(nostr.tag(v, "title") or d),
+                          "summary": listed(nostr.tag(v, "summary") or ""),
+                          "current": v["current"],
                           "plus": plus[v["id"]], "shares": shares.get(v["id"], 0),
                           "fork": nostr.marked(v, "fork"),
                           "defer": nostr.marked(v, "defer")} for v in every],

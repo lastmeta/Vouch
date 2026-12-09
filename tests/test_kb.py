@@ -1,8 +1,11 @@
 """The knowledge base: NIP-54 topics, the version shown, and an ask answered at once by Vouch's
 own key with the topics that match, kept with what it served."""
+import json
+
 import pytest
 
 from vouch import db, kb, nostr, store
+from vouch.relay import MAX_MESSAGE
 from conftest import VOUCH
 
 T = 1_700_000_000
@@ -113,6 +116,33 @@ def test_an_ask_is_answered_at_once_by_vouchs_key_with_the_topics_that_match(cli
     assert f"nostr:{nostr.naddr(30818, ann.pubkey, 'fred-api')}" in answer["content"]
     assert ["a", f"30818:{ann.pubkey}:fred-api"] in answer["tags"]
     assert client.req("thread", {"#e": [ask["id"]]}) == [answer]
+
+
+def test_a_title_and_a_summary_are_said_as_a_list_says_them_so_vouchs_answer_is_a_message(
+        c, ann, bob):
+    """OVERVIEW.md, "What the relay takes" (A title and a summary): wherever Vouch names a
+    version, its title and its summary are their first 192 characters, and ... after one that
+    holds more, as NIP-54's client lists a summary; so its answer to an ask whose ten topics
+    each hold as much of both as a message lets them is itself a message the relay takes, and
+    the whole is in the event a topic's read shows."""
+    long = "\U0001d4b3 daily macro rates " * 2_500  # 57 KB, its first character four bytes
+    big = [ann.topic(f"big-{n}", "series", title=long, summary=long, at=T + n)
+           for n in range(kb.MOST)]
+    kept(c, *big, bob.topic("big-0", "prices", title="Bob's", summary="as he has them", at=T - 1))
+    assert all(len(json.dumps(e, ensure_ascii=False).encode()) < MAX_MESSAGE for e in big)
+    ask = bob.ask("daily macro rates")
+    kept(c, ask)
+    answer = kb.answer(c, ask, VOUCH.secret)
+    cards = kb.answer_of(c, ask["id"])["topics"]
+    assert len(cards) == kb.MOST and len(long[:192].encode()) > 192
+    assert all(t["title"] == t["summary"] == long[:192] + "..." for t in cards)
+    assert f"1. {long[:192]}...: {long[:192]}...\nnostr:" in answer["content"]
+    assert len(json.dumps(answer, ensure_ascii=False).encode()) < MAX_MESSAGE
+    view = kb.topic(c, "big-0")
+    assert view["shown"]["summary"] == long[:192] + "..."
+    assert nostr.tag(view["shown"]["event"], "summary") == long
+    assert [(v["title"], v["summary"]) for v in view["versions"]] == [
+        ("Bob's", "as he has them"), (long[:192] + "...",) * 2]
 
 
 def test_an_ask_reads_a_topics_versions_once_and_whole_only_the_one_it_names(

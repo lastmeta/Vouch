@@ -260,7 +260,8 @@ def parser():
     p = topic.add_parser("write", parents=[signs], help="your version of a topic (NIP-54)")
     p.add_argument("name", help="the topic's name, normalized as its d tag")
     p.add_argument("--title", help="its display title; its name when none")
-    p.add_argument("--summary", help="a line for lists and answers")
+    p.add_argument("--summary", help="a line for lists and answers, which say its first"
+                   f" {kb.LISTED} characters")
     body = p.add_mutually_exclusive_group(required=True)
     body.add_argument("--file", help="its content, Djot")
     body.add_argument("--text", help="its content, Djot")

@@ -101,7 +101,8 @@ Vouch's relay answers each ask it receives:
    asks of something else (SEC EDGAR's page for an email API) and the right topic first for 31 of
    the 37 the knowledge base answers; by meaning, none and 35.
 2. **Answer**: a kind `1` reply from Vouch's own key: for each matching topic, its title, summary,
-   and its link, best match first; or that the knowledge base has no topic for it yet.
+   and its link, best match first, the title and the summary as a list says them (What the
+   relay takes); or that the knowledge base has no topic for it yet.
 3. **Kept**: the ask, the answer and which topics it served, so an award can go to a version
    the answer named.
 
@@ -125,6 +126,15 @@ bounds (`limitation`) and a refusal says why by NIP-01's prefix.
   `/mcp`. A binary frame is answered `NOTICE`.
 - **A topic's name**, its `d` tag, is at most 255 bytes, what the link an answer gives it by
   holds (a NIP-19 `naddr` writes its length in one byte); a longer one is refused (`invalid:`).
+- **A title and a summary**: a version's are kept whole, as other relays keep them (strfry
+  bounds the value of a one-letter tag alone), and said as a list says them wherever Vouch
+  names a version, in its answer to an ask, a call's `topics` and a topic's `shown` and
+  `versions`: the first 192 characters, then `...` after one that holds more, as NIP-54's
+  client lists a summary (wikistr; NIP-54 has a summary "for display in lists"). So Vouch's
+  answer, ten topics at most, is a message any relay takes, about 32 KB at its most (each
+  topic named by 255 bytes, each character said one JSON writes in 6), whatever its topics'
+  versions hold. The whole is in the version's own tags, which a topic's read gives with the
+  version it shows.
 - **A number** the relay cannot keep or read is refused (`invalid:`): an event dated below 0, a
   filter's kind outside 0 to 65535, a count of shares or an amount in anything but ASCII
   digits. Python reads every script's digits, a number to no one else who recomputes the
