@@ -17,7 +17,8 @@ create table if not exists events (     -- each event accepted, whole (NIP-01), 
     tags text not null,                 -- JSON, as signed
     content text not null,
     sig text not null,
-    d text,                             -- an addressable event's d tag ('' when none); else null
+    d text,                             -- its address's d: an addressable event's d tag ('' when
+                                        -- none) and a replaceable one's '' (NIP-01); else null
     superseded_by text,                 -- a replaceable or addressable event's newer version, null
                                         -- while it is the current one: every version is kept
     hidden_by text,                     -- the NIP-09 deletion request by its author that hides it
@@ -36,7 +37,16 @@ create table if not exists events (     -- each event accepted, whole (NIP-01), 
 );
 create index if not exists events_kind on events (kind, created_at);
 create index if not exists events_author on events (pubkey, kind, created_at);
-create index if not exists events_address on events (kind, pubkey, d) where d is not null;
+-- an address (kind, pubkey, d) keeps its every version, and of them the store finds each of
+-- these by a seek, however many their author wrote: the current one, which a newer supersedes
+-- (store.accept); the first in view, in the order kept (store.FIRST); and those in view dated up
+-- to a deletion request by address's own date, which it hides (store.hide)
+create index if not exists events_current on events (kind, pubkey, d)
+    where d is not null and superseded_by is null;
+create index if not exists events_first on events (kind, pubkey, d)
+    where d is not null and hidden_by is null;
+create index if not exists events_dated on events (kind, pubkey, d, created_at)
+    where d is not null and hidden_by is null;
 -- a topic's versions, oldest first, found without reading any other topic's, and of each all
 -- that says which is shown, its author with it, so none is read for it (store.show)
 create index if not exists events_topic on events (

@@ -32,9 +32,10 @@ STOP = set("""a about above after again against ain all am an and any are aren a
 LINKED = re.compile(r"\]\([^)\s]*(\)?)|^\[[^\]\n]+\]:[ \t]*\S+[ \t]*$", re.M)  # a link's target,
 # and one no ) closes, so each is read once however many open (unlinked)
 # the row of the first version in view of a row's author and topic: its place in a tie (show);
-# the author's versions of the topic come in the order kept, so it is the first not hidden
-FIRST = ("select f.rowid from events f where f.kind = events.kind and f.pubkey = events.pubkey"
-         " and f.d = events.d and f.hidden_by is null order by f.rowid limit 1")
+# the address's versions in view are an index's, in the order kept, so it is its first entry
+FIRST = ("select f.rowid from events f indexed by events_first where f.kind = events.kind and"
+         " f.pubkey = events.pubkey and f.d = events.d and f.hidden_by is null order by f.rowid"
+         " limit 1")
 
 
 def accept(c, e):
@@ -47,26 +48,27 @@ def accept(c, e):
     e = {k: e[k] for k in nostr.FIELDS}
     if has(c, e["id"]):
         return True, "duplicate: already have this event", False
-    d = (nostr.tag(e, "d") or "") if nostr.addressable(e["kind"]) else None
+    d = (nostr.tag(e, "d") or "") if nostr.addressable(e["kind"]) else \
+        "" if nostr.replaceable(e["kind"]) else None  # its address's, None when it is no version
     if d is not None and len(d.encode()) > nostr.NAMED:  # no link could name it (kb.card)
         return False, (f"invalid: a d tag is at most {nostr.NAMED} bytes, what a naddr holds"
                        " (NIP-19)"), False
     newer = None
-    if d is not None or nostr.replaceable(e["kind"]):
-        same = "kind = ? and pubkey = ? and d is ? and superseded_by is null"
-        now = c.execute(f"select id, created_at from events where {same}",
-                        (e["kind"], e["pubkey"], d)).fetchone()
+    if d is not None:  # a version: its address's current one is an index's entry (db.py)
+        now = c.execute(
+            "select id, created_at from events indexed by events_current where kind = ? and"
+            " pubkey = ? and d = ? and superseded_by is null",
+            (e["kind"], e["pubkey"], d)).fetchone()
         if now and (now["created_at"], e["id"]) > (e["created_at"], now["id"]):
             newer = now["id"]  # it came late: kept, as a version, not current
-        else:
-            c.execute(f"update events set superseded_by = ?, first = null where {same}",
-                      (e["id"], e["kind"], e["pubkey"], d))
-    versioned = d is not None or nostr.replaceable(e["kind"])
+        elif now:
+            c.execute("update events set superseded_by = ?, first = null where id = ?",
+                      (e["id"], now["id"]))
     hidden = None if e["kind"] == 5 else c.execute(
         "select r.id from events r join tags t on t.event = r.id where r.kind = 5 and"
         " r.pubkey = ? and ((t.name = 'e' and t.value = ?) or (t.name = 'a' and t.value = ? and"
         " r.created_at >= ?)) limit 1",
-        (e["pubkey"], e["id"], nostr.address(e) if versioned else None,
+        (e["pubkey"], e["id"], None if d is None else nostr.address(e),
          e["created_at"])).fetchone()
     defers, target, vote, root, topic = derived(e)
     if e["kind"] == WIKI:  # a version's +: by the reactions to it kept before it
@@ -136,11 +138,14 @@ KEPT = ("first integer",)
 def upgrade(c):
     """A store, or a backup put back, from before an event's row said all it now does: the
     columns it lacks added, and what derived reads of each version, reaction, note and comment
-    filled where one of those lacked, all or none of it kept. One whose index of a topic's
+    filled where one of those lacked, all or none of it kept. One with the index of an
+    address's every version (events_address), read past those hidden or superseded: dropped,
+    db.SCHEMA's hold what is sought alone. One whose index of a topic's
     versions does not say each one's author showed the newest of a tie (show): the index is
     dropped, for db.SCHEMA to make with it. Of each, as of one from before the stakes were
     kept (staked), which counted any key's + for what a topic shows, the topics' rows are
     dropped, for reshow to make again with what the versions' rows keep for them."""
+    c.execute("drop index if exists events_address")
     columns = [r["name"] for r in c.execute("pragma table_info(events)")]
     index = [r["name"] for r in c.execute("pragma index_info(events_topic)")]
     lacks = [column for column in DERIVED + KEPT if column.split()[0] not in columns]
@@ -217,9 +222,10 @@ def unindex(c, version):
 
 def hide(c, request):
     """A deletion request's targets hidden, those by its own author (NIP-09): by e, the event;
-    by a, every version of the address up to the request's time. A request is never hidden.
-    Each topic that showed, or counted, one of them is shown again, its author's current
-    version of it, when one is left in view, first saying its first of those left (FIRST)."""
+    by a, every version of the address up to the request's time, those in view found by their
+    dates in an index (db.py), none read that it leaves. A request is never hidden. Each topic
+    that showed, or counted, one of them is shown again, its author's current version of it,
+    when one is left in view, first saying its first of those left (FIRST)."""
     hidden, what = [], "returning kind, d, target"
     for t in nostr.tags(request, "e"):
         hidden += c.execute("update events set hidden_by = ?, first = null where id = ? and"
@@ -229,11 +235,11 @@ def hide(c, request):
         kind, pubkey, d = (t[1].split(":", 2) + ["", ""])[:3]
         if pubkey == request["pubkey"] and (kind := nostr.whole(kind, 5)) is not None:
             hidden += c.execute(
-                "update events set hidden_by = ?, first = null where kind = ? and pubkey = ? and"
-                f" coalesce(d, '') = ? and created_at <= ? and hidden_by is null {what}",
-                (request["id"], kind, pubkey, d, request["created_at"])).fetchall()
+                "update events indexed by events_dated set hidden_by = ?, first = null where"
+                " kind = ? and pubkey = ? and d = ? and created_at <= ? and hidden_by is null"
+                f" {what}", (request["id"], kind, pubkey, d, request["created_at"])).fetchall()
     for d in {d for kind, d, _ in hidden if kind == WIKI}:  # by its own versions of the topic
-        c.execute(f"update events indexed by events_address set first = ({FIRST}) where kind = ?"
+        c.execute(f"update events indexed by events_current set first = ({FIRST}) where kind = ?"
                   " and pubkey = ? and d = ? and superseded_by is null and hidden_by is null",
                   (WIKI, request["pubkey"], d))
     changed(c, hidden, request["pubkey"])

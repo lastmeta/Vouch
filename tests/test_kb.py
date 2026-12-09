@@ -502,6 +502,52 @@ def test_a_topic_takes_an_event_by_the_same_steps_however_many_identities_wrote_
                                       "macro rates, again", "rates"]
 
 
+def test_an_address_takes_an_event_by_the_same_steps_however_many_versions_its_author_wrote(
+        tmp_path, ann, bob):
+    """OVERVIEW.md, "What the relay takes" (Versions): an address's current version, its
+    versions in view in the order kept and those in view by their dates are each an index's
+    entries, so the store finds by a seek the one a newer version supersedes, its author's
+    first in view and those a deletion request by address hides. After one identity's 300
+    versions of a topic, all but the newest hidden by its request by address, and its 300
+    profiles, the store takes each event of that identity's by the same steps of SQLite's VM
+    as after 2 of each, and the topic shows the same: a newer version, one dated before the
+    request, a version of another topic, a profile, its deletion requests of its one version
+    in view, by id, of its first profile, by address, of the topic by address, one that
+    hides nothing more and one that hides the newest, and a version after them all."""
+    def taken(n):
+        path = tmp_path / f"{n}.db"
+        db.init(path)
+        topic = f"30818:{ann.pubkey}:fred-api"
+        old = [ann.topic("fred-api", "rates", at=T + i) for i in range(1, n + 1)]
+        sent = [ann.topic("fred-api", "rates, newer", at=T + n + 1),
+                ann.topic("fred-api", "rates, late", at=T),
+                ann.topic("sec-edgar", "filings", at=T + n + 1),
+                ann.sign(0, '{"name":"Ann"}', at=T + n + 1),
+                ann.sign(5, "", [["e", old[-1]["id"]]], T + n + 2),
+                ann.sign(5, "", [["a", f"0:{ann.pubkey}:"]], T + 1),
+                ann.sign(5, "", [["a", topic]], T + n),
+                ann.sign(5, "", [["a", topic]], T + n + 1),
+                ann.topic("fred-api", "rates, again", at=T + n + 2)]
+        with db.connect(path) as c:
+            kept(c, *old, *(ann.sign(0, '{"name":"ann"}', at=T + i) for i in range(1, n + 1)),
+                 ann.sign(5, "", [["a", topic]], T + n - 1), bob.topic("fred-api", "bob's", at=T))
+        with db.connect(path) as c:
+            steps, shows = [], []
+            for e in sent:
+                took = []
+                c.set_progress_handler(lambda: took.append(1), 1)
+                kept(c, e)
+                c.set_progress_handler(None, 1)
+                steps.append(len(took))
+                shows.append(store.get(c, store.shown(c, "fred-api"))["content"])
+            hidden = c.execute("select count(*) from events where kind = 0 and hidden_by is"
+                               " not null").fetchone()[0]
+        return steps, shows, hidden
+
+    few, many = taken(2), taken(300)
+    assert many == few and few[1:] == (["rates, newer"] * 4 + ["bob's"] * 5, 1)
+
+
 class Held:
     """What a store is told of a ledger (store.back): who has a stake and the shares behind
     each version, here as a test says them."""

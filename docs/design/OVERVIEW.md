@@ -188,11 +188,15 @@ bounds (`limitation`) and a refusal says why by NIP-01's prefix.
   version or a deletion request by the same steps however many identities wrote it and
   reacted to it, 100,000 as two; the reaction of a key without a stake, which counts for
   nothing, has nothing counted, and one by an identity with a stake the reactions to its
-  version alone. Who has a stake is a row of the store too, set by that ledger with the
-  shares behind each version; a topic shares back shows the most backed of those versions,
-  read each, as many as shares were bought for. An ask computes no ledger and reads no
-  topic's row: the topics' index holds what each shows (Counts). Whole, it reads the
-  versions it weighs by meaning alone, 30 at most.
+  version alone. One identity's versions of an address, a topic or its profile, cost as
+  little: the current one, which a newer supersedes, the first in view and those a deletion
+  request by address hides, in view and dated up to its own date, are each an index's
+  entries, found by a seek, so the relay takes one more by the same steps after 10,000 of
+  its author's as after two. Who has a stake is a row of the store too, set by that ledger
+  with the shares behind each version; a topic shares back shows the most backed of those
+  versions, read each, as many as shares were bought for. An ask computes no ledger and
+  reads no topic's row: the topics' index holds what each shows (Counts). Whole, it reads
+  the versions it weighs by meaning alone, 30 at most.
 - **Counts**: BM25 weighs a word by how many times a version holds it, and by the version's
   length against the mean of them all. The topics' index keeps each, as a search engine's
   does (Lucene's postings hold a term's frequency in each document), for the version each
