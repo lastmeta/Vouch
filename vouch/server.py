@@ -54,7 +54,7 @@ def calls(relay):
                 raise Refused("ask: text, or event, your signed ask")
             if why := store.too_many(text, "an ask"):
                 raise Refused(f"invalid: {why}")
-            topics = await relay.read(lambda c: kb.match(c, text, relay.held(c), relay.near))
+            topics = await relay.read(kb.match, text, relay.near)
             return {"ask": None, "answer": None, "text": kb.answer_text(topics), "topics": topics}
         if why := nostr.problem(event):
             raise Refused(f"invalid: {why}")
@@ -75,7 +75,7 @@ def calls(relay):
     async def topic(name: str) -> dict:
         """A topic by its name (normalized as NIP-54 says): the version shown, every version with
         its author and how many reacted + to it, and the comments on it."""
-        if (found := await relay.read(lambda c: kb.topic(c, name, relay.held(c)))) is None:
+        if (found := await relay.read(kb.topic, name)) is None:
             raise LookupError(f"no topic {kb.normalize(name)!r} yet")
         return found
 

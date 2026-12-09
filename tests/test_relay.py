@@ -462,6 +462,96 @@ def test_a_topic_named_by_more_bytes_than_its_link_holds_is_refused(client, ann,
     assert nostr.decode(link)["identifier"] == "d" * 255
 
 
+def test_what_a_topic_shows_is_kept_as_each_event_that_can_change_it_is_and_an_ask_reads_it(
+        vouch, client, monkeypatch, ann, bob, carl, dave):
+    """OVERVIEW.md, "What the relay takes" (Versions): the version a topic shows is a row of the
+    store, set again as an event that can change it is kept: a version, a reaction, a deletion
+    request, a buy, a sell and a back, one dated ahead counting at once. An ask, by text alone
+    or kept, and a topic's read find it there, and no ledger is computed for any of them, where
+    each recomputed it from every event kept."""
+    computed = []
+    compute = ledger.compute
+    monkeypatch.setattr(ledger, "compute", lambda *a, **k: computed.append(1) or compute(*a, **k))
+    now = int(time.time()) - 60
+    at = itertools.count(now)
+
+    def call(what, **args):
+        asked = urllib.request.Request(f"{vouch.url}/api/{what}", json.dumps(args).encode())
+        with urllib.request.urlopen(asked) as r:
+            return json.load(r)
+
+    def kept(*events):
+        for e in events:
+            assert client.publish(e)[2:] == [True, ""], e
+
+    def shown():
+        """The version fred shows, as an ask by text alone names it."""
+        [named] = call("ask", text="FRED macro rates series")["topics"]
+        return named["version"]
+
+    a = ann.topic("fred", "FRED macro series rates", title="FRED", at=next(at))
+    b = bob.topic("fred", "FRED macro series rates, bob's", title="FRED", at=next(at))
+    kept(a)
+    assert shown() == a["id"]
+    kept(b)
+    assert shown() == b["id"]  # a version: with none backed or reacted to, the newest
+    plus = carl.react(a, at=next(at))
+    kept(plus)
+    assert shown() == a["id"]  # a reaction
+    kept(carl.sign(5, "", [["e", plus["id"]]], next(at)))
+    assert shown() == b["id"]  # a deletion request, of the reaction
+    kept(VOUCH.sign(ledger.GRANT, "", ledger.granting(dave.pubkey, ledger.UNIT), next(at)),
+         dave.sign(ledger.BACK, "", ledger.backing(a), next(at)))
+    assert shown() == b["id"]  # backed by no share yet
+    kept(dave.sign(ledger.BUY, "", ledger.trading("fred", 2), next(at)))
+    assert shown() == a["id"]  # a buy
+    kept(dave.sign(ledger.SELL, "", ledger.trading("fred", 2), next(at)))
+    assert shown() == b["id"]  # a sell
+    kept(dave.sign(ledger.BUY, "", ledger.trading("fred", 1), now + 600))
+    assert shown() == a["id"]  # a buy dated ahead, at once
+    kept(dave.sign(ledger.BACK, "", ledger.backing(b), now + 601))
+    assert shown() == b["id"] and call("topic", name="fred")["shown"]["shares"] == 1  # a back
+    kept(bob.sign(5, "", [["a", nostr.address(b)]], next(at)))
+    assert shown() == a["id"]  # a deletion request, of the version by its address
+    del computed[:]
+    ask = carl.ask("FRED macro rates series", next(at))
+    kept(ask)
+    assert [t["version"] for t in call("ask", event=ask)["topics"]] == [a["id"]]
+    view = call("topic", name="fred")
+    assert view["shown"]["version"] == shown() == a["id"] and view["shown"]["shares"] == 0
+    assert not computed
+
+
+def test_a_store_from_before_what_its_topics_show_was_kept_has_it_made_as_the_relay_starts(
+        tmp_path, ann, bob, dave):
+    """A store, or a backup put back, from before the topics' rows and the shares behind their
+    versions were kept (the two tables dropped, which is this change's undo) has the rows made
+    of its events as it is opened (db.init) and the shares of its ledger as the relay starts:
+    what a store that kept the same events holds. A topic whose every version is hidden shows
+    none."""
+    path = tmp_path / "events.db"
+    now = int(time.time()) - 60
+    a, b = ann.topic("fred", "ann's", at=now), bob.topic("fred", "bob's", at=now + 1)
+    gone = ann.topic("gone", "ann's", at=now)
+    served = relay.Relay(path, VOUCH.secret)
+    for e in (a, b, gone, ann.sign(5, "", [["a", nostr.address(gone)]], now + 1),
+              VOUCH.sign(ledger.GRANT, "", ledger.granting(dave.pubkey, ledger.UNIT), now + 2),
+              dave.sign(ledger.BUY, "", ledger.trading("fred", 2), now + 3),
+              dave.sign(ledger.BACK, "", ledger.backing(a), now + 4)):
+        assert asyncio.run(served.publish(e)) == (True, "")
+
+    def rows():
+        with sqlite3.connect(path) as c:
+            return [c.execute(f"select * from {table} order by 1, 2").fetchall()
+                    for table in ("topics", "backed")]
+    was = rows()
+    assert was == [[("fred", a["id"]), ("gone", None)], [("fred", a["id"], 2)]]
+    with sqlite3.connect(path) as c:
+        c.executescript("drop table topics; drop table backed")
+    relay.Relay(path, VOUCH.secret)
+    assert rows() == was
+
+
 def test_a_subscriber_that_does_not_read_is_let_go_past_its_unsent_bytes(behind, unread, ann):
     """New events are kept for a subscriber till UNSENT bytes of them wait, then dropped and its
     subscriptions ended, which it reads once it reads on; it stays connected and may REQ again."""

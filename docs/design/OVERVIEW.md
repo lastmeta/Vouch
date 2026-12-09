@@ -137,13 +137,15 @@ bounds (`limitation`) and a refusal says why by NIP-01's prefix.
   time that grows with its length alone whatever it holds, one unbroken word of 100 KB or
   links never closed; a live search's words are read as its `REQ` comes and a new event's
   once, whoever searches.
-- **Versions**: every version of a topic is kept, so an ask reads of them only what says which
-  is shown, once for each topic its words match: each version's date, whether it is its
-  identity's current one and whether it defers, and each reaction's vote. The relay reads
-  those of an event once, as it keeps it, and an ask finds them in two indexes of the events,
-  by the topic's name and by the version reacted to, and reads no event for them, whatever
-  its tags and content hold. Whole, it reads the versions it weighs by meaning alone, 30 at
-  most.
+- **Versions**: every version of a topic is kept, and which one it shows is a row of the
+  store, set again as the relay keeps an event that can change it: a version, a reaction, a
+  deletion request, and a buy, a sell or a back, by the ledger the relay computes to take
+  one, so one dated ahead, 15 minutes at most, counts at once. The relay finds it then in two
+  indexes of the events, by the topic's name and by the version reacted to: each version's
+  date, whether it is its identity's current one and whether it defers, and each reaction's
+  vote, read of an event once, as it is kept, so no event is read for it, whatever its tags
+  and content hold. An ask reads the row of each topic its words match and computes no
+  ledger. Whole, it reads the versions it weighs by meaning alone, 30 at most.
 - **Counts**: BM25 weighs a word by how many times a version holds it, and by the version's
   length against the mean of them all. The topics' index keeps each as a version is kept, as a
   search engine's does (Lucene's postings hold a term's frequency in each document): a row

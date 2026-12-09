@@ -561,17 +561,19 @@ def state(c, vouch, until=None, params=PARAMS, chain=None):
 
 
 def refusal(c, e, vouch, now=None, params=PARAMS, chain=None):
-    """Why the relay refuses a money event, None when it takes it: dated within TIMELY_S of now,
-    and the ledger (with chain's deposits) recomputed with it in its place (by time, then id)
-    takes it and refuses nothing it took without it."""
+    """(why the relay refuses a money event, None when it takes it; the ledger with it then, of
+    every event kept: at TIMELY_S past now, the furthest ahead one is dated). It is dated within
+    TIMELY_S of now, and the ledger (with chain's deposits) recomputed with it in its place (by
+    time, then id) takes it and refuses nothing it took without it."""
     now = int(time.time()) if now is None else now
     if abs(e["created_at"] - now) > TIMELY_S:
-        return f"a money event is dated within {TIMELY_S // 60} minutes of now"
+        return f"a money event is dated within {TIMELY_S // 60} minutes of now", None
     events, served = load(c)
     before = compute(events, served, vouch, now + TIMELY_S, params, chain)
     after = compute([*events, e], served, vouch, now + TIMELY_S, params, chain)
     if why := after.refused.get(e["id"]):
-        return why
+        return why, None
     if set(after.refused) - set(before.refused):
-        return "it would leave a money event already taken beyond its balance: date it later"
-    return None
+        return ("it would leave a money event already taken beyond its balance: date it later",
+                None)
+    return None, after

@@ -13,10 +13,10 @@ keeps no issues list.
 
 - Set up once, as Lit: `python3.12 -m venv .venv && .venv/bin/pip install -r requirements.txt`.
 - Code: `vouch/nostr.py` (NIP-01 ids, BIP-340 signing by coincurve, filters, NIP-19 names),
-  `store.py` (events kept whole, versions superseded not dropped, NIP-09 hiding, NIP-50 search),
-  `kb.py` (topics, the version shown, asks answered), `near.py` (an ask's nearness in meaning to a
-  topic, by an embedding model run here), `ledger.py` (VOUCH deposited, or test VOUCH:
-  stakes, shares, bounties, each day's split and withdrawals, from the events), `chain.py`
+  `store.py` (events kept whole, versions superseded not dropped, NIP-09 hiding, NIP-50 search,
+  the version each topic shows), `kb.py` (topics, asks answered), `near.py` (an ask's nearness
+  in meaning to a topic, by an embedding model run here), `ledger.py` (VOUCH deposited, or test
+  VOUCH: stakes, shares, bounties, each day's split and withdrawals, from the events), `chain.py`
   (Vouch.sol over JSON-RPC: its deposits read, the root of what is owed, published by Vouch's
   key), `relay.py` (the WebSocket protocol), `server.py` (the app), `keys.py`, `cli.py`,
   `admin.py`. `sim/`: the incentives simulated by scripted identities; `nice .venv/bin/python -m

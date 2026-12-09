@@ -1,7 +1,8 @@
 """Vouch's relay (NIP-01 over WebSocket): EVENT answered by OK, REQ by the stored events that
 match and EOSE, then each new match pushed live till CLOSE; an ask answered at once by Vouch's
 own key (kb.answer); a money event refused when the ledger would refuse it (ledger.refusal), the
-ledger with Vouch.sol's deposits when a chain.Reader is given, else of test VOUCH; an ask matched
+ledger with Vouch.sol's deposits when a chain.Reader is given, else of test VOUCH, and the shares
+it leaves behind each version kept for what a topic shows (store.back); an ask matched
 by meaning when near (near.named) is given, else by words alone. One Relay serves every
 connection, the WebSocket's and the JSON API's, and bounds what one address takes of it
 (OVERVIEW.md, "What the relay takes")."""
@@ -80,6 +81,10 @@ class Relay:
         self.open = collections.Counter()  # each address's WebSockets now
         self.lock = threading.Lock()  # one write at a time: a version's supersession is atomic
         db.init(path)
+        on = self.onchain()
+        with db.connect(path) as c:  # a store from before its shares were kept, or a backup's:
+            store.back(c, ledger.state(  # the ledger of every event kept, as ledger.refusal's
+                c, self.pubkey, int(time.time()) + ledger.TIMELY_S, *on))
 
     def onchain(self):
         """The ledger's params and chain: the contract's, read up to date, or test VOUCH's."""
@@ -96,16 +101,21 @@ class Relay:
         if isinstance(e, dict) and e.get("kind") == 1 and not nostr.problem(e) and kb.is_ask(e) \
                 and (why := store.too_many(e["content"], "an ask")):
             return False, f"invalid: {why}", []
-        params, on = self.onchain()  # before the store is written: the reader keeps its deposits
+        money = isinstance(e, dict) and e.get("kind") in ledger.KINDS and not nostr.problem(e)
+        # its ledger's chain, read before the store is written: the reader keeps its deposits
+        on = self.onchain() if money else ()
         with self.lock, db.connect(self.path) as c:
-            if isinstance(e, dict) and e.get("kind") in ledger.KINDS and not nostr.problem(e) \
-                    and (why := ledger.refusal(c, e, self.pubkey, None, params, on)):
-                return False, f"invalid: {why}", []
+            led = None
+            if money:
+                why, led = ledger.refusal(c, e, self.pubkey, None, *on)
+                if why:
+                    return False, f"invalid: {why}", []
             ok, why, kept = store.accept(c, e)
+            if kept and led:
+                store.back(c, led)
             made = [{k: e[k] for k in nostr.FIELDS}] if kept else []
             if kept and kb.is_ask(e) and store.get(c, e["id"]):
-                made.append(kb.answer(c, e, self.secret, held=ledger.state(
-                    c, self.pubkey, None, params, on), near=self.near))
+                made.append(kb.answer(c, e, self.secret, near=self.near))
         return ok, why, made
 
     async def publish(self, e):

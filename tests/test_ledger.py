@@ -313,7 +313,8 @@ def test_the_version_shown_is_the_one_backed_by_the_most_shares_then_the_most_pl
         assert store.accept(c, e)[0]
 
     def now(at):
-        return kb.shown(c, "fred", ledger.state(c, VOUCH.pubkey, at))
+        store.back(c, ledger.state(c, VOUCH.pubkey, at))
+        return kb.shown(c, "fred")
     assert now(T + 30) == a["id"]  # no shares: the most + (carl's)
     for e in (buy(dave, "fred", 2, T + 40), back(dave, b, T + 41)):
         store.accept(c, e)
@@ -323,9 +324,8 @@ def test_the_version_shown_is_the_one_backed_by_the_most_shares_then_the_most_pl
     assert now(T + 70) == a["id"]
     store.accept(c, buy(carl, "fred", 3, T + 80, SELL))
     assert now(T + 90) == b["id"]
-    held = ledger.state(c, VOUCH.pubkey, T + 90)
-    assert [t["version"] for t in kb.match(c, "FRED macro rates", held)] == [b["id"]]
-    view = kb.topic(c, "fred", held)
+    assert [t["version"] for t in kb.match(c, "FRED macro rates")] == [b["id"]]
+    view = kb.topic(c, "fred")
     assert view["shown"]["shares"] == 2 and {v["id"]: v["shares"] for v in view["versions"]} \
         == {a["id"]: 0, b["id"]: 2}
 

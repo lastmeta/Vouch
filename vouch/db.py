@@ -31,10 +31,10 @@ create index if not exists events_kind on events (kind, created_at);
 create index if not exists events_author on events (pubkey, kind, created_at);
 create index if not exists events_address on events (kind, pubkey, d) where d is not null;
 -- a topic's versions, oldest first, found without reading any other topic's, and of each all
--- that says which is shown, so none is read for it (kb.shown)
+-- that says which is shown, so none is read for it (store.show)
 create index if not exists events_topic on events (
     kind, d, created_at, id, superseded_by, hidden_by, defers) where d is not null;
--- the reactions to an event, each identity's oldest first, and each one's vote (kb.backing)
+-- the reactions to an event, each identity's oldest first, and each one's vote (store.plus)
 create index if not exists events_reactions on events (
     target, pubkey, created_at, id, plus, hidden_by) where target is not null;
 create table if not exists tags (       -- each single-letter tag's first value, for #x filters
@@ -68,6 +68,16 @@ create table if not exists topic_totals (   -- one row: the versions indexed and
     content integer not null
 );
 insert into topic_totals select 0, 0, 0 where not exists (select 1 from topic_totals);
+create table if not exists topics (     -- each topic with a version kept, and the version it
+    d text primary key,                 -- shows (kb.shown), null when none: set again as an
+    shown text references events(id)    -- event that can change it is kept (store.show)
+) without rowid;
+create table if not exists backed (     -- the shares behind each version that has any, by the
+    d text not null,                    -- ledger of the events kept (store.back)
+    version text not null references events(id),
+    shares integer not null,
+    primary key (d, version)
+) without rowid;
 create table if not exists answered (   -- each ask and Vouch's answer to it
     ask text primary key references events(id),
     answer text not null references events(id)
@@ -123,11 +133,13 @@ def connect(path: Path):
 def init(path: Path):
     """The schema, and SQLite's write-ahead log, so a reader (the CHECK, prime's page, a backup)
     never blocks the relay's writes nor they it; the mode is kept in the file. A store from
-    before has what its rows now say filled first (store.upgrade), and the topics' index is made
-    of the versions kept where it does not hold them (store.reindex)."""
+    before has what its rows now say filled first (store.upgrade), and the topics' index and
+    their rows are made of the versions kept where they do not hold them (store.reindex,
+    store.reshow)."""
     path.parent.mkdir(parents=True, exist_ok=True)
     with connect(path) as c:
         c.execute("pragma journal_mode = wal")
         store.upgrade(c)
         c.executescript(SCHEMA)
         store.reindex(c)
+        store.reshow(c)

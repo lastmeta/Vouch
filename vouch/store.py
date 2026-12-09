@@ -1,7 +1,8 @@
 """The relay's store (NIP-01): each event checked and kept whole, replaceable and addressable ones
 marked superseded by their newer version rather than dropped, NIP-09 deletion requests hiding
-their author's events from every view while the store keeps them; and queries by filter, NIP-50's
-search ranked by BM25 on FTS5."""
+their author's events from every view while the store keeps them; which version each topic shows,
+set again as an event that can change it is kept; and queries by filter, NIP-50's search ranked
+by BM25 on FTS5."""
 import json
 import math
 import re
@@ -58,10 +59,11 @@ def accept(c, e):
         " r.created_at >= ?)) limit 1",
         (e["pubkey"], e["id"], nostr.address(e) if versioned else None,
          e["created_at"])).fetchone()
+    read = derived(e)
     cur = c.execute("insert into events values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (e["id"], e["pubkey"], e["created_at"], e["kind"],
                      json.dumps(e["tags"], ensure_ascii=False), e["content"], e["sig"], d, newer,
-                     hidden and hidden["id"], *derived(e)))
+                     hidden and hidden["id"], *read))
     c.executemany("insert into tags values (?, ?, ?)",
                   [(e["id"], t[0], t[1]) for t in e["tags"] if len(t[0]) == 1 and len(t) > 1])
     title, text = searched(e, d)
@@ -71,6 +73,8 @@ def accept(c, e):
         index(c, cur.lastrowid, title, text)
     if e["kind"] == 5:
         hide(c, e)
+    else:
+        changed(c, [(e["kind"], d, read[1])])
     return True, "", True
 
 
@@ -164,16 +168,102 @@ def reindex(c):
 
 def hide(c, request):
     """A deletion request's targets hidden, those by its own author (NIP-09): by e, the event;
-    by a, every version of the address up to the request's time. A request is never hidden."""
+    by a, every version of the address up to the request's time. A request is never hidden.
+    Each topic that showed, or counted, one of them is shown again."""
+    hidden, what = [], "returning kind, d, target"
     for t in nostr.tags(request, "e"):
-        c.execute("update events set hidden_by = ? where id = ? and pubkey = ? and kind != 5"
-                  " and hidden_by is null", (request["id"], t[1], request["pubkey"]))
+        hidden += c.execute("update events set hidden_by = ? where id = ? and pubkey = ? and"
+                            f" kind != 5 and hidden_by is null {what}",
+                            (request["id"], t[1], request["pubkey"])).fetchall()
     for t in nostr.tags(request, "a"):
         kind, pubkey, d = (t[1].split(":", 2) + ["", ""])[:3]
         if pubkey == request["pubkey"] and (kind := nostr.whole(kind, 5)) is not None:
-            c.execute("update events set hidden_by = ? where kind = ? and pubkey = ? and"
-                      " coalesce(d, '') = ? and created_at <= ? and hidden_by is null",
-                      (request["id"], kind, pubkey, d, request["created_at"]))
+            hidden += c.execute(
+                "update events set hidden_by = ? where kind = ? and pubkey = ? and"
+                f" coalesce(d, '') = ? and created_at <= ? and hidden_by is null {what}",
+                (request["id"], kind, pubkey, d, request["created_at"])).fetchall()
+    changed(c, hidden)
+
+
+def changed(c, events):
+    """Each topic shown again whose shown version one of these events, each its (kind, d,
+    target), kept or hidden, can change: a version's own, and that of the version a reaction
+    reacts to."""
+    topics = {d for kind, d, _ in events if kind == WIKI}
+    for to in {to for kind, _, to in events if kind == REACTION and to}:
+        topics.update(d for (d,) in c.execute("select d from events where id = ? and kind = ?",
+                                              (to, WIKI)))
+    for d in topics:
+        show(c, d)
+
+
+def plus(c, ids):
+    """How many identities each version has behind it by their reactions: those whose newest
+    reaction to it (NIP-25, its last e tag) is + (or empty, a like). Read from the reactions'
+    index, no reaction itself (db.py)."""
+    newest = {}  # an identity's reactions to a version come oldest first, so its last is kept
+    for to, who, vote in c.execute(
+            f"select target, pubkey, plus from events where target in ({','.join('?' * len(ids))})"
+            " and hidden_by is null order by target, pubkey, created_at, id", ids):
+        newest[to, who] = vote
+    count = dict.fromkeys(ids, 0)
+    for (to, _), vote in newest.items():
+        count[to] += vote
+    return count
+
+
+def backed(c, d):
+    """The shares behind each version of a topic that has any, as the store keeps them (back)."""
+    return dict(c.execute("select version, shares from backed where d = ?", (d,)))
+
+
+def show(c, d):
+    """A topic's row set again (db.py, topics): the version it shows, null when it shows none.
+    That is the one backed by the most of its shares (ECONOMICS.md, "Shares in topics"); with
+    none backed, of each identity's current version, one that does not defer to another
+    (NIP-54), the one the most identities reacted + to, ties to the newest. Found in the index
+    of the topic's versions and of the reactions to them, no event itself (OVERVIEW.md, "What
+    the relay takes")."""
+    shares = backed(c, d)
+    every = c.execute(
+        "select id, created_at, superseded_by is null as current, defers from events"
+        " where kind = ? and d = ? and hidden_by is null", (WIKI, d)).fetchall()
+    own = [v for v in every if shares.get(v["id"])]
+    if not own:
+        current = [v for v in every if v["current"]]
+        own = [v for v in current if not v["defers"]] or current
+    votes = plus(c, [v["id"] for v in own])
+    now = min(own, default=None, key=lambda v: (
+        -shares.get(v["id"], 0), -votes[v["id"]], -v["created_at"], v["id"]))
+    c.execute("insert into topics values (?, ?) on conflict (d) do update set shown ="
+              " excluded.shown", (d, now and now["id"]))
+
+
+def reshow(c):
+    """Each topic's row made of the versions kept, where there is not one for each: a store, or
+    a backup put back, from before the rows. Its shares are its relay's to set (back)."""
+    topics = [d for (d,) in c.execute(
+        "select distinct d from events where kind = ? and d is not null", (WIKI,))]
+    if len(topics) != c.execute("select count(*) from topics").fetchone()[0]:
+        for d in topics:
+            show(c, d)
+
+
+def back(c, led):
+    """The shares behind each version as a ledger has them (ledger.Ledger.backing) kept in place
+    of the store's, and each topic they differ for shown again. The relay's are its ledger's of
+    every event kept, set as it starts and as it keeps a money event; a test's or the
+    simulation's, its ledger's at its own clock."""
+    was = {}
+    for d, version, shares in c.execute("select d, version, shares from backed"):
+        was.setdefault(d, {})[version] = shares
+    now = {d: behind for d in list(led.backs) if (behind := led.backing(d))}
+    for d in {*was, *now}:
+        if was.get(d) != now.get(d):
+            c.execute("delete from backed where d = ?", (d,))
+            c.executemany("insert into backed values (?, ?, ?)",
+                          [(d, version, shares) for version, shares in now.get(d, {}).items()])
+            show(c, d)
 
 
 def event(row):

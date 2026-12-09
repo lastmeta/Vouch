@@ -5,7 +5,7 @@ import math
 import time
 import unicodedata
 
-from vouch import ledger, nostr, store
+from vouch import nostr, store
 
 WIKI = store.WIKI  # NIP-54's article
 COMMENT = 1111  # NIP-22's
@@ -49,40 +49,11 @@ def versions(c, d):
     return [{**store.event(r), "current": bool(r["current"])} for r in rows]
 
 
-def backing(c, ids):
-    """Each version's backers: the identities whose newest reaction to it (NIP-25, its last e tag)
-    is + (or empty, a like). Read from the reactions' index, no reaction itself (db.py)."""
-    newest = {}  # an identity's reactions to a version come oldest first, so its last is kept
-    for to, who, plus in c.execute(
-            f"select target, pubkey, plus from events where target in ({','.join('?' * len(ids))})"
-            " and hidden_by is null order by target, pubkey, created_at, id", ids):
-        newest[to, who] = plus
-    backers = dict.fromkeys(ids, 0)
-    for (to, _), plus in newest.items():
-        backers[to] += plus
-    return backers
-
-
-def shown(c, d, held=None):
-    """The id of the version a topic shows, None when it shows none: the one backed by the most
-    of its shares in the ledger held (ECONOMICS.md, "Shares in topics"); with none backed, of
-    each identity's current version, one that does not defer to another (NIP-54), the one the
-    most identities reacted + to, ties to the newest. Read from the index of the topic's
-    versions and of the reactions to them, no event itself (OVERVIEW.md, "What the relay
-    takes")."""
-    shares = held.backing(d) if held else {}
-    every = c.execute(
-        "select id, created_at, superseded_by is null as current, defers from events"
-        " where kind = ? and d = ? and hidden_by is null", (WIKI, d)).fetchall()
-    own = [v for v in every if shares.get(v["id"])]
-    if not own:
-        current = [v for v in every if v["current"]]
-        own = [v for v in current if not v["defers"]] or current
-    if not own:
-        return None
-    plus = backing(c, [v["id"] for v in own])
-    return min(own, key=lambda v: (-shares.get(v["id"], 0), -plus[v["id"]], -v["created_at"],
-                                   v["id"]))["id"]
+def shown(c, d):
+    """The id of the version a topic shows, None when it shows none: its row, as the store set
+    it when it last kept an event that could change it (store.show, which says which it is)."""
+    row = c.execute("select shown from topics where d = ?", (d,)).fetchone()
+    return row and row["shown"]
 
 
 def card(v, score=None):
@@ -94,11 +65,11 @@ def card(v, score=None):
             **({} if score is None else {"score": score})}
 
 
-def match(c, text, held=None, near=None):
-    """The topics that answer an ask, best first, at most MOST. By words: the shown versions (by
-    the ledger held), each holding at least COVER of the ask's words, scored by BM25F over the
-    topics' index (db.py: a row for each version that holds a word, with its count; a version's
-    length and the totals), with Lucene's IDF, which stays above zero where FTS5's own bm25 sets
+def match(c, text, near=None):
+    """The topics that answer an ask, best first, at most MOST. By words: the shown versions,
+    each holding at least COVER of the ask's words, scored by BM25F over the topics' index
+    (db.py: a row for each version that holds a word, with its count; a version's length and
+    the totals), with Lucene's IDF, which stays above zero where FTS5's own bm25 sets
     a word in over half the topics to nearly nothing, so a small knowledge base of related
     topics ranked by noise. Then by meaning, as the relay does: near (near.named) keeps, of the
     CONSIDERED best by words, those near the ask in meaning, nearest first, each one's score its
@@ -116,14 +87,14 @@ def match(c, text, held=None, near=None):
     docs, total = totals(c)
     mean = {col: total[col] / docs or 1 for col in FIELDS}
     df = {t: sum(t in terms for terms in tf.values()) for t in said}
-    scored, now = {}, {}  # each topic's score, and the version it shows, found once
+    scored, now = {}, {}  # each topic's score, and the version it shows, read once
     for r in c.execute(f"select rowid, id, d from events where rowid in"
-                       f" ({','.join('?' * len(tf))}) and hidden_by is null", list(tf)):
+                       f" ({','.join('?' * len(tf))})", list(tf)):
         terms = tf[r["rowid"]]
         if len(terms) < min(COVER, len(said)):
             continue
         if r["d"] not in now:
-            now[r["d"]] = shown(c, r["d"], held)
+            now[r["d"]] = shown(c, r["d"])
         if now[r["d"]] != r["id"]:
             continue
         score, words = 0.0, length(c, r["rowid"])
@@ -165,13 +136,12 @@ def answer_text(topics):
     return "\n".join(lines)
 
 
-def answer(c, ask, secret, now=None, held=None, near=None):
-    """Vouch's answer to an ask it just kept: a kind 1 reply signed by Vouch's key naming the
-    topics that match (NIP-10, e marked root, p the asker), kept with the topics it served. The
-    versions shown are the ledger's at now (held, when the caller has it); near as match's."""
+def answer(c, ask, secret, now=None, near=None):
+    """Vouch's answer to an ask it just kept: a kind 1 reply signed by Vouch's key, at now,
+    naming the topics that match (NIP-10, e marked root, p the asker), kept with the topics it
+    served; near as match's."""
     now = int(time.time()) if now is None else now
-    held = held or ledger.state(c, nostr.pubkey(secret), now)
-    topics = match(c, ask["content"], held, near)
+    topics = match(c, ask["content"], near)
     made = nostr.sign(secret, 1, answer_text(topics), [
         ["e", ask["id"], "", "root", ask["pubkey"]], ["p", ask["pubkey"]], ["t", "vouch"],
         *(["a", f"{WIKI}:{t['author']}:{t['topic']}"] for t in topics)],
@@ -196,16 +166,16 @@ def answer_of(c, ask_id):
             "topics": [card(v, r["score"]) for r in served if (v := store.get(c, r["version"]))]}
 
 
-def topic(c, name, held=None):
-    """A topic by name: its shown version (by the ledger held), every version with its author,
-    backers and the shares behind it, and the comments on any of them (NIP-22, scoped by A to the
-    topic's address); None if it shows none."""
+def topic(c, name):
+    """A topic by name: its shown version, every version with its author, how many identities
+    reacted + to it and the shares behind it, and the comments on any of them (NIP-22, scoped by
+    A to the topic's address); None if it shows none."""
     d = normalize(name)
-    if not (now := store.get(c, shown(c, d, held))):
+    if not (now := store.get(c, shown(c, d))):
         return None
     every = versions(c, d)
-    plus = backing(c, [v["id"] for v in every])
-    shares = held.backing(d) if held else {}
+    plus = store.plus(c, [v["id"] for v in every])
+    shares = store.backed(c, d)
     comments = [e for e in map(store.event, c.execute(
         "select distinct e.* from events e join tags t on t.event = e.id where e.kind = ? and"
         " e.hidden_by is null and t.name = 'A' and t.value like ? order by e.created_at, e.id",

@@ -35,7 +35,7 @@ def test_the_version_shown_has_the_most_distinct_plus_reactions_ties_to_the_newe
     kept(c, ann.react(b, at=T + 22), bob.react(b, "-", at=T + 23))
     assert kb.shown(c, "fred-api") == b["id"]  # one + each, the newest
     kept(c, carl.react(a, "-", at=T + 30))  # carl's newest reaction to a is no longer +
-    assert kb.backing(c, [a["id"], b["id"]]) == {a["id"]: 0, b["id"]: 1}
+    assert store.plus(c, [a["id"], b["id"]]) == {a["id"]: 0, b["id"]: 1}
     a2 = ann.topic("fred-api", "ann's again", at=T + 40)
     kept(c, a2, carl.react(a2, at=T + 41), bob.react(a2, at=T + 42))
     assert kb.shown(c, "fred-api") == a2["id"]
@@ -181,13 +181,15 @@ def shown_by_few(more, vote, ann, bob, carl, dave, erin):
         react(ann, yields, "+", T + 19), react(bob, yields, "+", T + 20)]
 
 
-def test_an_ask_reads_what_a_topic_shows_from_the_indexes_whatever_its_events_hold(
+def test_what_a_topic_shows_is_found_in_the_indexes_and_an_ask_reads_it_from_its_row(
         tmp_path, monkeypatch, ann, bob, carl, dave, erin):
-    """OVERVIEW.md, "What the relay takes" (Versions): which version a topic shows is read
-    from the events' indexes, no event for it. A topic whose versions and reactions each hold
-    2,000 more tags, a reaction 20 KB of content, is named by the same version as one whose
-    events hold none, each of the two reads that find it an index's entries alone, unsorted,
-    and whole the ask reads the one version it names and no reaction."""
+    """OVERVIEW.md, "What the relay takes" (Versions): which version a topic shows is
+    found in the events' indexes, no event read for it, and kept in the topic's row, where an
+    ask reads it. A topic whose versions and reactions each hold 2,000 more tags, a reaction
+    20 KB of content, shows the same version as one whose events hold none, each of the two
+    reads of the events that find it an index's entries alone, unsorted; an ask its words match
+    reads the events twice, the versions that hold its words by their rows and, whole, the one
+    it names, and no reaction."""
     whole = []
     event = store.event
     monkeypatch.setattr(store, "event", lambda row: whole.append(row["kind"]) or event(row))
@@ -200,14 +202,21 @@ def test_an_ask_reads_what_a_topic_shows_from_the_indexes_whatever_its_events_ho
         with db.connect(path) as c:
             kept(c, *events)
         with db.connect(path) as c:
+            assert kb.shown(c, "fred-api") == bobs["id"]
             reads = []
             c.set_trace_callback(reads.append)
-            assert kb.shown(c, "fred-api") == bobs["id"]
+            store.show(c, "fred-api")
             c.set_trace_callback(None)
-            plans = [r["detail"] for sql in reads for r in c.execute(f"explain query plan {sql}")]
+            plans = [r["detail"] for sql in reads if "from events" in sql
+                     for r in c.execute(f"explain query plan {sql}")]
             assert len(plans) == 2 and all("USING COVERING INDEX" in p for p in plans), plans
-            del whole[:]
+            assert kb.shown(c, "fred-api") == bobs["id"]
+            del whole[:], reads[:]
+            c.set_trace_callback(reads.append)
             named = kb.match(c, "daily macro rates series")
+            c.set_trace_callback(None)
+            assert [sum(f"from {table}" in sql for sql in reads)
+                    for table in ("events", "topics")] == [2, 1], reads
         assert [(t["topic"], t["version"]) for t in named] == [("fred-api", bobs["id"])]
         return whole
 
@@ -236,7 +245,7 @@ def test_a_store_from_before_its_rows_said_what_a_topic_shows_has_them_filled(
         assert c.execute("select id, defers, target, plus from events order by id"
                          ).fetchall() == rows
         assert kb.shown(c, "fred-api") == bobs["id"]
-        assert kb.backing(c, [e["id"] for e in events[:5]]) == {
+        assert store.plus(c, [e["id"] for e in events[:5]]) == {
             events[0]["id"]: 0, bobs["id"]: 2, events[2]["id"]: 4, events[3]["id"]: 1,
             events[4]["id"]: 0}
 

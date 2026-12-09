@@ -167,11 +167,13 @@ class World:
     def p(self):
         return self.setup.params
 
-    def held(self):
-        return ledger.state(self.c, self.vouch.pubkey, self.t)
+    def tally(self):
+        """The shares behind each version set to the ledger's at the world's clock: what each
+        topic shows till it is run again."""
+        store.back(self.c, ledger.state(self.c, self.vouch.pubkey, self.t))
 
-    def shown(self, d, held):
-        now = kb.shown(self.c, d, held)
+    def shown(self, d):
+        now = kb.shown(self.c, d)
         return next((v for v in self.versions[d] if v.event["id"] == now), None)
 
     def best(self, d):
@@ -184,9 +186,9 @@ class World:
             self.t = T0 + day * DAY
             if day == 0:
                 self.begin()
-            held = self.held()
+            self.tally()
             self.t = T0 + day * DAY + 3600
-            self.edit(day, held)
+            self.edit(day)
             self.t = T0 + day * DAY + 7200
             if day == 1 and self.junker:
                 self.vandalize()
@@ -196,9 +198,9 @@ class World:
             if self.junker and self.junk_version:
                 self.back(self.junker, self.junk_version if s.junk == "junk"
                           else self.best(self.topics[0]))
-            held = self.held()
+            self.tally()
             self.t = T0 + day * DAY + 10800
-            asks = self.ask(held)
+            asks = self.ask()
             self.t = T0 + day * DAY + 50000
             replies = self.talk(day, asks)
             self.t = T0 + day * DAY + 60000
@@ -253,14 +255,14 @@ class World:
         self.grant(self.junker, ledger.cost(self.supply[d], need, self.p.share_price))
         self.buy(self.junker, d, need)
 
-    def edit(self, day, held):
+    def edit(self, day):
         """Each editor, on half the days, forks one topic it follows: the shown version with its
         junk and promotion dropped, two new facts and a citation of a talker's note."""
         for e in self.editors:
             if day == 0 or self.rnd.random() < 0.5:
                 continue
             d = self.rnd.choice(sorted(e.interests))
-            now = self.shown(d, held)
+            now = self.shown(d)
             if not now:
                 continue
             tokens = [t for t in now.event["content"].split() if not t.startswith(
@@ -269,28 +271,28 @@ class World:
                 tokens.append(f"nostr:{nostr.note(self.notes[d].pop(0)['id'])}")
             self.write(e, d, tokens, fork=now)
 
-    def ask(self, held):
+    def ask(self):
         """Each asker asks once a day, most days, of a topic chosen by its interest and the
         quality of the version shown, a bounty on some asks; each fake asks free of the farmer's
         topic, the first, given cycle, with a bounty of cycle. Each (topic, asker, ask, bounty or
         None)."""
         s, asks = self.setup, []
-        quality = {d: (v.quality if (v := self.shown(d, held)) else 0) for d in self.versions}
+        quality = {d: (v.quality if (v := self.shown(d)) else 0) for d in self.versions}
         for r in self.askers:
             if self.rnd.random() < 0.1:
                 continue
             ds = sorted(r.interests)
             d = self.rnd.choices(ds, [r.interests[d] * (0.05 + quality[d]) for d in ds])[0]
-            asks.append(self.asked(r, d, held, s.bounty if self.rnd.random() < s.paid else 0))
+            asks.append(self.asked(r, d, s.bounty if self.rnd.random() < s.paid else 0))
         for i, f in enumerate(self.fakes):
-            asks.append(self.asked(f, self.farm, held, s.cycle if i == 0 else 0))
+            asks.append(self.asked(f, self.farm, s.cycle if i == 0 else 0))
         return asks
 
-    def asked(self, who, d, held, bounty):
+    def asked(self, who, d, bounty):
         key = d.replace("-", "")
         e = self.sign(who, 1, f"tk{key}a tk{key}b f{key}x{self.rnd.randint(1, 12)}",
                       [["t", "ask"]])
-        kb.answer(self.c, e, self.vouch.secret, now=self.t, held=held)
+        kb.answer(self.c, e, self.vouch.secret, now=self.t)
         self.t += 1
         return d, who, e, self.sign(who, BOUNTY, tags=ledger.offering(e, bounty)) if bounty \
             else None
