@@ -249,13 +249,20 @@ bounds (`limitation`) and a refusal says why by NIP-01's prefix.
   version paid it reads whole, and each it forks back to the first: the words of each
   matched to its parent's in time by the words of both, whatever they hold (ECONOMICS.md,
   "Within an award to a version"), and its words and links counted once for a ledger,
-  however many awards it takes. The money events it reads whole, each one kept, each time,
-  so the relay takes one of at most 4 KB as its id hashes it (4,096 bytes; NIP-01), a larger
-  one refused (`invalid:`): its kind's tags and no content never pass it, 3.3 KB the largest
-  they make, a back of a topic whose 255-byte name JSON writes in 6 bytes each.
-  Planned: each of the relay's ledgers carried on from the last day fixed, as the ledger
-  carries one on (`ledger.compute`'s `since`: the same ledger as from the first event, of
-  the money events dated after it), where every money event kept is applied again each time.
+  however many awards it takes. The money events it reads whole, so the relay takes one of
+  at most 4 KB as its id hashes it (4,096 bytes; NIP-01), a larger one refused (`invalid:`):
+  its kind's tags and no content never pass it, 3.3 KB the largest they make, a back of a
+  topic whose 255-byte name JSON writes in 6 bytes each. Each of those ledgers is carried on
+  from the last day fixed, the last that ended 15 minutes ago or more (A date): the relay
+  holds the ledger at that day's last second in its memory, made from the first event as it
+  starts, and a ledger goes on from it (`ledger.compute`'s `since`: the same ledger as from
+  the first event), reading and applying the money events dated after that day and none
+  before. Once a day more is fixed, the first ledger call or money event new to the relay
+  carries the one held on to that day's end, under the relay's one write lock, so an event
+  of the day whose write was in flight is in it. A deposit dated in a day carried and read
+  after it, the chain's RPC down past the day's end, has it made from the first event
+  again. Planned: an `owed` call's ledger one of those the relay carries, where it computes
+  up to 7 from the first event.
 - **Writes**: an address's bucket (a token bucket) holds 30 events and gets one back each
   minute: an agent writes in a burst, an ask, its replies and reactions, and what the rate
   bounds is what is kept for good, 1,440 events a day. An event takes one for each 4 KB of it

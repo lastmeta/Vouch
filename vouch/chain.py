@@ -218,19 +218,12 @@ def publish(url, contract, key, led):
     return send(url, key, contract, calldata(PUBLISH, *now))
 
 
-def day_end(now):
-    """When the ledger published at now stands: the end of the last UTC day that ended at least
-    ledger.TIMELY_S before now. The relay takes no event dated before then any more, so what is
-    published never has to fall, and a root's ledger is found from the root alone."""
-    return ledger.day_of(int(now) - ledger.TIMELY_S) * ledger.DAY - 1
-
-
 def publish_day(reader, path, key, now=None):
-    """The day's publish: the ledger of the store at path, at day_end(now), posted by key (Vouch's,
-    the publisher) to the contract reader reads; the transaction's hash, None when it holds it
-    already. Refused while the chain is read to before that end: a deposit not yet read would leave
-    the ledger short, and a total the contract then holds might have to fall."""
-    until = day_end(time.time() if now is None else now)
+    """The day's publish: the ledger of the store at path, at ledger.day_end(now), posted by key
+    (Vouch's, the publisher) to the contract reader reads; the transaction's hash, None when it
+    holds it already. Refused while the chain is read to before that end: a deposit not yet read
+    would leave the ledger short, and a total the contract then holds might have to fall."""
+    until = ledger.day_end(time.time() if now is None else now)
     params, on = reader.read(path)
     if (reached := reader.reached()) <= until:
         raise RuntimeError(f"{reader.contract}'s deposits are read to {reached}, not past the"
@@ -242,10 +235,10 @@ def publish_day(reader, path, key, now=None):
 
 def as_published(reader, path, vouch, now=None):
     """The ledger the contract's root and totals are of: the newest of LOOKBACK_DAYS day ends
-    before now (day_end's) whose they are; None when none is."""
+    before now (ledger.day_end's) whose they are; None when none is."""
     params, on = reader.read(path)
     held = published(reader.url, reader.contract)
-    until = day_end(time.time() if now is None else now)
+    until = ledger.day_end(time.time() if now is None else now)
     with db.connect(path) as c:
         w = ledger.World(c)
         for _ in range(LOOKBACK_DAYS):

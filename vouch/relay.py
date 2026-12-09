@@ -1,8 +1,9 @@
 """Vouch's relay (NIP-01 over WebSocket): EVENT answered by OK, REQ by the stored events that
 match and EOSE, then each new match pushed live till CLOSE; an ask answered at once by Vouch's
 own key (kb.answer); a money event refused when the ledger would refuse it (ledger.refusal), the
-ledger with Vouch.sol's deposits when a chain.Reader is given, else of test VOUCH, and the shares
-it leaves behind each version kept for what a topic shows (store.back); an ask matched
+ledger with Vouch.sol's deposits when a chain.Reader is given, else of test VOUCH, each one
+carried on from the last day fixed (Relay.carried), and the shares it leaves behind each version
+kept for what a topic shows (store.back); an ask matched
 by meaning when near (the module, vouch.near) is given, else by words alone. One Relay serves every
 connection, the WebSocket's and the JSON API's, and bounds what one address takes of it, and
 the asks and the WebSockets it holds, the HTTP calls it has answered at once and what its
@@ -231,19 +232,44 @@ class Relay:
         # once (ONNX runs each call on its caller's thread beside its own), and what is not an
         # ask waits on none
         self.thread = anyio.CapacityLimiter(1)  # the turn's own, none of those the reads share
+        self.since = None  # the ledger at the last day fixed, which each is carried on from
         db.init(path)
         on = self.onchain()
         with db.connect(path) as c:  # a store from before its shares were kept, or a backup's:
-            store.back(c, ledger.state(  # the ledger of every event kept, as ledger.refusal's
-                c, self.pubkey, int(time.time()) + ledger.TIMELY_S, *on))
+            since = self.carried(on, c)  # the ledger of every event kept, as ledger.refusal's
+            store.back(c, ledger.state(
+                c, self.pubkey, int(time.time()) + ledger.TIMELY_S, *on, since))
 
     def onchain(self):
         """The ledger's params and chain: the contract's, read up to date, or test VOUCH's."""
         return self.chain.read(self.path) if self.chain else (ledger.PARAMS, None)
 
+    def carried(self, on, c=None):
+        """What each ledger the relay computes goes on from (ledger.compute's since): the
+        ledger at the last second of the last day fixed (ledger.day_end), held in memory, so a
+        start makes it from the first event; None while it holds no day. A day more fixed, the
+        first ledger call or money event new to the store carries it on to that day's end,
+        and it is made from the first event again when a deposit dated in its days was read
+        after it, the chain's RPC down past a day's end (Ledger.carries). It is made under
+        the write lock, the clock read there, its caller's own with its connection c, or
+        taken here for a read and a connection opened in it: a write that checked its event's
+        date before has committed, and one after keeps no event of the day (ledger.late). The
+        one held is read before the clock, which then says its day is fixed."""
+        since = self.since
+        until = ledger.day_end(now := time.time())
+        carries = since and since.carries(self.pubkey, *on, now)
+        if not since or since.until < until or since.days and not carries:
+            if c is None:
+                with self.lock, db.connect(self.path) as c:
+                    return self.carried(on, c)
+            since = self.since = ledger.state(c, self.pubkey, until, *on,
+                                              since if carries else None)
+        return since if since.days else None
+
     def held(self, c):
         """The ledger now: c's events, with the contract's deposits when a chain is read."""
-        return ledger.state(c, self.pubkey, None, *self.onchain())
+        on = self.onchain()
+        return ledger.state(c, self.pubkey, None, *on, self.carried(on))
 
     @contextlib.contextmanager
     def write(self):
@@ -312,7 +338,7 @@ class Relay:
         with self.write() as c:
             led = None
             if money and not store.has(c, e["id"]):  # one kept is a duplicate, as any event
-                why, led = ledger.refusal(c, e, self.pubkey, None, *on)
+                why, led = ledger.refusal(c, e, self.pubkey, None, *on, self.carried(on, c))
                 if why:
                     return False, f"invalid: {why}", []
             ok, why, kept = store.accept(c, e, self.refuse)

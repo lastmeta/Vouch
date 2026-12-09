@@ -8,7 +8,7 @@
 # starts it again within seconds when it dies, so every deploy (a restart) has a backup before it.
 # vouch-backup: a backup each day. vouch-publish, where a contract is named: the ledger as the last
 # day ended, published to it by Vouch's key at its start and 16 minutes after each UTC midnight
-# (chain.day_end's 15 and one to spare). Stop any with that session alone: tmux kill-session -t
+# (ledger.day_end's 15 and one to spare). Stop any with that session alone: tmux kill-session -t
 # vouch-web.
 cd "$(dirname "$0")" || exit 1
 # Vouch.sol, which the ledger reads (chain.configured), its chain's RPC and the block it was

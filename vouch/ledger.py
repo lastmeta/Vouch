@@ -251,6 +251,20 @@ class Ledger:
             bounties={id: replace(b) for id, b in self.bounties.items()},
             days=[*self.days[:-1], dict(self.days[-1])], refused=dict(self.refused))
 
+    def carries(self, vouch, params, chain, now):
+        """Whether compute may carry this ledger on (its since) for vouch's key, params and
+        chain by a relay whose clock says now, what it asks of its caller: this one is of that
+        key, params and contract, at the last second of a day the relay keeps nothing new of
+        (day_end), with a day to go on from, and chain holds no deposit dated in its days that
+        it did not, read after: deposits come in the chain's order, so the first past its own
+        says."""
+        mine, had = self.chain, len(self.chain.deposits) if self.chain else 0
+        return bool(self.days) and (self.vouch, self.params) == (vouch, params) \
+            and (self.until + 1) % DAY == 0 and self.until <= day_end(now) \
+            and (mine and (mine.id, mine.first_day)) == (chain and (chain.id, chain.first_day)) \
+            and not (chain and len(chain.deposits) > had
+                     and chain.deposits[had].at <= self.until)
+
 
 class World:
     """What the ledger reads of a store: its money events, whole (those dated after since, a
@@ -440,7 +454,8 @@ def compute(w, vouch, until, params=PARAMS, chain=None, since=None):
     last second of a day before until, that day's split in it, it is carried on from the next
     day (Ledger.carried): w's money events are those dated after since, as the deposits read
     here are, and the ledger is the same, every field, as from the first event (ECONOMICS.md,
-    "A day closed": once a day is fixed, what is kept is dated after it)."""
+    "A day closed": once a day is fixed, what is kept is dated after it); whether since may
+    be is its caller's to ask of it (Ledger.carries)."""
     led = since.carried(until, chain) if since else Ledger(params, vouch, until, chain)
     moves = [(e["created_at"], 2, e["id"], e) for e in w.money] + [
         (m.at, 1, i, m) for i, m in enumerate(chain.deposits if chain else ())
@@ -708,6 +723,14 @@ def late(e, now=None):
     if e["created_at"] < (time.time() if now is None else now) - TIMELY_S:
         return f"an event new to Vouch is dated within {TIMELY_S // 60} minutes of now"
     return None
+
+
+def day_end(now):
+    """The last second of the last day fixed at now: the last UTC day that ended at least
+    TIMELY_S before. The relay takes no event dated in it any more (late), so its ledger is
+    the same whenever it is computed: the one published, which never has to fall and is found
+    again from its root alone (chain.py), and the one the relay carries on (Ledger.carries)."""
+    return day_of(int(now) - TIMELY_S) * DAY - 1
 
 
 def refusal(c, e, vouch, now=None, params=PARAMS, chain=None, since=None):

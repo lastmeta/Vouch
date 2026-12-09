@@ -112,14 +112,14 @@ def answers(port=None):
 def unpublished(now=None):
     """What is wrong with the root Vouch.sol holds, asked of Vouch's relay (its owed call), so of
     the contract it reads: None when it reads none, or the root is the ledger at the last day's end
-    (chain.day_end), or the day before's till the day's publish has posted (PUBLISHED_S)."""
+    (ledger.day_end), or the day before's till the day's publish has posted (PUBLISHED_S)."""
     now = time.time() if now is None else now
     try:
         as_of = cli.post(f"http://127.0.0.1:{vouch.port()}", "owed",
                          {"address": "0x" + "0" * 40})["as_of"]
     except cli.Error as e:  # not answering is answers()'s to say
         return None if e.status is None or str(e) == ledger.NO_CHAIN else str(e)
-    end = chain.day_end(now)
+    end = ledger.day_end(now)
     due = [ledger.date(ledger.day_of(end))]
     if now - end - 1 < PUBLISHED_S:
         due.append(ledger.date(ledger.day_of(end) - 1))
@@ -158,7 +158,7 @@ def publish(path, now=None):
         tx = chain.publish_day(reader, path, key, now)
     except (OSError, RuntimeError) as e:
         raise Error(f"Not published: {e}")
-    day = ledger.date(ledger.day_of(chain.day_end(now)))
+    day = ledger.date(ledger.day_of(ledger.day_end(now)))
     return f"Published the ledger at {day}'s end: {tx}" if tx else \
         f"Vouch.sol holds the ledger at {day}'s end already"
 

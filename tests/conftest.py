@@ -36,10 +36,11 @@ class Who:
 VOUCH = Who("vouch")
 
 
-def stored(events, served=()):
-    """A store in memory that keeps the events, in the order given, and the (ask, version) pairs
-    Vouch's answers named: what a ledger is computed of."""
-    c = sqlite3.connect(":memory:")
+def stored(events, served=(), path=":memory:"):
+    """A store in memory (or at path, its caller's to commit) that keeps the events, in the
+    order given, and the (ask, version) pairs Vouch's answers named: what a ledger is computed
+    of."""
+    c = sqlite3.connect(path)
     c.row_factory = sqlite3.Row
     c.executescript(db.SCHEMA)
     for e in events:

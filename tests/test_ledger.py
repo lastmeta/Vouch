@@ -3,9 +3,15 @@ curve, the version shown by shares, bounties and their fee, each day's awards pa
 top-up and withdrawals to addresses, from the events, the versions Vouch's answers named and the
 contract's deposits alone."""
 import json
+import threading
+import time
+import types
+from collections import Counter
 from dataclasses import asdict, replace
 
-from vouch import kb, ledger, nostr, store
+import pytest
+
+from vouch import db, kb, ledger, nostr, relay, store
 from vouch.ledger import (AWARD, BACK, BOUNTY, BUY, DAY, GRANT, PARAMS, SELL, STAKE, UNIT, UNSTAKE,
                           WITHDRAW, Params)
 from conftest import VOUCH, Who, stored
@@ -450,22 +456,24 @@ def test_a_days_pay_is_spent_only_once_nothing_kept_can_move_it(ann, bob, carl, 
         assert led.days[7]["replies"] == {(carl if rc in kept else bob).pubkey: half}
 
 
-def test_a_ledger_carried_on_from_a_days_end_is_the_ledger_from_the_first_event(
-        monkeypatch, ann, bob, carl, dave, erin):
-    """ECONOMICS.md, "A day closed": a closed day's ledger is the same whenever it is computed,
-    so the ledger at a day's last second is carried on: the money events and the deposits dated
-    after it applied to its own copy, and none before it read again. It is the ledger from the
-    first event, every field and the order of each, from each day's end of 11 days of grants
-    or deposits, stakes, shares bought, backed, backed again and sold, a bounty awarded to a
-    version and a reply and its rest left to expire, another left whole, a withdraw and a
-    spend the ledger refuses: at that second, at the next, as the day's pay is credited, at
-    each later day's end and at the last. The one carried stays as it was, and the relay's
-    check of a money event new to it (ledger.refusal) answers the same from it."""
-    def day(n, s=0):
-        return T + n * DAY + s
+def day(n, s=0):
+    return T + n * DAY + s
 
-    def whole(led):  # every field, each dict in its order
-        return led and json.dumps(asdict(led), default=str)
+
+def whole(led):
+    """Every field of a ledger, each dict in its order."""
+    return led and json.dumps(asdict(led), default=str)
+
+
+def days_kept(ann, bob, carl, dave, erin):
+    """What the carried tests' store keeps, 6 days whose last pay is day 10's: grants (with a
+    chain each is refused, and a deposit of funds, each (who, n, at), funds the same), stakes,
+    an unstake, shares bought, backed, backed again and sold, a bounty awarded to a version
+    and to a reply and its rest left to expire on day 7, another left whole till day 9, a
+    withdraw (with no chain, refused) and a stake beyond its balance: (its events, two
+    versions of a topic, a note the second cites, another topic, two asks, a reply to each and
+    a + to each reply, then the money; the (ask, version) pairs Vouch's answers named; the
+    money; funds)."""
     v1 = ann.topic("fred", "a b c", at=T)
     said = erin.sign(1, "I measured 40,000 a second", at=T)
     v2 = bob.topic("fred", f"a b X nostr:{nostr.note(said['id'])}", at=T + 1,
@@ -477,18 +485,34 @@ def test_a_ledger_carried_on_from_a_days_end_is_the_ledger_from_the_first_event(
     b1, b2 = bounty(dave, ask, 100 * UNIT, T + 30), bounty(ann, ask2, 10 * UNIT, day(2, 40))
     funds = [(dave, 120 * UNIT, T), (carl, 6 * UNIT, T), (erin, UNIT, T + 5),
              (ann, 11 * UNIT, day(2)), (bob, UNIT, day(3))]
-    money = [*(grant(*f) for f in funds),  # with a chain each is refused: a deposit funds
+    money = [*(grant(*f) for f in funds),
              stake(carl, 5 * UNIT, T + 12), buy(dave, "fred", 3, T + 20), back(dave, v2, T + 21),
              b1, award(dave, b1, v2, 30 * UNIT, T + 40), buy(erin, "fred", 2, day(0, DAY // 2)),
              back(erin, v1, day(0, DAY // 2 + 1)), award(dave, b1, r1, 20 * UNIT, day(1, 100)),
              buy(dave, "fred", 1, day(1, 200), SELL), buy(carl, "edgar", 1, day(1, 300)),
              back(carl, edgar, day(1, 301)), stake(carl, UNIT, day(1, 400), UNSTAKE), b2,
              award(dave, b1, v2, 10 * UNIT, day(2, 50)), buy(bob, "fred", 1, day(3, 5)),
-             withdraw(erin, UNIT, "0x" + "ab" * 20, day(3, 50)),  # with no chain, refused
-             back(dave, v1, day(4, 7)),
-             stake(bob, 900 * UNIT, day(5))]  # beyond bob's balance: kept, and refused
-    c = stored([v1, said, v2, edgar, ask, ask2, r1, r2, carl.react(r1, at=day(1, 500)),
-                carl.react(r2, at=day(2, 60)), *money], [(ask, v2)])
+             withdraw(erin, UNIT, "0x" + "ab" * 20, day(3, 50)), back(dave, v1, day(4, 7)),
+             stake(bob, 900 * UNIT, day(5))]
+    return ([v1, said, v2, edgar, ask, ask2, r1, r2, carl.react(r1, at=day(1, 500)),
+             carl.react(r2, at=day(2, 60)), *money], [(ask, v2)], money, funds)
+
+
+def test_a_ledger_carried_on_from_a_days_end_is_the_ledger_from_the_first_event(
+        monkeypatch, ann, bob, carl, dave, erin):
+    """ECONOMICS.md, "A day closed": a closed day's ledger is the same whenever it is computed,
+    so the ledger at a day's last second is carried on: the money events and the deposits dated
+    after it applied to its own copy, and none before it read again. It is the ledger from the
+    first event, every field and the order of each, from each day's end of days_kept's 11
+    days, with test VOUCH and with a chain: at that second, at the next, as the day's pay is
+    credited, at each later day's end and at the last. The one carried stays as it was, and
+    the relay's check of a money event new to it (ledger.refusal) answers the same from it.
+    A ledger says whether it carries (Ledger.carries), what compute asks of its caller: of the
+    same key, params and contract, at the last second of a day fixed by the relay's clock,
+    with a day in it, and no deposit dated in its days read after it."""
+    kept, served, money, funds = days_kept(ann, bob, carl, dave, erin)
+    v1, _, v2, _, ask, ask2 = kept[:6]
+    c = stored(kept, served)
     for chain in (None, on_chain(*funds, first=D0 - 1)):
         def state(until, since=None, chain=chain):
             return ledger.state(c, VOUCH.pubkey, until, PARAMS, chain, since)
@@ -503,6 +527,7 @@ def test_a_ledger_carried_on_from_a_days_end_is_the_ledger_from_the_first_event(
                 m for m in chain.deposits if m.at < end)))
             if not since.days:  # before the first money event: nothing to carry on
                 assert n == 0 and not chain
+                assert not since.carries(VOUCH.pubkey, PARAMS, chain, end + ledger.TIMELY_S)
                 continue
             was = whole(since)
             for until in (end - 1, end, end + ledger.PAID_S - 1, end + ledger.PAID_S,
@@ -510,6 +535,23 @@ def test_a_ledger_carried_on_from_a_days_end_is_the_ledger_from_the_first_event(
                           last.until):
                 assert whole(state(until, since)) == whole(state(until)), (n, until - end)
             assert whole(since) == was
+
+            def carries(since=since, key=VOUCH.pubkey, params=PARAMS, chain=chain,
+                        now=end + ledger.TIMELY_S):
+                return since.carries(key, params, chain, now)
+            assert carries() is True and carries(now=last.until)
+            assert not carries(now=end + ledger.TIMELY_S - 1)  # an event of the day still kept
+            assert not carries(key=ann.pubkey) and not carries(params=replace(PARAMS, cap=1))
+            assert not carries(since=replace(since, until=since.until - 1))
+            assert not carries(chain=None if chain else on_chain())
+            if chain:
+                assert not carries(chain=replace(chain, id=1))
+                assert not carries(chain=replace(chain, first_day=D0))
+                read = since.chain.deposits  # the chain as it was read by the day's end
+                for at, ok in ((end - 1, False), (end, True)):  # a deposit read after it
+                    assert carries(chain=replace(chain, deposits=(
+                        *read, ledger.Deposit(ann.pubkey, UNIT, at)))) is ok
+                assert carries(chain=replace(chain, deposits=read[:-1]))  # read by another, before
         now = day(11)  # the relay's clock: day 9 is fixed, and carried
         have = last.balance[dave.pubkey]
         for e, why in ((stake(dave, have, now + 5), None),
@@ -532,6 +574,163 @@ def test_a_ledger_carried_on_from_a_days_end_is_the_ledger_from_the_first_event(
     assert ledger.state(c, VOUCH.pubkey, last.until, since=since).days[9]["replies"] == {
         bob.pubkey: 5_250_000}
     assert sorted(read) == sorted(e["id"] for e in money if e["created_at"] >= day(3))
+
+
+@pytest.fixture
+def clock(monkeypatch):
+    """The relay's clock the test's: the second it reads, in the list given, the ledger's and
+    an event's date's with it."""
+    now = [0]
+    for module in (ledger, nostr, relay):
+        monkeypatch.setattr(module, "time", types.SimpleNamespace(
+            time=lambda: now[0], monotonic=time.monotonic))
+    return now
+
+
+def test_the_relay_carries_each_ledger_on_from_the_last_day_fixed(
+        tmp_path, monkeypatch, clock, ann, bob, carl, dave, erin):
+    """OVERVIEW.md, "What the relay takes" (Ledger): the relay holds the ledger at the last
+    second of the last day fixed and carries each ledger it computes on from it. A relay on
+    days_kept's store, started on day 6, its clock taken to day 10, with test VOUCH and with a
+    chain, answers each ledger call and takes or refuses each money event as the ledger from
+    the first event does, and reads each money event dated in a day carried once, as it
+    starts: a ledger after reads those dated after the last day fixed, and the first one
+    wanted once a day more is fixed, a call's or a money event's, those of that day once more,
+    two days' when none was wanted for a day. An event of a day is kept till 15 minutes past
+    its end, and one whose write is in flight as the day is fixed is in the ledger carried:
+    each call that came meanwhile waits for it, and one of them carries the ledger on. A
+    relay started again reads each money event once, and those of the day not fixed again. A
+    deposit dated in a day carried and read after it, the chain's RPC down past the day's
+    end, has the ledger made from the first event again, once, and one dated after it is
+    carried on to. A relay whose store holds no money carries nothing till its first day is
+    fixed."""
+    kept, served, money, funds = days_kept(ann, bob, carl, dave, erin)
+    v1, v2 = kept[0], kept[2]
+    read, event = [], store.event
+    monkeypatch.setattr(store, "event", lambda row: read.append(row["id"]) or event(row))
+    # each relay's: its store, the chain as its reader read it, the money events its store
+    # keeps, and the last second of the day it last carried
+    path, on, mine, had = None, [None], [], [None]
+
+    def after(until, times=1):
+        return Counter({e["id"]: times for e in mine if e["created_at"] > until})
+
+    def due(every=False):
+        """How many times the relay's next ledger reads each money event: those dated after
+        the last day fixed, and when that is a day more than it carried, those dated after
+        the one it carried too; every one, made from the first event."""
+        fixed = ledger.day_end(clock[0])
+        more = after(-1) if every else after(had[0]) if had[0] != fixed else Counter()
+        had[0] = fixed
+        return after(fixed) + more
+
+    def counted():
+        return Counter(i for i in read if i in {e["id"] for e in mine})
+
+    def held(r):
+        with db.connect(path) as c:
+            return whole(r.held(c))
+
+    def first():  # the ledger from the first event, at the relay's clock
+        with db.connect(path) as c:
+            return ledger.state(c, VOUCH.pubkey, clock[0], PARAMS, on[0])
+
+    def call(r):
+        """A ledger call's ledger, the one from the first event: how many times it read each
+        money event."""
+        del read[:]
+        led, got = held(r), counted()
+        assert led == whole(first())
+        return got
+
+    def send(r, e):
+        """A money event put to the relay, taken or refused as the ledger from the first
+        event says: how many times that read each money event."""
+        with db.connect(path) as c:
+            why = ledger.refusal(c, e, VOUCH.pubkey, clock[0], PARAMS, on[0])[0]
+        del read[:]
+        ok, said, _ = r._accept(e)
+        got = counted()
+        assert (ok, said) == (not why, f"invalid: {why}" if why else ""), e
+        mine.extend([e] * ok)
+        return got
+
+    def spends(r):
+        """dave's stakes put to the relay now: all his balance but a VOUCH, taken; one beyond
+        what that leaves and one dated before it that would leave it beyond, refused; and
+        the first unstaked, taken."""
+        now, have, n = clock[0], first().balance[dave.pubkey], len(mine)
+        for e in (stake(dave, have - UNIT, now), stake(dave, UNIT + 1, now + 1),
+                  stake(dave, UNIT + 1, now - 1), stake(dave, have - UNIT, now + 2, UNSTAKE)):
+            assert due() == send(r, e)
+        assert len(mine) == n + 2
+
+    for chain in (None, on_chain(*funds, first=D0 - 1)):
+        clock[0] = day(6, 3600)
+        path, on, mine, had = tmp_path / f"{chain and chain.id}.db", [chain], list(money), [None]
+        c = stored(kept, served, path)
+        c.commit(), c.close()
+        reader = chain and types.SimpleNamespace(read=lambda path: (PARAMS, on[0]))
+        del read[:]
+        r = relay.Relay(path, VOUCH.secret, reader)
+        assert counted() == due(every=True) == after(-1)  # the start's one ledger
+        assert due() == call(r) == Counter()
+        spends(r)
+        clock[0] = day(7, 60)  # day 6 has ended and is not fixed: one dated in it is kept
+        assert due() == send(r, back(dave, v1, day(7) - 600))
+        spends(r)
+        assert due() == call(r) == after(day(6) - 1) and len(mine) == len(money) + 5
+        flying = back(dave, v2, day(7) - 1)  # its date checked before day 6 is fixed
+        del read[:]
+        with r.write() as c:
+            clock[0] = day(7, ledger.TIMELY_S)  # day 6 is fixed
+            got, calls = [], [threading.Thread(target=lambda: got.append(held(r)))
+                              for _ in range(3)]
+            for t in calls:
+                t.start()
+            calls[0].join(0.5)
+            assert all(t.is_alive() for t in calls) and not got  # each waits for the write
+            assert store.accept(c, flying)[0]
+        for t in calls:
+            t.join()
+        mine.append(flying)
+        # carried on once, by the first of them
+        assert counted() == after(day(6) - 1) + after(day(7) - 1, 3) and due()
+        assert got == [whole(first())] * 3 and "".join(got).count(v2["id"]) == 3
+        assert due() == call(r)
+        clock[0] = day(7, ledger.PAID_S)  # day 6's pay
+        spends(r)
+        clock[0] = day(8, ledger.TIMELY_S)  # day 7 is fixed, and a money event is the first
+        spends(r)  # to want a ledger
+        assert due() == call(r) == after(day(8) - 1) and len(mine) == len(money) + 10
+        clock[0] = day(10, 3600)  # no ledger wanted on day 9: days 8 and 9 are fixed
+        assert due() == call(r) == after(day(8) - 1)
+        assert json.loads(held(r))["days"][-2]["replies"] == {bob.pubkey: 5_250_000}
+        spends(r)
+        if chain:
+            was = first().balance[bob.pubkey]
+            on[0] = replace(chain, deposits=(
+                *chain.deposits, ledger.Deposit(bob.pubkey, 2 * UNIT, day(9, 100))))
+            assert due(every=True) == call(r) and due() == call(r)
+            on[0] = replace(on[0], deposits=(
+                *on[0].deposits, ledger.Deposit(bob.pubkey, UNIT, day(10, 100))))
+            assert due() == call(r) and first().balance[bob.pubkey] == was + 3 * UNIT
+            assert due() == send(r, stake(bob, was + 3 * UNIT, clock[0]))
+            assert mine[-1]["pubkey"] == bob.pubkey
+        del read[:]
+        again = relay.Relay(path, VOUCH.secret, reader)
+        assert counted() == after(-1) + after(day(10) - 1)
+        assert held(again) == held(r) == whole(first())
+    clock[0] = day(0, 100)
+    path, on, mine, had = tmp_path / "new.db", [None], [], [ledger.day_end(clock[0])]
+    r = relay.Relay(path, VOUCH.secret)
+    assert r._accept(v1)[0]
+    for e in (grant(dave, 5 * UNIT, clock[0]), stake(dave, UNIT, clock[0])):
+        assert due() == send(r, e)
+    assert due() == call(r) == after(-1) and len(mine) == 2
+    clock[0] = day(1, ledger.TIMELY_S)  # its first day fixed: made from the first event
+    assert due(every=True) == call(r) == after(-1) and due() == call(r) == Counter()
+    assert due() == send(r, stake(dave, UNIT, clock[0])) and due() == call(r)
 
 
 def test_a_days_split_sums_to_its_awards_and_their_top_up(ann, bob, carl, dave):

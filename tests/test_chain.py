@@ -280,12 +280,12 @@ def reply(who, ask, text, t):
 @pytest.fixture
 def history(anvil, tmp_path, ann, bob):
     """The ledger a day's publish takes, kept in a store: Vouch.sol deployed the day before the
-    last day that ended 15 minutes ago (E, chain.day_end), ann's 120 VOUCH deposited, her bounty
+    last day that ended 15 minutes ago (E, ledger.day_end), ann's 120 VOUCH deposited, her bounty
     of 100 awarded that day to bob's reply (105 with its top-up, its fee of 10 burned), then on
     E's day bob withdraws 100 to his address, once he is paid, and ann 10 to hers; the chain read
     to the day before E's."""
     url, depositor, now = anvil, Who("depositor"), int(time.time())
-    end = chain.day_end(now)
+    end = ledger.day_end(now)
     day = (ledger.day_of(end) - 1) * DAY
     for who in (depositor, VOUCH, ann, bob, Who("carl")):  # gas
         chain.rpc(url, "anvil_setBalance", address(who), hex(10**18))
