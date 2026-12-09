@@ -238,9 +238,8 @@ bounds (`limitation`) and a refusal says why by NIP-01's prefix.
 - **Requests**: each WebSocket message and each HTTP call (`/api`, `/mcp`) takes one of 60, one
   back each second; past it a message is refused the same way and a call is HTTP 429 with
   `Retry-After`.
-- **Connections**: an address holds 10 WebSockets at once, each 20 subscriptions, a `REQ` 10
-  filters, and has 10 HTTP calls answered at once, one more HTTP 429 (`rate-limited:`). The
-  relay has 100 calls answered at once, every address's together, as nginx's example bounds a
+- **Connections**: an address holds 10 WebSockets at once and has 10 HTTP calls answered at
+  once, one more HTTP 429 (`rate-limited:`). The relay has 100 calls answered at once, every address's together, as nginx's example bounds a
   server beside an address's 10 (`limit_conn`, `perserver 100`), and counts as it does, a
   request being answered. A call holds its place from its header till its reader has taken its
   answer, so with the 100 held the call that comes takes the place of the one that has held its
@@ -257,6 +256,16 @@ bounds (`limitation`) and a refusal says why by NIP-01's prefix.
   unasked, is HTTP 405, as MCP has a server that offers none say, and a POST of
   `subscriptions/listen`, which asks for that stream as MCP's 2026-07-28 has it, is answered
   that there is no such method (HTTP 404). Vouch's is stateless and sends nothing but answers.
+- **Subscriptions**: a connection holds 20, a `REQ` 10 filters, and its subscriptions
+  together 2,000 values, each value of a filter's lists once (`ids`, `authors`, `kinds`, a
+  tag's) and each word of a search, in 128 KB of `REQ`s, one message's, which holds 1,950
+  ids. One more is `CLOSED` (`error:`) and what the connection holds stays; a `REQ` in a
+  held one's place counts in its place, and `CLOSE` gives room. A subscription holds a
+  filter's list as a set, as strfry holds one (sorted, duplicates removed, found by binary
+  search) and nostr-rs-relay a tag's (a hash set), so a new event is looked up in each
+  filter, by its id, author, kind and each tag's first value, its tags read once whoever
+  subscribes. So a kept event takes of a connection by how many filters it holds, 200 at
+  most, 0.4 ms on this box, whatever they hold and however many tags it has.
 - **Unsent**: a connection is answered as fast as it reads: each answer to a message it sent, a
   `REQ`'s stored events among them, waits on the one before, so a slow reader gets them all and
   one that does not read is heard no further. Stored events are read from the store as their

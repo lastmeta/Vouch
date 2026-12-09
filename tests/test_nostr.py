@@ -85,19 +85,43 @@ def test_an_naddr_holds_the_topic_its_author_and_kind():
 
 def test_filters_match_as_nip01_says():
     e = nostr.sign("11" * 32, 1, "x", [["t", "vouch"], ["e", "aa" * 32]], 100)
-    assert nostr.matches(e, {})
-    assert nostr.matches(e, {"kinds": [1, 7], "authors": [e["pubkey"]], "#t": ["vouch", "x"],
-                             "#e": ["aa" * 32], "since": 100, "until": 100})
+    held = nostr.subscribed
+    assert nostr.matches(e, held({}))
+    assert nostr.matches(e, held({"kinds": [1, 7], "authors": [e["pubkey"]], "#t": ["vouch", "x"],
+                                  "#e": ["aa" * 32], "since": 100, "until": 100}))
     for no in [{"kinds": [7]}, {"authors": ["bb" * 32]}, {"#t": ["ask"]}, {"since": 101},
-               {"until": 99}, {"ids": []}, {"#p": ["aa" * 32]}]:
-        assert not nostr.matches(e, no), no
+               {"until": 99}, {"ids": []}, {"#p": ["aa" * 32]}, {"#t": []}]:
+        assert not nostr.matches(e, held(no)), no
     assert nostr.filter_problem({"kinds": ["1"]}) == "kinds is a list of integers"
     assert nostr.filter_problem({"kinds": [65536]}) == "kinds holds 0 to 65535 each"
     assert nostr.filter_problem({"#e": ["short"]}) == "#e holds 64 lowercase hex characters each"
     assert nostr.filter_problem({"limit": -1}) == "limit is a whole number"
     assert nostr.filter_problem({"search": "x", "#t": ["a"], "until": 5}) is None
     assert nostr.filter_problem({"since": 10**30, "kinds": [0, 65535], "#Z": []}) is None
-    assert not nostr.matches(e, {"since": 10**30}) and nostr.matches(e, {"until": 10**30})
+    assert not nostr.matches(e, held({"since": 10**30}))
+    assert nostr.matches(e, held({"until": 10**30}))
+
+
+def test_a_subscription_holds_a_filters_values_once_each_and_an_event_is_looked_up_in_them():
+    """A subscription held its filter as its REQ's JSON gave it, a list a list: a value named
+    25,000 times was held 25,000 times, and a new event sought along each list, each of its
+    tags against each value. Held as nostr.subscribed reads it, a list is a set, as strfry
+    holds a filter's values (sorted, duplicates removed, found by binary search) and
+    nostr-rs-relay a tag's (a HashSet): a value named twice is held once, what a live match
+    does not read (limit, search, which the relay reads) is not held, and matches looks the
+    event's id, author, kind and each tag's first value up, its tags read once (tagged) for
+    every filter they are matched against."""
+    f = nostr.subscribed({"ids": ["aa" * 32] * 3, "kinds": [1, 1, 7], "#t": ["x", "x", "y"],
+                          "#e": [], "since": 5, "limit": 3, "search": "words"})
+    assert f == {"ids": frozenset({"aa" * 32}), "kinds": frozenset({1, 7}), "since": 5,
+                 "tags": {"t": frozenset({"x", "y"}), "e": frozenset()}}
+    assert nostr.values(f) == 5 and nostr.values(nostr.subscribed({"until": 9})) == 0
+    e = nostr.sign("11" * 32, 1, "x", [["t", "x"], ["t", "z", "y"], ["t"], ["p", "bb" * 32]], 100)
+    tags = nostr.tagged(e)
+    assert tags == {"t": {"x", "z"}, "p": {"bb" * 32}}
+    assert nostr.matches(e, nostr.subscribed({"#t": ["y", "z"], "#p": ["bb" * 32]}), tags)
+    assert not nostr.matches(e, nostr.subscribed({"#t": ["y"]}), tags)
+    assert not nostr.matches(e, nostr.subscribed({"#t": ["x"], "#e": ["bb" * 32]}), tags)
 
 
 def test_a_filter_asks_for_a_tag_by_one_letter_alone():
@@ -109,7 +133,8 @@ def test_a_filter_asks_for_a_tag_by_one_letter_alone():
         assert nostr.filter_problem({k: ["x"]}) == "a tag is asked for by # and one letter, a" \
             " to z or A to Z", k
     e = nostr.sign("11" * 32, 1, "x", [["1", "x"]], 100)
-    assert nostr.matches(e, {"#1": 5})  # a key no filter gets past its check with: not read
+    assert nostr.matches(e, nostr.subscribed({"#1": 5}))  # a key no filter gets past its
+    # check with: not held
 
 
 def test_a_tags_number_is_ascii_digits_alone():

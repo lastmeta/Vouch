@@ -402,6 +402,43 @@ def test_so_many_asks_are_held_at_once_and_one_more_is_refused_at_once(
         assert kb.answer_of(c, kept["id"])["answer"]["pubkey"] == VOUCH.pubkey
 
 
+def test_a_connections_subscriptions_hold_so_many_values_and_bytes_together(
+        monkeypatch, vouch, client, ann, bob):
+    """A subscription held its filters as its REQ's JSON gave them, and a connection 20 of a
+    message's 128 KB each: on a real relay 10 WebSockets, what an address holds, each with 20
+    of a filter that named a tag's value 25,000 times, took 232 MB of it, and each note kept
+    was sought along every list on the event loop, one of 100 t tags for 12.3 s. A
+    connection's subscriptions now hold MAX_VALUES values together, each of a filter's lists
+    once and each word of a search, in REQS bytes of REQs: one more is CLOSED (error:) and
+    what was held stays, a REQ in a held one's place counts in its place, and CLOSE gives
+    room. A new event's tags are read once, whoever subscribes."""
+    monkeypatch.setattr(relay, "MAX_VALUES", 6)
+    monkeypatch.setattr(relay, "REQS", 400)
+    full = ("error: a connection's subscriptions hold at most 6 values together, each of a"
+            " filter's lists and each word of a search, in 400 bytes of REQs")
+    assert client.req("a", {"#t": ["x", "x", "y"], "kinds": [1, 1]}, {"search": "pins pins"}) == []
+    assert client.req("b", {"#t": ["x"]}, {"ids": ["aa" * 32]}) == []  # 6 values held
+    for one_more in ({"authors": [ann.pubkey]}, {"search": "hinges"}):
+        client.send("REQ", "c", one_more)
+        assert client.read() == ["CLOSED", "c", full]
+    assert client.req("c", {"since": 5}, {}) == []  # one that holds none
+    assert client.req("a", {"#t": ["x"]}, {"#t": ["z"]}) == []  # in a's place: 4 values held
+    assert client.req("d", {"#p": [ann.pubkey, ann.pubkey], "kinds": [1]}) == []  # 6 again
+    client.send("REQ", "e", {"kinds": [7]})
+    assert client.read() == ["CLOSED", "e", full]
+    client.send("CLOSE", "d")
+    client.send("REQ", "e", {"#t": ["w" * 300]})  # one value, its REQ past the bytes
+    assert client.read() == ["CLOSED", "e", full]
+    assert client.req("e", {"#t": ["w" * 99]}) == []
+    read, tagged = [], nostr.tagged
+    monkeypatch.setattr(nostr, "tagged", lambda e: read.append(e["id"]) or tagged(e))
+    other, new = vouch.ws(), bob.sign(1, "new", [["t", "x"], ["t", "z"]])
+    assert other.publish(new)[2] is True
+    assert [client.read() for _ in range(3)] == [["EVENT", sub, new] for sub in "abc"]
+    assert client.quiet() and read == [new["id"]]
+    other.close()
+
+
 def test_a_req_holds_so_many_filters(client):
     client.send("REQ", "many", *[{"kinds": [1]}] * 11)
     assert client.read() == ["CLOSED", "many", "invalid: a REQ holds at most 10 filters"]
@@ -778,7 +815,7 @@ def test_a_new_event_waits_in_one_copy_whoever_is_behind(tmp_path, ann):
     served = relay.Relay(tmp_path / "events.db", VOUCH.secret)
     behind = [relay.Connection(served, None) for _ in range(2)]
     for c in behind:
-        c.subs["s"] = [({"kinds": [1]}, None)]
+        c.subs["s"] = relay.Subscription([(nostr.subscribed({"kinds": [1]}), None)], 0)
         served.listeners.add(c)
     e = ann.sign(1, "new")
     assert asyncio.run(served.publish(e)) == (True, "")

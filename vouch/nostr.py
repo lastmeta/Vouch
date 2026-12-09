@@ -179,8 +179,33 @@ def filter_problem(f):
     return None
 
 
-def matches(e, f):
-    """Whether e passes filter f, all its conditions; search is the relay's to judge."""
+def subscribed(f):
+    """A filter as a subscription holds it, for matches: each list a set, a value it names
+    twice held once, its tags' by the letter each asks for, and nothing a live match does not
+    read (limit; search, which the relay reads)."""
+    return {**{k: frozenset(v) if k in LISTS else v for k, v in f.items()
+               if k in LISTS or k in ("since", "until")},
+            "tags": {name: frozenset(v) for k, v in f.items() if (name := letter(k))}}
+
+
+def values(f):
+    """How many values a filter holds in its lists, as subscribed holds it."""
+    return sum(len(f[k]) for k in LISTS if k in f) + sum(map(len, f["tags"].values()))
+
+
+def tagged(e):
+    """An event's tags as a filter asks for them: each name's first values (NIP-01)."""
+    found = {}
+    for t in e["tags"]:
+        if len(t) > 1:
+            found.setdefault(t[0], set()).add(t[1])
+    return found
+
+
+def matches(e, f, tags=None):
+    """Whether e passes f, a filter as subscribed holds it, all its conditions, each a lookup;
+    search is the relay's to judge. tags: e's (tagged), read once by one who matches it
+    against many."""
     if "ids" in f and e["id"] not in f["ids"]:
         return False
     if "authors" in f and e["pubkey"] not in f["authors"]:
@@ -191,11 +216,8 @@ def matches(e, f):
         return False
     if "until" in f and e["created_at"] > f["until"]:
         return False
-    for k, values in f.items():
-        if (name := letter(k)) and not any(
-                t[0] == name and len(t) > 1 and t[1] in values for t in e["tags"]):
-            return False
-    return True
+    tags = tagged(e) if tags is None else tags
+    return not any(asked.isdisjoint(tags.get(name, ())) for name, asked in f["tags"].items())
 
 
 # bech32 (BIP-173) and NIP-19's names: npub, note, and naddr, nevent with TLV

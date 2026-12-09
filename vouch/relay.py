@@ -28,6 +28,10 @@ MAX_FILTERS = 10  # filters a REQ holds
 UNSENT = 1024 * 1024  # bytes of new events kept for a connection that is behind in reading,
 # and of a REQ's stored events read for it at once
 MAX_MESSAGE = 128 * 1024  # bytes of one message from a client, so of an event: strfry's default
+MAX_VALUES = 2000  # values a connection's subscriptions hold together, each of a filter's lists
+# once and each word of a search: what a message holds of ids (1,950), where each of the 20 held
+# what its message's 128 KB named, 25,000 values of two characters, a Python object each
+REQS = MAX_MESSAGE  # and the bytes of the REQs they came in, one message's, so no more of text
 KINDS = {0, 1, 5, 7, kb.COMMENT, kb.WIKI, *ledger.KINDS}  # Vouch's conversation: all it keeps
 WRITES = (30, 60)  # an address's bucket of events: how many it holds, the seconds till one is back
 CALLS = (60, 1)  # and of requests: each WebSocket message, each HTTP call
@@ -246,19 +250,32 @@ class Relay:
 
 class New:
     """A new event as each subscription is offered it: data its JSON, one copy whoever waits to
-    read it, and its words, read once, by the first live search it is weighed against."""
+    read it, and its tags and its words, each read once, by the first filter it is matched
+    against and the first live search it is weighed against."""
     def __init__(self, e):
         self.e, self.data = e, json.dumps(e, ensure_ascii=False).encode()
+
+    @functools.cached_property
+    def tags(self):
+        return nostr.tagged(self.e)
 
     @functools.cached_property
     def words(self):
         return store.heard(self.e)
 
 
+class Subscription(collections.namedtuple("Subscription", "filters bytes")):
+    """What a connection holds for a REQ: its filters, each as nostr.subscribed holds it with
+    its search's words, None with none, and the bytes of its message."""
+    @property
+    def values(self):
+        return sum(nostr.values(f) + len(said or ()) for f, said in self.filters)
+
+
 class Connection:
     def __init__(self, relay, ws):
         self.relay, self.ws = relay, ws
-        self.subs = {}  # each subscription's filters, each with its search's words, None with none
+        self.subs = {}  # each subscription's Subscription
         self.queue = asyncio.Queue()  # what cannot wait on its reader, each message in parts,
         self.unsent = 0  # and their bytes
 
@@ -284,9 +301,9 @@ class Connection:
         published it does not wait on its readers, and every queue it waits in holds the one
         copy. A connection UNSENT bytes behind is let go: what waits is dropped and its
         subscriptions ended, as it is told when it reads on."""
-        for sub, filters in list(self.subs.items()):
-            if any(nostr.matches(new.e, f) and (said is None or not said.isdisjoint(new.words))
-                   for f, said in filters):
+        for sub, held in list(self.subs.items()):
+            if any(nostr.matches(new.e, f, new.tags) and (
+                    said is None or not said.isdisjoint(new.words)) for f, said in held.filters):
                 self.queue_up(f'["EVENT",{json.dumps(sub)},'.encode(), new.data, b"]")
         if self.unsent > UNSENT:
             while not self.queue.empty():
@@ -301,7 +318,7 @@ class Connection:
     async def handle(self, text):
         if text is None:  # a binary frame
             return await self.say("NOTICE", "invalid: a message is a text frame")
-        if len(text.encode()) > MAX_MESSAGE:
+        if (size := len(text.encode())) > MAX_MESSAGE:
             return await self.say("NOTICE",
                                   f"invalid: a message is at most {MAX_MESSAGE} bytes")
         try:
@@ -334,8 +351,15 @@ class Connection:
             if sub not in self.subs and len(self.subs) >= MAX_SUBS:
                 return await self.say("CLOSED", sub,
                                       f"error: at most {MAX_SUBS} subscriptions open")
-            self.subs[sub] = [  # first, so nothing new is missed while stored ones load
-                (f, set(store.words(f["search"])) if "search" in f else None) for f in filters]
+            new = Subscription([(nostr.subscribed(f), set(store.words(f["search"]))
+                                 if "search" in f else None) for f in filters], size)
+            held = [new, *(s for name, s in self.subs.items() if name != sub)]
+            if sum(s.values for s in held) > MAX_VALUES or sum(s.bytes for s in held) > REQS:
+                return await self.say("CLOSED", sub, (
+                    f"error: a connection's subscriptions hold at most {MAX_VALUES} values"
+                    " together, each of a filter's lists and each word of a search, in"
+                    f" {REQS} bytes of REQs"))
+            self.subs[sub] = new  # first, so nothing new is missed while stored ones load
             sent = set()
             for f in filters:
                 left = [i for i in await self.relay.read(store.ids, f) if i not in sent]
