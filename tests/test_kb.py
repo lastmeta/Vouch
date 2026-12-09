@@ -223,27 +223,43 @@ def test_what_a_topic_shows_is_found_in_the_indexes_and_an_ask_reads_no_event_fo
     assert asked(0) == asked(2000) == [kb.WIKI]
 
 
-def test_a_store_from_before_its_rows_said_what_a_topic_shows_has_them_filled(
-        tmp_path, ann, bob, carl, dave, erin):
-    """A store, or a backup put back, from before an event's row said whether a version defers
-    and what a reaction reacts to (the two indexes and three columns dropped, which is this
-    change's undo) has each filled as it is opened (db.init): what its topics show is what a
-    store that kept the same events shows."""
+ROOT = "drop index events_replies; alter table events drop column root;"
+
+
+@pytest.mark.parametrize("before", [
+    ROOT, ROOT + " drop index events_topic; drop index events_reactions;"
+    " alter table events drop column defers; alter table events drop column target;"
+    " alter table events drop column plus;"
+    " create index events_topic on events (kind, d, created_at, id) where d is not null"])
+def test_a_store_from_before_its_rows_said_what_is_derived_of_an_event_has_them_filled(
+        before, tmp_path, ann, bob, carl, dave, erin):
+    """A store, or a backup put back, from before an event's row said the thread a note replies
+    in (its index and column dropped, that change's undo), or from before it said that, whether
+    a version defers and what a reaction reacts to (the two indexes and three columns dropped
+    too, that change's undo), has each filled as it is opened (db.init): its rows say what
+    those of a store that kept the same events say, and its topics show the same."""
     path = tmp_path / "events.db"
     db.init(path)
     bobs, events = shown_by_few([], "-", ann, bob, carl, dave, erin)
+    ask = ann.ask("which macro data?", T)
+    notes = [ask, bob.sign(1, "FRED", [["e", ask["id"], "", "root", ann.pubkey]], T + 1),
+             carl.sign(1, "to bob", [["e", bobs["id"]], ["e", ask["id"], "", "root"]], T + 2),
+             dave.sign(1, "the older form", [["e", ask["id"]], ["e", bobs["id"]]], T + 3),
+             erin.sign(1, "no id", [["e", "fred"]], T + 4)]
+    derived = "select id, defers, target, plus, root from events order by id"
     with db.connect(path) as c:
-        kept(c, *events)
-        rows = c.execute("select id, defers, target, plus from events order by id").fetchall()
-        c.executescript(
-            "drop index events_topic; drop index events_reactions;"
-            " alter table events drop column defers; alter table events drop column target;"
-            " alter table events drop column plus;"
-            " create index events_topic on events (kind, d, created_at, id) where d is not null")
+        kept(c, *events, *notes)
+        rows = c.execute(derived).fetchall()
+        assert {r["id"]: r["root"] for r in rows if r["root"]} == {
+            e["id"]: ask["id"] for e in notes[1:4]}
+        c.executescript(before)
     db.init(path)
+    late = erin.sign(1, "kept since", [["e", ask["id"], "", "root"]], T + 5)
     with db.connect(path) as c:
-        assert c.execute("select id, defers, target, plus from events order by id"
-                         ).fetchall() == rows
+        assert c.execute(derived).fetchall() == rows
+        kept(c, late)  # its columns in the schema's order
+        assert tuple(c.execute("select defers, target, plus, root from events where id = ?",
+                               (late["id"],)).fetchone()) == (None, None, None, ask["id"])
         assert store.shown(c, "fred-api") == bobs["id"]
         assert store.plus(c, [e["id"] for e in events[:5]]) == {
             events[0]["id"]: 0, bobs["id"]: 2, events[2]["id"]: 4, events[3]["id"]: 1,

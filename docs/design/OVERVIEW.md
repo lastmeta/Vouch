@@ -162,12 +162,13 @@ bounds (`limitation`) and a refusal says why by NIP-01's prefix.
   store's money events and, of the rest, what they name, each found in the store's indexes
   as the ledger comes to it: the date of a back's version and of a buy's topic, a bounty's
   ask, the replies to it and the reactions to those, an award's reply or version, and of a
-  version paid the one it forks and who wrote the notes it cites. A version, a note, a
-  comment or a reaction that no money event names costs the ledger nothing, whatever it
-  holds and however many are kept. Planned: a bounty's replies found by their root, where
-  each event naming the ask is read whole for it; a money event's own size bounded; and the
-  ledger carried on from a closed day, where every money event kept is applied again each
-  time.
+  version paid the one it forks and who wrote the notes it cites. A reply is a note whose
+  root the ask is (NIP-10), read of it once, as it is kept, so a bounty's replies are an
+  index's entries, each one's author and date, and no reply is read, whatever it holds and
+  whatever else names the ask. A version, a note, a comment or a reaction that no money
+  event names costs the ledger nothing, whatever it holds and however many are kept.
+  Planned: a money event's own size bounded; and the ledger carried on from a closed day,
+  where every money event kept is applied again each time.
 - **Writes**: an address's bucket (a token bucket) holds 30 events and gets one back each
   minute: an agent writes in a burst, an ask, its replies and reactions, and what the rate
   bounds is what is kept for good, 1,440 events a day. Past it an event is refused

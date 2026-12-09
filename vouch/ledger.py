@@ -251,8 +251,8 @@ class World:
         return self._whole(id, kb.WIKI)
 
     def note(self, id):
-        """A note or a comment of the conversation, whole: a bounty's ask, an award's reply."""
-        return self._whole(id, 1, kb.COMMENT)
+        """A note of the conversation, whole: a bounty's ask."""
+        return self._whole(id, 1)
 
     def began(self, d):
         """The date of a topic's oldest version, None when it has none: from the index of its
@@ -278,11 +278,19 @@ class World:
 
     def replies(self, ask):
         """The kind 1 notes in an ask's thread (NIP-10: its id their root), the earliest first,
-        then by id: of the events that name it by an e tag, found by that tag's index."""
-        return [e for e in map(store.event, self.c.execute(
-            "select * from events where id in (select event from tags where name = 'e' and"
-            " value = ?) order by created_at, id", (ask,)))
-            if e["kind"] == 1 and nostr.root(e) == ask]
+        then by id: (id, who, when), from the index of the notes by their root (db.py), no
+        note read."""
+        return self.c.execute("select id, pubkey, created_at from events where root = ?"
+                              " order by created_at, id", (ask,)).fetchall()
+
+    def replied(self, ask, id):
+        """Who wrote a note in an ask's thread, by its id; None when it is none of them: its
+        date from the head of its row, then its entry in the same index, so no note is read."""
+        row = self.c.execute(
+            "select pubkey from events indexed by events_replies where root = ? and"
+            " created_at = (select created_at from events where id = ?) and id = ?",
+            (ask, id, id)).fetchone()
+        return row and row["pubkey"]
 
     def reactions(self, id):
         """Each reaction to an event (NIP-25, its last e tag), an identity's oldest first, then
@@ -383,18 +391,18 @@ def expire(led, w, day, end):
             continue
         del led.bounties[b.id]
         best, most = None, 0
-        for r in w.replies(b.ask):
-            if r["pubkey"] in (b.by, led.vouch) or r["created_at"] >= due:
+        for reply, by, when in w.replies(b.ask):
+            if by in (b.by, led.vouch) or when >= due:
                 continue
             plus = {}  # each identity's newest reaction before then
-            for who, at, vote in w.reactions(r["id"]):
-                if at < due and who != r["pubkey"]:
+            for who, at, vote in w.reactions(reply):
+                if at < due and who != by:
                     plus[who] = vote
             if (n := sum(led.staked[who] for who, ok in plus.items() if ok)) > most:
-                best, most = r, n
+                best, most = reply, n
         half = b.left // 2 if best else 0
         if half:
-            day.awards.append(Award(due, best["id"], half))
+            day.awards.append(Award(due, best, half))
         led.burned += b.left - half
 
 
@@ -554,9 +562,8 @@ def apply(led, w, e, day):
             return "a bounty is awarded by whoever put it"
         if n is None or n <= 0 or n > b.left:
             return f"an award is a positive amount, at most the {decimal(b.left)} VOUCH left"
-        reply = w.note(to)
-        if not (reply and reply["kind"] == 1 and nostr.root(reply) == b.ask
-                and reply["pubkey"] != who) and not (to in w.served(b.ask) and w.version(to)):
+        if w.replied(b.ask, to) in (None, who) and not (
+                to in w.served(b.ask) and w.version(to)):
             return "an award goes to a reply to the ask, or a version its answer named, by an" \
                    " e tag marked award"
         b.left -= n

@@ -60,7 +60,7 @@ def accept(c, e):
         (e["pubkey"], e["id"], nostr.address(e) if versioned else None,
          e["created_at"])).fetchone()
     read = derived(e)
-    cur = c.execute("insert into events values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    cur = c.execute("insert into events values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (e["id"], e["pubkey"], e["created_at"], e["kind"],
                      json.dumps(e["tags"], ensure_ascii=False), e["content"], e["sig"], d, newer,
                      hidden and hidden["id"], *read))
@@ -82,34 +82,45 @@ def has(c, id):
 
 
 def derived(e):
-    """(defers, target, plus) as an event's row keeps them (db.py), each None where its kind has
-    none: whether a topic's version yields to another's (NIP-54's defer marker); the event a
-    reaction reacts to, its last e tag (NIP-25), when that is an id, and whether it is a + or
-    empty, a like."""
+    """(defers, target, plus, root) as an event's row keeps them (db.py), each None where its
+    kind has none: whether a topic's version yields to another's (NIP-54's defer marker); the
+    event a reaction reacts to, its last e tag (NIP-25), when that is an id, and whether it is
+    a + or empty, a like; the thread a note replies in (NIP-10, nostr.root), when that is an
+    id."""
     if e["kind"] == WIKI:
-        return int(bool(nostr.marked(e, "defer"))), None, None
+        return int(bool(nostr.marked(e, "defer"))), None, None, None
     if e["kind"] == REACTION:
         to = nostr.tags(e, "e")[-1:]
-        return (None, to[0][1] if to and nostr.HEX64.fullmatch(to[0][1]) else None,
-                int(e["content"] in ("+", "")))
-    return None, None, None
+        return None, named(to and to[0][1]), int(e["content"] in ("+", "")), None
+    return None, None, None, named(nostr.root(e)) if e["kind"] == 1 else None
+
+
+def named(id):
+    """What an e tag names when it is an event's id, else None: no event has another."""
+    return id if id and nostr.HEX64.fullmatch(id) else None
+
+
+DERIVED = ("defers integer", "target text", "plus integer", "root text")  # db.SCHEMA's, in order
 
 
 def upgrade(c):
-    """A store, or a backup put back, from before an event's row said what derived reads of it:
-    the columns added and each version's and reaction's filled, all or none of it kept, and the
-    index of a topic's versions dropped, for db.SCHEMA to make with them."""
+    """A store, or a backup put back, from before an event's row said all that derived reads of
+    it: the columns it lacks added and each version's, reaction's and note's filled, all or none
+    of it kept, and where it lacks defers the index of a topic's versions dropped, for db.SCHEMA
+    to make with it."""
     columns = [r["name"] for r in c.execute("pragma table_info(events)")]
-    if not columns or "defers" in columns:
+    lacks = [column for column in DERIVED if column.split()[0] not in columns]
+    if not columns or not lacks:
         return
     c.execute("begin")
-    for column in ("defers integer", "target text", "plus integer"):
+    for column in lacks:
         c.execute(f"alter table events add column {column}")
-    c.execute("drop index if exists events_topic")
-    for (row,) in c.execute("select rowid from events where kind in (?, ?)",
+    if DERIVED[0] in lacks:
+        c.execute("drop index if exists events_topic")
+    for (row,) in c.execute("select rowid from events where kind in (?, ?, 1)",
                             (WIKI, REACTION)).fetchall():
         r = c.execute("select * from events where rowid = ?", (row,)).fetchone()
-        c.execute("update events set defers = ?, target = ?, plus = ? where rowid = ?",
+        c.execute("update events set defers = ?, target = ?, plus = ?, root = ? where rowid = ?",
                   (*derived(event(r)), row))
     c.execute("commit")
 

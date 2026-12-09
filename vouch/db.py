@@ -25,7 +25,8 @@ create table if not exists events (     -- each event accepted, whole (NIP-01), 
     -- SQLite fails to drop the last column and a test drops it to make a store from before)
     defers integer,                     -- a topic's version: 1 when it defers to another's
     target text,                        -- a reaction's: the event it reacts to
-    plus integer                        -- a reaction's: 1 when it is a + or empty
+    plus integer,                       -- a reaction's: 1 when it is a + or empty
+    root text                           -- a note's: the thread it replies in (NIP-10)
 );
 create index if not exists events_kind on events (kind, created_at);
 create index if not exists events_author on events (pubkey, kind, created_at);
@@ -37,6 +38,9 @@ create index if not exists events_topic on events (
 -- the reactions to an event, each identity's oldest first, and each one's vote (store.plus)
 create index if not exists events_reactions on events (
     target, pubkey, created_at, id, plus, hidden_by) where target is not null;
+-- a thread's replies, the earliest first, and who wrote each (ledger.World.replies)
+create index if not exists events_replies on events (
+    root, created_at, id, pubkey) where root is not null;
 create table if not exists tags (       -- each single-letter tag's first value, for #x filters
     event text not null references events(id),
     name text not null,

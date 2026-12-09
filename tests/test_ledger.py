@@ -331,8 +331,8 @@ def test_the_ledger_reads_of_a_store_its_money_events_and_what_they_name(monkeyp
     whether the store keeps 40 identities' versions, notes, comments and reactions that no
     money event names or none, by the same steps of SQLite's VM from 40's as from one's (the
     first puts an entry after the last an index is read to, a step). Whole, it reads the money,
-    a bounty's ask and its replies, and a version paid with the one it forks: a version only
-    backed or bought into and a note only cited are found by their rows."""
+    a bounty's ask, and a version paid with the one it forks: a version only backed or bought
+    into, a note only cited and a reply to the ask are found by their rows and indexes."""
     whole = []
     event = store.event
     monkeypatch.setattr(store, "event", lambda row: whole.append(row["id"]) or event(row))
@@ -377,8 +377,64 @@ def test_the_ledger_reads_of_a_store_its_money_events_and_what_they_name(monkeyp
     assert set(t["editors"]) == {ann.pubkey, bob.pubkey}
     assert led.days[0]["replies"] == {erin.pubkey: 42 * UNIT}
     assert led.days[7]["replies"] == {carl.pubkey: 5_250_000}  # the half of the one left
-    assert read_whole == {e["id"] for e in (*money, paid_, first, ask, reply, second, left)}
+    assert read_whole == {e["id"] for e in (*money, paid_, first, ask, second)}
     assert read(40) == read(1) == (led, read(1)[1], read_whole)
+
+
+def test_a_bountys_replies_are_found_by_their_root_and_none_is_read(monkeypatch, ann, bob, carl,
+                                                                    dave, erin):
+    """OVERVIEW.md, "What the relay takes" (Ledger): a reply to an ask is a kind 1 note whose
+    root the ask is (NIP-10), and the ledger finds a bounty's in the index of the notes by their
+    root (db.py), for an award to one and for the half an expired bounty leaves the one with the
+    most stake behind it: each such read a covering index's entries, no reply read. So it is the
+    same ledger, of the same events read whole, the money and the asks, whether 20 free keys
+    each sent a bountied ask a reply, a note that names it under another root, a comment and a
+    reaction that name it, 100 KB each, or none did."""
+    whole = []
+    event = store.event
+    monkeypatch.setattr(store, "event", lambda row: whole.append(row["id"]) or event(row))
+    ask, granted = asked(dave)
+    second = dave.ask("and for filings?", T + 11)
+    awarded = erin.sign(1, "use FRED", [["e", ask["id"], "", "root", dave.pubkey]], T + 20)
+    bobs = bob.sign(1, "EDGAR", [["e", second["id"], "", "root", dave.pubkey]], T + 21)
+    carls = carl.sign(1, "EDGAR's XBRL facts", [["e", second["id"]]], T + 22)  # the older form
+    b, expires = bounty(dave, ask, 100 * UNIT, T + 30), bounty(dave, second, 10 * UNIT, T + 31)
+    money = [granted, grant(dave, 11 * UNIT, T + 11), grant(ann, UNIT), stake(ann, UNIT, T + 12),
+             b, expires, award(dave, b, awarded, 40 * UNIT, T + 50)]
+    named = [ask, second, awarded, bobs, carls, ann.react(carls, at=T + 23)]
+    fat = "x" * 100_000
+
+    def free_keys(n):
+        for who in (Who(f"free key {i}") for i in range(n)):
+            reply = who.sign(1, fat, [["e", second["id"], "", "root"]], T + 24)
+            yield reply
+            yield who.react(reply, at=T + 25)
+            yield who.sign(1, fat, [["e", ask["id"], "", "root"]], T + 24)
+            yield who.sign(1, fat, [["e", awarded["id"], "", "root"],
+                                    ["e", second["id"], "", "reply"]], T + 24)
+            yield who.sign(1111, fat, [["e", second["id"]]], T + 24)
+            yield who.sign(7, fat, [["e", second["id"]], ["p", dave.pubkey]], T + 24)
+
+    def read(n):
+        c = stored([*named, *money, *free_keys(n)])
+        del whole[:]
+        reads = []
+        c.set_trace_callback(reads.append)
+        led = ledger.state(c, VOUCH.pubkey, T + 8 * DAY)
+        c.set_trace_callback(None)
+        plans = [[r["detail"] for r in c.execute(f"explain query plan {sql}")]
+                 for sql in reads if "root = " in sql]
+        assert len(plans) == 3, reads  # the award's reply, and each bounty's as it expires
+        assert all(any("USING COVERING INDEX events_replies" in p for p in plan)
+                   for plan in plans), plans
+        return led, set(whole)
+
+    led, read_whole = read(0)
+    assert not led.refused and led.days[0]["replies"] == {erin.pubkey: 42 * UNIT}
+    assert led.days[7]["replies"] == {carl.pubkey: 5_250_000}  # ann's stake behind her +
+    assert led.days[7]["burned"] == 65 * UNIT  # the 60 no reply took, and the other half
+    assert read_whole == {e["id"] for e in (*money, ask, second)}
+    assert read(20) == (led, read_whole)
 
 
 def test_the_version_shown_is_the_one_backed_by_the_most_shares_then_the_most_plus(c, ann, bob,
