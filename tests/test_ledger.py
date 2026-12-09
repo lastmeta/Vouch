@@ -189,6 +189,74 @@ def test_editors_earn_by_the_words_of_the_version_awarded_each_to_the_version_th
                                                    bob.pubkey: 21 * UNIT}
 
 
+def peeled(levels):
+    """A page's words and its fork's that share, at each level of patience diff, one word each
+    holds once, all the rest behind it: the fork puts a word of its own before each two."""
+    t = [f"t{k}" for k in range(levels)]
+    was = ["t0", "u"] + [w for k in range(1, levels) for w in (t[k], t[k - 1])] + [t[-1]]
+    now = ["n", "t0", "u"] + [w for k in range(1, levels) for w in ("n", t[k], t[k - 1])]
+    return was, now + ["n", t[-1], "n"]
+
+
+def test_a_forks_words_are_matched_to_its_parents_by_patience_diff_and_past_its_levels_are_its_own(
+        ann, bob):
+    """ECONOMICS.md, "Within an award to a version": of a range of both, the head and the tail
+    they share, then the words each holds once, in the order of both, and so of each range
+    between two of those; what LEVELS levels leave unmatched is the forking version's."""
+    assert sorted(ledger.kept("a b c d".split(), "a b X d".split(), 0)) == [(0, 0), (1, 1), (3, 3)]
+    a, b = "x B x".split(), "n x n B n x n".split()
+    assert [sorted(ledger.kept(a, b, n)) for n in (0, 1, 2)] == [
+        [], [(1, 3)], [(0, 1), (1, 3), (2, 5)]]
+    twice, once = "w P w".split(), "n w m".split()  # a word either holds twice matches none
+    assert ledger.kept(twice, once) == [] == ledger.kept(once, twice)
+    was, now = peeled(ledger.LEVELS + 2)
+    v1 = ann.topic("fred", " ".join(was), at=T)
+    v2 = bob.topic("fred", " ".join(now), at=T + 1, more=[["e", v1["id"], "", "fork"]])
+    assert [who for _, who in ledger.World(stored([v1, v2])).authors(v2)] == [
+        bob.pubkey, ann.pubkey, ann.pubkey] * ledger.LEVELS + [bob.pubkey] * 9
+
+
+class Looked(str):
+    """A word that counts each time it is hashed or compared, what a diff's time goes by."""
+    n = 0
+
+    def __hash__(self):
+        Looked.n += 1
+        return str.__hash__(self)
+
+    def __eq__(self, other):
+        Looked.n += 1
+        return str.__eq__(self, other)
+
+
+def test_a_forks_words_are_matched_in_time_by_the_words_of_both_whatever_they_hold():
+    """OVERVIEW.md, "What the relay takes" (Ledger): twice the words are looked at twice as
+    often, not four times, and of each pair kept the two are one word, in the order of both."""
+    def looks(a, b):
+        a, b = [Looked(w) for w in a], [Looked(w) for w in b]
+        Looked.n = 0
+        got = sorted(ledger.kept(a, b))
+        looked = Looked.n
+        assert all(a[i] == b[j] for i, j in got)
+        assert all(x[0] < y[0] and x[1] < y[1] for x, y in zip(got, got[1:]))
+        return looked
+
+    def one(n):  # one word, the fork's first, middle and last another
+        return ["w"] * n, ["x"] + ["w"] * (n // 2) + ["y"] + ["w"] * (n // 2) + ["z"]
+
+    def other(n):  # every other word another
+        return [f"w{i}" for i in range(n)], [f"w{i}" if i % 2 else "x" for i in range(n)]
+
+    def turned(n):  # the last word first
+        return [f"w{i}" for i in range(n)], [f"w{i}" for i in reversed(range(n))]
+
+    def few(n):  # two words by turns, the fork's two by two
+        return ["a", "b"] * n, ["x"] + ["a", "a", "b", "b"] * (n // 2)
+
+    for shape in (one, peeled, other, turned, few):
+        assert looks(*shape(600)) <= 2.2 * looks(*shape(300)), shape.__name__
+
+
 def test_talkers_earn_by_the_links_the_version_awarded_makes_to_their_events(ann, bob, carl,
                                                                              dave):
     said = bob.sign(1, "I measured 40,000 a second with 2 KB requests", at=T)

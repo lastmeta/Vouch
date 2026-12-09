@@ -143,7 +143,11 @@ How the ledger reads them (`vouch/ledger.py`, its tests the worked cases):
   share-seconds over the day before the award, so a share bought after it is known earns little;
   talkers `to_talkers` by the `nostr:` note and nevent links the version makes to kind 1 and 1111
   events; editors the rest by its words (split on whitespace), each to the author of the version
-  along the fork chain that first wrote it, kept words matched by difflib's longest blocks. A part
+  along the fork chain that first wrote it, kept words matched by patience diff (`ledger.kept`):
+  of a range of a version's words and its parent's, the head and the tail they share, then the
+  words each holds once, the longest run of them in the order of both, and so of each range
+  between two of those, 10 levels deep (`LEVELS`, Bazaar's bound on its patience diff); a word
+  no level matched is the forking version's, so a fork's time is by the words of both. A part
   no one is there to take (no holders, no citations) goes to the editors, and floors' dust to the
   version's author. The fork chain, not `created_at`, orders versions, as a version's `e` tag names
   its parent's hash and so surely came after it; a copy that names no fork is its author's alone.

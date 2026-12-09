@@ -6,10 +6,10 @@ address is owed out. A pure function of a store's events (of which it reads the 
 that names: World), the versions Vouch's answers named (the store's `served`) and the contract's
 deposits, so anyone can recompute it. Amounts are whole micro-VOUCH (UNIT a VOUCH), so every sum
 is exact."""
-import difflib
 import math
 import re
 import time
+from bisect import bisect
 from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -30,6 +30,7 @@ MAX_EVENT = 4096  # and of at most so many bytes as its id hashes it (nostr.seri
 NO_CHAIN = "Vouch reads no chain yet, so nothing is withdrawn or owed"
 CITED = re.compile(r"nostr:((?:note|nevent)1[02-9ac-hj-np-z]+)")
 PAYEE = re.compile(r"ethereum:([0-9]+):address:(0x[0-9a-f]{40})")  # NIP-73's EVM address, an i tag
+LEVELS = 10  # of patience diff, a fork's words matched to its parent's (kept): Bazaar's bound
 
 
 @dataclass(frozen=True)
@@ -314,8 +315,7 @@ class World:
     def authors(self, v):
         """Each word of a version (its content split on whitespace) to the author of the version
         that first wrote it along its fork chain, as WikiWho attributes Wikipedia's: a word kept
-        from the version forked keeps its author, a new one is the forking version's (difflib's
-        longest matching blocks)."""
+        from the version forked keeps its author, a new one is the forking version's (kept)."""
         todo = []
         while v and v["id"] not in self._words:
             todo.append(v)
@@ -325,10 +325,8 @@ class World:
             mine = [v["pubkey"]] * len(words)
             if up := self.parent(v):
                 before = self._words[up["id"]]
-                matcher = difflib.SequenceMatcher(None, [w for w, _ in before], words,
-                                                  autojunk=False)
-                for a, b, n in matcher.get_matching_blocks():
-                    mine[b:b + n] = [who for _, who in before[a:a + n]]
+                for i, j in kept([w for w, _ in before], words):
+                    mine[j] = before[i][1]
             self._words[v["id"]] = list(zip(words, mine))
         return self._words[v["id"]]
 
@@ -343,6 +341,53 @@ class World:
             if who := self.author(id):
                 out.append(who)
         return out
+
+
+def kept(a, b, levels=LEVELS):
+    """The words b keeps of a, each (i, j) where b[j] is a[i], by patience diff (Bram Cohen's,
+    Bazaar's own and git diff --patience): of a range of both, the head and the tail they
+    share, then the words each holds once, the longest run of them in the order of both
+    (patience sorting), and so of each range between two of those, `levels` deep, where
+    Bazaar's stops "to prevent DOS attacks". A level looks at each word a few times, so the
+    time is by the words of both, where a longest common subsequence's (difflib's blocks,
+    Myers' diff) is by their product; a word no level matched is not kept."""
+    out, todo = [], [(0, len(a), 0, len(b), levels)]
+    while todo:
+        alo, ahi, blo, bhi, left = todo.pop()
+        while alo < ahi and blo < bhi and a[alo] == b[blo]:
+            out.append((alo, blo))
+            alo, blo = alo + 1, blo + 1
+        while alo < ahi and blo < bhi and a[ahi - 1] == b[bhi - 1]:
+            ahi, bhi = ahi - 1, bhi - 1
+            out.append((ahi, bhi))
+        if alo == ahi or blo == bhi or not left:
+            continue
+        at = {}  # each word of a's range to where it is, None once it is there twice
+        for i in range(alo, ahi):
+            at[a[i]] = None if a[i] in at else i
+        once = {}  # each of those in b's range to where, the same
+        for j in range(blo, bhi):
+            if at.get(b[j]) is not None:
+                once[b[j]] = None if b[j] in once else j
+        tops, ends, back = [], [], {}  # the piles' top cards, where each is in b, what is under
+        for w, j in once.items():
+            if j is not None:
+                k = bisect(tops, at[w])
+                back[j] = ends[k - 1] if k else None
+                tops[k:k + 1], ends[k:k + 1] = [at[w]], [j]
+        if not ends:
+            continue
+        run, j = [(ahi, bhi)], ends[-1]
+        while j is not None:
+            run.append((at[b[j]], j))
+            j = back[j]
+        for i, j in reversed(run):
+            if i > alo and j > blo:
+                todo.append((alo, i, blo, j, left - 1))
+            if i < ahi:
+                out.append((i, j))
+            alo, blo = i + 1, j + 1
+    return out
 
 
 def compute(w, vouch, until, params=PARAMS, chain=None):
