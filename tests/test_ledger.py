@@ -9,6 +9,7 @@ from conftest import VOUCH, Who, stored
 
 T = 1_700_006_400  # a UTC midnight: day 0 of these tests
 D0 = T // DAY
+PAID = T + DAY + ledger.PAID_S  # when day 0's pay is credited
 P = PARAMS.share_price
 FEE, TOP = PARAMS.fee, PARAMS.top_up
 
@@ -118,24 +119,27 @@ def test_a_bounty_costs_its_fee_on_top_burned_and_a_free_ask_pays_no_one(ann, bo
     assert day["burned"] == 10 * UNIT and led.allowance == PARAMS.emission
 
 
-def test_an_award_is_paid_when_its_day_ends_with_its_top_up_of_new_vouch(ann, bob, carl):
+def test_an_award_is_paid_30_minutes_past_its_days_end_with_its_top_up_of_new_vouch(ann, bob,
+                                                                                    carl):
     v = bob.topic("fred", "US macro series", at=T)
     ask, granted = asked(ann)
     r = carl.sign(1, "FRED", [["e", ask["id"], "", "root", ann.pubkey]], T + 20)
     b = bounty(ann, ask, 100 * UNIT, T + 30)
     events = [v, ask, granted, r, b, award(ann, b, v, 60 * UNIT, T + 40),
               award(ann, b, r, 40 * UNIT, T + 50)]
-    so_far = run(events, [(ask, v)], until=T + DAY // 2)
-    assert not so_far.days[0]["final"] and so_far.earned == {}  # paid when the day ends
-    assert paid(so_far.days[0]) == {bob.pubkey: 63 * UNIT, carl.pubkey: 42 * UNIT}
-    led = run(events, [(ask, v)])
+    for until in (T + DAY // 2, PAID - 1):  # the day so far, then ended: shown, not paid
+        so_far = run(events, [(ask, v)], until=until)
+        assert not so_far.days[0]["final"] and so_far.earned == {}
+        assert paid(so_far.days[0]) == {bob.pubkey: 63 * UNIT, carl.pubkey: 42 * UNIT}
+    assert so_far.minted == 5 * UNIT  # into the bank as the day ended
+    led = run(events, [(ask, v)], until=PAID)
     day = led.days[0]
     assert day["final"] and day["awarded"] == 100 * UNIT and day["minted"] == 5 * UNIT
     assert day["paid"] == 105 * UNIT and day["replies"] == {carl.pubkey: 42 * UNIT}
     assert [(t["topic"], t["awarded"], t["paid"]) for t in day["topics"]] == [
         ("fred", 60 * UNIT, 63 * UNIT)]
     assert led.balance[bob.pubkey] == 63 * UNIT and led.balance[carl.pubkey] == 42 * UNIT
-    assert led.minted == 5 * UNIT and led.allowance == PARAMS.emission - 5 * UNIT
+    assert led.minted == 5 * UNIT and led.allowance == 2 * PARAMS.emission - 5 * UNIT
 
 
 def test_paying_oneself_loses_the_fee_less_the_top_up(ann, bob):
@@ -147,7 +151,7 @@ def test_paying_oneself_loses_the_fee_less_the_top_up(ann, bob):
     for to in (mine, sock):
         b = bounty(ann, ask, 100 * UNIT, T + 30)
         led = run([mine, ask, granted, sock, b, award(ann, b, to, 100 * UNIT, T + 40)],
-                  [(ask, mine)])
+                  [(ask, mine)], until=PAID)
         back = led.balance[ann.pubkey] + led.balance[bob.pubkey]
         assert back - 110 * UNIT == -(FEE - TOP) * 100 * UNIT == -5 * UNIT
 
@@ -321,7 +325,7 @@ def test_a_bounty_is_awarded_by_its_asker_to_replies_and_versions_that_answered(
               award(ann, b, r1, 4 * UNIT, T + 50), award(ann, b, v, 3 * UNIT, T + 60),
               award(bob, b, r1, UNIT, T + 70), award(ann, b, mine, UNIT, T + 80),
               award(ann, b, other, UNIT, T + 85), award(ann, b, r1, 4 * UNIT, T + 90)]
-    led = run(events, [(ask, v)])
+    led = run(events, [(ask, v)], until=PAID)
     wrong = ("an award goes to a reply to the ask, or a version its answer named, by an e tag"
              " marked award")
     assert [led.refused.get(e["id"]) for e in events[7:]] == [
@@ -352,12 +356,12 @@ def test_a_bounty_left_unawarded_goes_half_to_the_reply_with_the_most_stake_behi
               *(stake(w, n * UNIT, T + 45) for w, n in ((bob, 9), (dave, 3), (erin, 2))),
               bob.react(rb, at=T + 50), dave.react(rc, at=T + 51), erin.react(rb, at=T + 60),
               erin.react(rb, "-", at=T + 61), erin.react(rc, at=T + 62)]
-    led = run(events, until=T + 8 * DAY - 1)
+    led = run(events, until=7 * DAY + PAID)
     assert led.days[7]["replies"] == {carl.pubkey: 5_250_000}  # 5 VOUCH, and its 5% top-up
     assert led.balance[carl.pubkey] == 5_250_000 and led.balance[bob.pubkey] == 0
     assert led.days[7]["burned"] == 5 * UNIT and led.burned == 6 * UNIT  # with the fee
     assert b["id"] not in led.bounties
-    nobody = run([e for e in events if e["kind"] != 7], until=T + 8 * DAY - 1)
+    nobody = run([e for e in events if e["kind"] != 7], until=7 * DAY + PAID)
     assert nobody.burned == 11 * UNIT and nobody.earned == {}
 
 
@@ -404,14 +408,43 @@ def test_the_ledger_at_a_time_reads_nothing_dated_after_it(ann, bob, carl, dave,
     rc = carl.sign(1, "ALFRED", reply, due)
     after = [up, said, rc, erin.react(rc, at=due), erin.react(rb, "-", at=due),
              bob.topic("fred", "b's own", at=T + 9 * DAY), grant(carl, UNIT, T + 9 * DAY)]
-    closed = run(events, [(ask, v)], until=T + 8 * DAY - 1)
+    closed = run(events, [(ask, v)], until=7 * DAY + PAID)
     assert closed.days[0]["topics"][0]["editors"] == {ann.pubkey: 105 * UNIT}
     assert closed.days[0]["topics"][0]["talkers"] == {}
     assert closed.days[7]["replies"] == {bob.pubkey: 5_250_000}
-    for until in (T + 8 * DAY - 1, T + 10 * DAY):  # as it closed, and read again days on
+    for until in (7 * DAY + PAID, T + 10 * DAY):  # as it was paid, and read again days on
         again = run([*events, *after], [(ask, v)], until=until)
-        assert again.days[:8] == closed.days and again.earned == closed.earned
-    assert vars(run([*events, *after], [(ask, v)], until=T + 8 * DAY - 1)) == vars(closed)
+        assert again.days[:8] == closed.days[:8] and again.earned == closed.earned
+    assert vars(run([*events, *after], [(ask, v)], until=7 * DAY + PAID)) == vars(closed)
+
+
+def test_a_days_pay_is_spent_only_once_nothing_kept_can_move_it(ann, bob, carl, dave, erin):
+    """ECONOMICS.md, "A day closed": the relay keeps an event of a day till 15 minutes past its
+    end and takes a spend dated 15 minutes ahead, so the day's pay is credited 30 minutes past
+    its end (PAID_S), and whenever the relay takes a spend of it, nothing it still keeps moves
+    it. A bounty due 2 minutes before a day's end leaves its half to bob's reply, or to carl's
+    with a bigger stake's + to it, both dated 3 minutes before that end: paid as the day ended,
+    bob's stake of the half was taken at once, and carl's reply, kept after, left it a money
+    event the relay took and the ledger refuses."""
+    end, half = T + 8 * DAY, 5_250_000
+    ask = ann.ask("which macro data?", T + 10)
+    reply = [["e", ask["id"], "", "root", ann.pubkey]]
+    rb, rc = bob.sign(1, "FRED", reply, T + 20), carl.sign(1, "ALFRED", reply, end - 180)
+    events = [ask, grant(ann, 11 * UNIT), bounty(ann, ask, 10 * UNIT, T + DAY - 120), rb,
+              *(grant(w, n * UNIT) for w, n in ((dave, 1), (erin, 9))),
+              *(stake(w, n * UNIT) for w, n in ((dave, 1), (erin, 9))), dave.react(rb, at=T + 50)]
+    moves = [rc, erin.react(rc, at=end - 180)]
+    for now in range(end, end + ledger.PAID_S + 60, 60):  # the relay's clock, each minute
+        c = stored(events)
+        spend = stake(bob, half, now + nostr.FUTURE_S)  # dated as far ahead as the relay takes
+        took = not ledger.refusal(c, spend, VOUCH.pubkey, now)[0]
+        kept = [spend] * took + [e for e in moves if not ledger.late(e, now)]
+        for e in kept:
+            assert store.accept(c, e)[0]
+        led = ledger.state(c, VOUCH.pubkey, end + DAY)
+        assert not led.refused, f"{now - end} s past the day's end"
+        assert took == (now >= end + ledger.TIMELY_S) and led.staked[bob.pubkey] == half * took
+        assert led.days[7]["replies"] == {(carl if rc in kept else bob).pubkey: half}
 
 
 def test_a_days_split_sums_to_its_awards_and_their_top_up(ann, bob, carl, dave):
@@ -427,8 +460,8 @@ def test_a_days_split_sums_to_its_awards_and_their_top_up(ann, bob, carl, dave):
               *(grant(w, UNIT) for w in (dave, carl, bob))]
     events += [award(dave, b, v, n * UNIT, T + 100 + i) for i, (v, n) in enumerate(
         ((v1, 33), (v2, 33), (v3, 13)))] + [award(dave, b, v1, 7 * UNIT, T + DAY + 100)]
-    led = run(events, [(ask, v1), (ask, v2), (ask, v3)], until=T + 2 * DAY - 1)
-    for split in led.days:
+    led = run(events, [(ask, v1), (ask, v2), (ask, v3)], until=DAY + PAID)
+    for split in led.days[:2]:
         assert sum(paid(split).values()) == split["paid"] == split["awarded"] + split["minted"]
         assert split["final"]
     supply = sum(led.balance.values()) + sum(led.staked.values()) + sum(led.reserve.values()) \
@@ -445,7 +478,7 @@ def test_the_ledger_of_a_store_reads_the_versions_vouchs_answers_named(c, ann, b
     b = bounty(ann, ask, 10 * UNIT, T + 200)
     for e in (b, award(ann, b, fred, 10 * UNIT, T + 300)):
         assert store.accept(c, e)[0]
-    led = ledger.state(c, VOUCH.pubkey, T + DAY)
+    led = ledger.state(c, VOUCH.pubkey, PAID)
     assert not led.refused and led.earned == {bob.pubkey: 10_500_000}
 
 
@@ -653,7 +686,7 @@ def test_the_days_start_at_the_contracts_first_day_and_mint_within_its_cap(ann, 
     assert [d["day"] for d in led.days] == [D0 - 2, D0 - 1, D0]
     assert led.minted == 5 * UNIT  # within three days' emission, 6 VOUCH
     capped = Params(emission=2 * UNIT, cap=13 * UNIT, reserve=10 * UNIT)
-    led = run(events, [(ask, v)], params=capped, chain=chain)
+    led = run(events, [(ask, v)], until=PAID, params=capped, chain=chain)
     assert led.minted == 3 * UNIT and led.balance[bob.pubkey] == 103 * UNIT  # the cap's room
 
 

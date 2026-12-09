@@ -27,6 +27,9 @@ KINDS = {GRANT: "grant", STAKE: "stake", UNSTAKE: "unstake", BUY: "buy", SELL: "
 TIMELY_S = nostr.FUTURE_S  # the relay takes an event new to it dated at most this far from now,
 # behind as ahead (late): the ledger at a time reads nothing dated after it, so this long
 # past that time it is the same whenever it is computed (ECONOMICS.md, "A day closed")
+PAID_S = TIMELY_S + nostr.FUTURE_S  # a day's pay is credited this long past its end: the relay
+# keeps an event of the day TIMELY_S past it and takes a spend dated FUTURE_S ahead, so it takes
+# a spend of the pay only once nothing it keeps can move it
 MAX_EVENT = 4096  # the bytes of a money event at most, as its id hashes it (nostr.serialized): its
 # kind's tags make it 3.3 KB at most, a back of a topic whose 255-byte name JSON writes in 6 each
 NO_CHAIN = "Vouch reads no chain yet, so nothing is withdrawn or owed"
@@ -164,7 +167,7 @@ class Bounty:
 @dataclass
 class Award:
     """VOUCH a bounty awarded (or its expiry did): when, to what (a reply or a version) and how
-    much; paid with its top-up when its day ends."""
+    much; paid with its top-up PAID_S past its day's end."""
     at: int
     to: str
     n: int
@@ -175,7 +178,8 @@ class Ledger:
     """Everyone's VOUCH as the events and deposits left it at `until`: balances, stakes, shares (and
     each holder's history of them) and backs, open bounties, what each earned, what each address
     is owed out, VOUCH deposited, minted and burned and the emission not yet minted, and each day's
-    split (the last one, `until`'s day, so far). Vouch.sol's publish takes its totals."""
+    split (final once paid; the last one, `until`'s day, so far). Vouch.sol's publish takes its
+    totals."""
     params: Params
     vouch: str  # Vouch's key, the one that grants test VOUCH
     until: int = 0
@@ -409,31 +413,34 @@ def kept(a, b, levels=LEVELS):
 
 def compute(w, vouch, until, params=PARAMS, chain=None):
     """The ledger of a World, a store's events as the ledger reads them, and Vouch.sol's deposits
-    (chain), at time until: each deposit credited and each money event applied in time order (a
-    second's deposits first, events then by id) or refused, and each day from the contract's
-    first (with no chain, the first money event's) closed at its end, the last day so far, not
-    yet paid."""
+    (chain), at time until: each day from the contract's first (with no chain, the first money
+    event's) split at its end, the last day so far; and in time order each day's split paid
+    PAID_S past its end, each deposit credited and each money event applied or refused (a
+    second's in that order, its events by id)."""
     led = Ledger(params, vouch, until, chain)
-    moves = sorted([(e["created_at"], 1, e["id"], e) for e in w.money] +
-                   [(m.at, 0, i, m) for i, m in enumerate(chain.deposits if chain else ())])
-    moves = iter(m for m in moves if m[0] <= until)
-    pending = next(moves, None)
-    first = chain.first_day if chain else pending and day_of(pending[0])
+    moves = [(e["created_at"], 2, e["id"], e) for e in w.money] + [
+        (m.at, 1, i, m) for i, m in enumerate(chain.deposits if chain else ())]
+    first = chain.first_day if chain else min((day_of(m[0]) for m in moves), default=None)
     if first is None or first * DAY > until:
         return led
+    moves += [(d * DAY + PAID_S, 0, d, None) for d in range(first + 1, day_of(until) + 1)]
+    moves = iter(sorted(m for m in moves if m[0] <= until))
+    pending = next(moves, None)
     for d in range(first, day_of(until) + 1):
         end = min((d + 1) * DAY, until + 1)
         led.allowance += params.emission
         day = Day(d, led.burned)
         while pending and pending[0] < end:
-            if isinstance(m := pending[3], Deposit):
+            if (m := pending[3]) is None:
+                pay(led, led.days[-1])
+            elif isinstance(m, Deposit):
                 led.balance[m.identity] += m.n
                 led.deposited += m.n
             elif why := apply(led, w, m, day):
                 led.refused[m["id"]] = why
             pending = next(moves, None)
         expire(led, w, day, end)
-        led.days.append(close(led, w, day, final=end == (d + 1) * DAY))
+        led.days.append(close(led, w, day, ended=end == (d + 1) * DAY))
     return led
 
 
@@ -470,13 +477,14 @@ def expire(led, w, day, end):
         led.burned += b.left - half
 
 
-def close(led, w, day, final):
-    """A day's awards paid, each with its top-up: to a reply's author, or across a version's
-    holders, talkers and editors. Paid only once the day has ended (final)."""
+def close(led, w, day, ended):
+    """A day's split: its awards, each with its top-up, to a reply's author, or across a
+    version's holders, talkers and editors. The top-ups are minted once the day has ended, into
+    the bank, and the split is paid PAID_S on (pay)."""
     p = led.params
     awarded = sum(a.n for a in day.awards)
     rate = min(p.top_up, Fraction(led.mintable(), awarded)) if awarded else 0
-    split = {"day": day.d, "date": date(day.d), "final": final, "awarded": awarded, "minted": 0,
+    split = {"day": day.d, "date": date(day.d), "final": False, "awarded": awarded, "minted": 0,
              "burned": led.burned - day.burned_before, "allowance": led.mintable(),
              "topics": [], "replies": defaultdict(int), "paid": 0}
     topics = {}
@@ -495,22 +503,29 @@ def close(led, w, day, final):
     split["topics"] = [{**t, **{r: by_most(t[r]) for r in ROLES}}
                        for _, t in sorted(topics.items())]
     split["replies"] = by_most(split["replies"])
-    pay = defaultdict(int, split["replies"])
-    for t in split["topics"]:
-        for r in ROLES:
-            for who, n in t[r].items():
-                pay[who] += n
-    split["paid"] = sum(pay.values())
-    if final:
-        for who, n in pay.items():
-            led.balance[who] += n
-            led.earned[who] += n
+    split["paid"] = sum(n for part in parts(split) for n in part.values())
+    if ended:
         led.minted += split["minted"]
         led.allowance -= split["minted"]
     return split
 
 
 ROLES = ("editors", "talkers", "holders")
+
+
+def parts(split):
+    """Each part of a day's split, its identities to their VOUCH: the replies', and each topic's
+    editors', talkers' and holders'."""
+    return [split["replies"], *(t[r] for t in split["topics"] for r in ROLES)]
+
+
+def pay(led, split):
+    """A day's split paid: each identity credited its VOUCH of it, and the split final."""
+    for part in parts(split):
+        for who, n in part.items():
+            led.balance[who] += n
+            led.earned[who] += n
+    split["final"] = True
 
 
 def by_most(paid):

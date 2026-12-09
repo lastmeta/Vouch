@@ -125,9 +125,10 @@ def calls(relay):
                 "earned": ledger.as_vouch(led.earned[who])}
 
     async def day(date: str = "") -> dict:
-        """A day's awards paid (UTC, YYYY-MM-DD, today when none; today's so far, not yet paid):
-        VOUCH awarded, minted as their top-up and burned as fees, and what each reply's author and
-        each topic's editors, talkers and holders earned (test VOUCH where test is true)."""
+        """A day's awards (UTC, YYYY-MM-DD, today when none), paid 30 minutes past the day's end,
+        final then and till then so far: VOUCH awarded, minted as their top-up and burned as
+        fees, and what each reply's author and each topic's editors, talkers and holders earned
+        (test VOUCH where test is true)."""
         led = await relay.read(relay.held)
         try:
             d = ledger.parse_date(date) if date else ledger.day_of(led.until)

@@ -229,8 +229,9 @@ def test_the_ledger_on_the_chain_credits_deposits_publishes_its_root_and_pays_cl
     ask = ann.ask("which macro data?", T + 3010)
     b = ann.sign(BOUNTY, "", ledger.offering(ask, 100 * UNIT), T + 3020)
     events = [v, ask, b, ann.sign(AWARD, "", ledger.awarding(b, v, 100 * UNIT), T + 3030),
-              bob.sign(WITHDRAW, "", ledger.withdrawing(on.id, address(bob), 100 * UNIT), D1 + 60),
-              ann.sign(WITHDRAW, "", ledger.withdrawing(on.id, address(ann), 10 * UNIT), D1 + 70)]
+              ann.sign(WITHDRAW, "", ledger.withdrawing(on.id, address(ann), 10 * UNIT), D1 + 70),
+              bob.sign(WITHDRAW, "", ledger.withdrawing(on.id, address(bob), 100 * UNIT),
+                       D1 + ledger.PAID_S)]  # bob's, of his pay: once he is paid
     led = ledger.state(stored(events, [(ask, v)]), VOUCH.pubkey, D1 + 3600, params, on)
     assert not led.refused and (led.minted, led.burned) == (5 * UNIT, 10 * UNIT)  # top-up, fee
     at(url, D1 + 7200)
@@ -281,8 +282,8 @@ def history(anvil, tmp_path, ann, bob):
     """The ledger a day's publish takes, kept in a store: Vouch.sol deployed the day before the
     last day that ended 15 minutes ago (E, chain.day_end), ann's 120 VOUCH deposited, her bounty
     of 100 awarded that day to bob's reply (105 with its top-up, its fee of 10 burned), then on
-    E's day bob withdraws 100 to his address and ann 10 to hers; the chain read to the day before
-    E's."""
+    E's day bob withdraws 100 to his address, once he is paid, and ann 10 to hers; the chain read
+    to the day before E's."""
     url, depositor, now = anvil, Who("depositor"), int(time.time())
     end = chain.day_end(now)
     day = (ledger.day_of(end) - 1) * DAY
@@ -301,7 +302,7 @@ def history(anvil, tmp_path, ann, bob):
     events = [ask, answer, b,
               ann.sign(AWARD, "", ledger.awarding(b, answer, 100 * UNIT), day + 330),
               bob.sign(WITHDRAW, "", ledger.withdrawing(31337, address(bob), 100 * UNIT),
-                       day + DAY + 60),
+                       day + DAY + ledger.PAID_S),
               ann.sign(WITHDRAW, "", ledger.withdrawing(31337, address(ann), 10 * UNIT),
                        day + DAY + 70)]
     path = store(tmp_path)

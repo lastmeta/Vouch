@@ -139,16 +139,21 @@ How the ledger reads them (`vouch/ledger.py`, its tests the worked cases):
   topic, a back's version, a bounty's ask, an award's reply or version) is dated at or before
   it, the version a paid one forks and the notes it cites at or before that version, an expired
   bounty's replies and their reactions before it was due. Till then a day's split may still
-  move, by an event dated in its last 15 minutes.
+  move, by an event dated in its last 15 minutes. So a day's pay is credited 30 minutes past
+  its end (`PAID_S`), as a window's result goes out once its watermark has passed: the relay
+  takes a spend dated 15 minutes ahead, so it takes a spend of a day's pay only once it keeps
+  nothing new dated in that day, and no money event it took is refused after.
 - **A withdraw** moves its amount from the balance to what its address is owed in all.
 - **A bounty** costs its asker its amount and the fee, `fee` of it rounded up to a micro-VOUCH,
   burned at once.
 - **An award** goes to a reply in the ask's thread not by the asker, or to a version Vouch's answer
-  to that ask named. It leaves the bounty at once and is paid when its UTC day ends, with its
-  top-up; a day's split so far is shown, not paid.
+  to that ask named. It leaves the bounty at once and is paid, with its top-up, 30 minutes
+  past its UTC day's end ("A day closed"); till then its day's split is shown, not paid
+  (`final` false).
 - **The top-up**: each award that day earns `top_up` of it, floored to a micro-VOUCH, unless the
   day's awards would mint more than the allowance (each day's `emission` since the ledger's first
-  day, less all minted); then each earns its share of the allowance.
+  day, less all minted); then each earns its share of the allowance. It is minted as the day
+  ends, into the bank, and credited with its award.
 - **Within an award to a version**, the award and its top-up together: holders `to_holders` by
   share-seconds over the day before the award, so a share bought after it is known earns little;
   talkers `to_talkers` by the `nostr:` note and nevent links the version makes to kind 1 and 1111

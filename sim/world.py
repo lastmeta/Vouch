@@ -339,10 +339,10 @@ class World:
         return row["version"] if row else None
 
     def result(self):
-        """What each identity netted: its VOUCH at the end (its balance, its shares sold), less
-        what it was granted, less capital's cost of what it held locked."""
+        """What each identity netted: its VOUCH once the last day is paid (its balance, its shares
+        sold), less what it was granted, less capital's cost of what it held locked."""
         s = self.setup
-        led = ledger.state(self.c, self.vouch.pubkey, T0 + s.days * DAY - 1)
+        led = ledger.state(self.c, self.vouch.pubkey, T0 + s.days * DAY + ledger.PAID_S)
         assert not led.refused, led.refused
         out = {"ledger": led, "world": self}
         net = {}
