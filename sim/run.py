@@ -41,8 +41,7 @@ def builder(result):
     if len(w.versions["product"]) < 2:
         return None
     first = w.versions["product"][1].event["created_at"] // DAY - led.days[0]["day"]
-    events, served = ledger.load(w.c)
-    world = ledger.World(events, served)
+    world = ledger.World(w.c)
     me, took, pay, words, promo = w.builder.pubkey, 0, 0, 0, 0
     for split in led.days[first:]:
         for t in split["topics"]:

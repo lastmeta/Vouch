@@ -146,8 +146,9 @@ How the ledger reads them (`vouch/ledger.py`, its tests the worked cases):
   version's author. The fork chain, not `created_at`, orders versions, as a version's `e` tag names
   its parent's hash and so surely came after it; a copy that names no fork is its author's alone.
 - **Expiry**: at `bounty_days`, half what is left goes, as an award that day, to the reply (not the
-  asker's or Vouch's) whose `+` reactions before then, each identity's newest and not the reply
-  author's, carry the most stake, ties to the earliest; the rest, or all with none, is burned.
+  asker's or Vouch's) whose `+` reactions before then, each identity's newest (of one second's,
+  the highest id) and not the reply author's, carry the most stake, ties to the earliest, then
+  the lowest id; the rest, or all with none, is burned.
 
 ## Parameters
 

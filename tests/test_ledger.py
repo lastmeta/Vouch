@@ -5,7 +5,7 @@ contract's deposits alone."""
 from vouch import kb, ledger, nostr, store
 from vouch.ledger import (AWARD, BACK, BOUNTY, BUY, DAY, GRANT, PARAMS, SELL, STAKE, UNIT, UNSTAKE,
                           WITHDRAW, Params)
-from conftest import VOUCH
+from conftest import VOUCH, Who, stored
 
 T = 1_700_006_400  # a UTC midnight: day 0 of these tests
 D0 = T // DAY
@@ -30,8 +30,7 @@ def back(who, version, at=T + 3):
 
 
 def run(events, served=(), until=T + DAY - 1, params=PARAMS, chain=None):
-    return ledger.compute(events, [(a["id"], v["id"]) for a, v in served], VOUCH.pubkey, until,
-                          params, chain)
+    return ledger.state(stored(events, served), VOUCH.pubkey, until, params, chain)
 
 
 def bounty(asker, ask, n, at):
@@ -182,7 +181,7 @@ def test_editors_earn_by_the_words_of_the_version_awarded_each_to_the_version_th
     b = bounty(dave, ask, 100 * UNIT, T + 30)
     led = run([v1, v2, v3, copy, ask, granted, b, award(dave, b, v3, 100 * UNIT, T + 40)],
               [(ask, v3)])
-    w = ledger.World([v1, v2, v3, copy], [])
+    w = ledger.World(stored([v1, v2, v3, copy]))
     assert [who for _, who in w.authors(v3)] == [ann.pubkey, bob.pubkey, ann.pubkey,
                                                  carl.pubkey, carl.pubkey]
     assert {who for _, who in w.authors(copy)} == {dave.pubkey}
@@ -270,6 +269,26 @@ def test_a_bounty_left_unawarded_goes_half_to_the_reply_with_the_most_stake_behi
     assert nobody.burned == 11 * UNIT and nobody.earned == {}
 
 
+def test_an_expired_bountys_half_is_the_same_whatever_order_a_store_kept_the_events_in(
+        ann, bob, carl, dave, erin):
+    """The ledger is of the events alone: of two replies of one second with as much stake behind
+    each the lower id takes the half, and of an identity's two reactions of one second the
+    higher id is its newest, where each went by the order the store had kept them in."""
+    ask = ann.ask("which macro data?", T + 10)
+    rb = bob.sign(1, "FRED", [["e", ask["id"], "", "root", ann.pubkey]], T + 20)
+    rc = carl.sign(1, "ALFRED", [["e", ask["id"], "", "root", ann.pubkey]], T + 20)
+    plus, minus = erin.react(rc, at=T + 50), erin.react(rc, "-", at=T + 50)
+    events = [ask, grant(ann, 11 * UNIT), bounty(ann, ask, 10 * UNIT, T + 40),
+              *(grant(w, 3 * UNIT) for w in (dave, erin)),
+              *(stake(w, 3 * UNIT, T + 45) for w in (dave, erin)), dave.react(rb, at=T + 50)]
+    tied = max(plus, minus, key=lambda e: e["id"]) is plus
+    takes = min(rb, rc, key=lambda e: e["id"]) if tied else rb
+    for replies in ((rb, rc), (rc, rb)):
+        for reactions in ((plus, minus), (minus, plus)):
+            led = run([*events, *replies, *reactions], until=T + 8 * DAY - 1)
+            assert led.days[7]["replies"] == {takes["pubkey"]: 5_250_000}
+
+
 def test_a_days_split_sums_to_its_awards_and_their_top_up(ann, bob, carl, dave):
     said = [w.sign(1, f"{w.name} says", at=T) for w in (bob, carl, dave)]
     v1 = ann.topic("fred", "one two three " + " ".join(f"nostr:{nostr.note(e['id'])}"
@@ -303,6 +322,63 @@ def test_the_ledger_of_a_store_reads_the_versions_vouchs_answers_named(c, ann, b
         assert store.accept(c, e)[0]
     led = ledger.state(c, VOUCH.pubkey, T + DAY)
     assert not led.refused and led.earned == {bob.pubkey: 10_500_000}
+
+
+def test_the_ledger_reads_of_a_store_its_money_events_and_what_they_name(monkeypatch, ann, bob,
+                                                                         carl, dave, erin):
+    """OVERVIEW.md, "What the relay takes" (Ledger): the ledger reads a store's money events
+    and, of the rest, what they name, so it is the same ledger, of the same events read whole,
+    whether the store keeps 40 identities' versions, notes, comments and reactions that no
+    money event names or none, by the same steps of SQLite's VM from 40's as from one's (the
+    first puts an entry after the last an index is read to, a step). Whole, it reads the money,
+    a bounty's ask and its replies, and a version paid with the one it forks: a version only
+    backed or bought into and a note only cited are found by their rows."""
+    whole = []
+    event = store.event
+    monkeypatch.setattr(store, "event", lambda row: whole.append(row["id"]) or event(row))
+    first = ann.topic("fred", "a b c", at=T)
+    said = erin.sign(1, "I measured 40,000 a second", at=T)
+    paid_ = bob.topic("fred", f"a b X nostr:{nostr.note(said['id'])}", at=T + 1,
+                      more=[["e", first["id"], "", "fork"]])
+    backed = carl.topic("fred", "carl's take", at=T + 2)
+    ask, granted = asked(dave)
+    reply = erin.sign(1, "use FRED", [["e", ask["id"], "", "root", dave.pubkey]], T + 20)
+    second = dave.ask("and for filings?", T + 11)
+    left = carl.sign(1, "EDGAR", [["e", second["id"], "", "root", dave.pubkey]], T + 21)
+    b, expires = bounty(dave, ask, 100 * UNIT, T + 30), bounty(dave, second, 10 * UNIT, T + 31)
+    money = [granted, grant(dave, 11 * UNIT, T + 11), grant(carl, UNIT), grant(ann, UNIT),
+             stake(ann, UNIT, T + 12), b, expires, buy(carl, "fred", 2, T + 32),
+             back(carl, backed, T + 33), award(dave, b, paid_, 60 * UNIT, T + 40),
+             award(dave, b, reply, 40 * UNIT, T + 50)]
+    named = [first, said, paid_, backed, ask, reply, second, left, ann.react(left, at=T + 22)]
+
+    def unnamed(n):
+        for who in (Who(f"other {i}") for i in range(n)):
+            yield who.topic("fred", "another take", at=T + 100)
+            yield who.topic(f"topic of {who.name}", "x y z", at=T)
+            yield who.sign(1, "a note", at=T)
+            yield who.sign(1, "a reply to a note", [["e", said["id"], "", "root"]], T)
+            yield who.sign(1111, "a comment", [["A", f"30818:{ann.pubkey}:fred"]], T)
+            yield who.react(first, at=T)
+
+    def read(n):
+        c = stored([*named, *money, *unnamed(n)], [(ask, paid_)])
+        del whole[:]
+        steps = []
+        c.set_progress_handler(lambda: steps.append(1), 1)
+        led = ledger.state(c, VOUCH.pubkey, T + 8 * DAY)
+        c.set_progress_handler(None, 1)
+        return led, len(steps), set(whole)
+
+    led, _, read_whole = read(0)
+    assert not led.refused and led.backs["fred"] == {carl.pubkey: backed["id"]}
+    t = led.days[0]["topics"][0]
+    assert t["talkers"] == {erin.pubkey: 12_600_000} and set(t["holders"]) == {carl.pubkey}
+    assert set(t["editors"]) == {ann.pubkey, bob.pubkey}
+    assert led.days[0]["replies"] == {erin.pubkey: 42 * UNIT}
+    assert led.days[7]["replies"] == {carl.pubkey: 5_250_000}  # the half of the one left
+    assert read_whole == {e["id"] for e in (*money, paid_, first, ask, reply, second, left)}
+    assert read(40) == read(1) == (led, read(1)[1], read_whole)
 
 
 def test_the_version_shown_is_the_one_backed_by_the_most_shares_then_the_most_plus(c, ann, bob,

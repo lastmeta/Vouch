@@ -2,9 +2,10 @@
 granted by Vouch's key), stakes, shares in topics on a linear bonding curve, the version each
 shareholder backs, bounties on asks with their fee burned, each day's awards paid with their top-up
 of new VOUCH to the replies' authors and the versions' editors, talkers and holders, and what each
-address is owed out. A pure function of the events, the versions Vouch's answers named (the store's
-`served`) and the contract's deposits, so anyone can recompute it. Amounts are whole micro-VOUCH
-(UNIT a VOUCH), so every sum is exact."""
+address is owed out. A pure function of a store's events (of which it reads the money and what
+that names: World), the versions Vouch's answers named (the store's `served`) and the contract's
+deposits, so anyone can recompute it. Amounts are whole micro-VOUCH (UNIT a VOUCH), so every sum
+is exact."""
 import difflib
 import math
 import re
@@ -225,36 +226,79 @@ class Ledger:
 
 
 class World:
-    """The events the ledger reads, indexed: versions by id and topic, the conversation's notes
-    by id, asks, replies by thread, reactions by what they react to, and the versions each ask's
-    answer named."""
-    def __init__(self, events, served):
-        self.versions, self.topics, self.talk, self.replies = {}, defaultdict(list), {}, \
-            defaultdict(list)
-        self.reactions = defaultdict(list)
-        self.money = []
-        for e in events:
-            if e["kind"] in KINDS:
-                self.money.append(e)
-            elif e["kind"] == kb.WIKI:
-                self.versions[e["id"]] = e
-                self.topics[nostr.tag(e, "d") or ""].append(e)
-            elif e["kind"] in (1, kb.COMMENT):  # the conversation, which a version cites
-                self.talk[e["id"]] = e
-                if e["kind"] == 1 and (root := nostr.root(e)):
-                    self.replies[root].append(e)
-            elif e["kind"] == kb.REACTION and (es := nostr.tags(e, "e")):
-                self.reactions[es[-1][1]].append(e)
-        self.money.sort(key=lambda e: (e["created_at"], e["id"]))
-        self.served = defaultdict(set)  # ask -> versions its answer named
-        for ask, version in served:
-            self.served[ask].add(version)
-        self._words = {}
+    """What the ledger reads of a store: its money events, whole, and of the rest (the versions,
+    the conversation's notes and comments, reactions, the versions an ask's answer named) what
+    a money event names, each found in the store's indexes as the ledger comes to it, so an
+    event no money names is never read (OVERVIEW.md, "What the relay takes"). An event counts
+    hidden or not: a deletion request moves no money."""
+    def __init__(self, c):
+        self.c = c
+        self.money = [store.event(r) for r in c.execute(
+            f"select * from events where kind in ({','.join('?' * len(KINDS))})", tuple(KINDS))]
+        self._read, self._words = {}, {}
+
+    def _whole(self, id, *kinds):
+        """An event of one of these kinds by its id, read once; None when none is kept, one of
+        another kind not read."""
+        if (id, kinds) not in self._read:
+            row = self.c.execute("select * from events where id = ? and kind in"
+                                 f" ({','.join('?' * len(kinds))})", (id, *kinds)).fetchone()
+            self._read[id, kinds] = row and store.event(row)
+        return self._read[id, kinds]
+
+    def version(self, id):
+        """A topic's version, whole: one an award pays, or one such a version forks."""
+        return self._whole(id, kb.WIKI)
+
+    def note(self, id):
+        """A note or a comment of the conversation, whole: a bounty's ask, an award's reply."""
+        return self._whole(id, 1, kb.COMMENT)
+
+    def began(self, d):
+        """The date of a topic's oldest version, None when it has none: from the index of its
+        versions, none read."""
+        return self.c.execute("select min(created_at) from events where kind = ? and d = ?",
+                              (kb.WIKI, d)).fetchone()[0]
+
+    def dated(self, d, id):
+        """The date of a topic's version by its id, None when the topic has no such version:
+        its date from the head of its row, then its entry in the index of the topic's
+        versions, so no version is read, nor the pages its content and tags fill."""
+        row = self.c.execute(
+            "select created_at from events indexed by events_topic where kind = ? and d = ? and"
+            " created_at = (select created_at from events where id = ?) and id = ?",
+            (kb.WIKI, d, id, id)).fetchone()
+        return row and row["created_at"]
+
+    def author(self, id):
+        """Who wrote a note or a comment, None when none is kept: its row's own column."""
+        row = self.c.execute("select pubkey from events where id = ? and kind in (1, ?)",
+                             (id, kb.COMMENT)).fetchone()
+        return row and row["pubkey"]
+
+    def replies(self, ask):
+        """The kind 1 notes in an ask's thread (NIP-10: its id their root), the earliest first,
+        then by id: of the events that name it by an e tag, found by that tag's index."""
+        return [e for e in map(store.event, self.c.execute(
+            "select * from events where id in (select event from tags where name = 'e' and"
+            " value = ?) order by created_at, id", (ask,)))
+            if e["kind"] == 1 and nostr.root(e) == ask]
+
+    def reactions(self, id):
+        """Each reaction to an event (NIP-25, its last e tag), an identity's oldest first, then
+        by id: (who, when, whether it is a + or empty), from the reactions' index (db.py), no
+        reaction read."""
+        return self.c.execute("select pubkey, created_at, plus from events where target = ?"
+                              " order by pubkey, created_at, id", (id,)).fetchall()
+
+    def served(self, ask):
+        """The versions Vouch's answer to an ask named."""
+        return {v for (v,) in self.c.execute("select version from served where ask = ?", (ask,))}
 
     def parent(self, v):
         """The version v forks (NIP-54's fork marker on an e tag) in the same topic, if kept. An
         e tag's id is the hash of what it names, so v surely came after it."""
-        up = self.versions.get(nostr.marked(v, "fork"))
+        up = (fork := nostr.marked(v, "fork")) and self.version(fork)
         return up if up and nostr.tag(up, "d") == nostr.tag(v, "d") else None
 
     def authors(self, v):
@@ -286,19 +330,17 @@ class World:
                 id = nostr.decode(name)["id"]
             except (ValueError, KeyError):
                 continue
-            if e := self.talk.get(id):
-                out.append(e["pubkey"])
+            if who := self.author(id):
+                out.append(who)
         return out
 
 
-def compute(events, served, vouch, until, params=PARAMS, chain=None):
-    """The ledger from the events (any order; the money kinds, versions, the conversation's notes
-    and comments, reactions), the (ask, version) pairs Vouch's answers named and Vouch.sol's
-    deposits (chain), at time until: each deposit credited and each money event applied in time
-    order (a second's deposits first, events then by id) or refused, and each day from the
-    contract's first (with no chain, the first money event's) closed at its end, the last day so
-    far, not yet paid."""
-    w = World(events, served)
+def compute(w, vouch, until, params=PARAMS, chain=None):
+    """The ledger of a World, a store's events as the ledger reads them, and Vouch.sol's deposits
+    (chain), at time until: each deposit credited and each money event applied in time order (a
+    second's deposits first, events then by id) or refused, and each day from the contract's
+    first (with no chain, the first money event's) closed at its end, the last day so far, not
+    yet paid."""
     led = Ledger(params, vouch, until, chain)
     moves = sorted([(e["created_at"], 1, e["id"], e) for e in w.money] +
                    [(m.at, 0, i, m) for i, m in enumerate(chain.deposits if chain else ())])
@@ -341,13 +383,13 @@ def expire(led, w, day, end):
             continue
         del led.bounties[b.id]
         best, most = None, 0
-        for r in w.replies.get(b.ask, []):
+        for r in w.replies(b.ask):
             if r["pubkey"] in (b.by, led.vouch) or r["created_at"] >= due:
                 continue
-            plus = {}
-            for e in sorted(w.reactions.get(r["id"], []), key=lambda e: e["created_at"]):
-                if e["created_at"] < due and e["pubkey"] != r["pubkey"]:
-                    plus[e["pubkey"]] = e["content"] in ("+", "")
+            plus = {}  # each identity's newest reaction before then
+            for who, at, vote in w.reactions(r["id"]):
+                if at < due and who != r["pubkey"]:
+                    plus[who] = vote
             if (n := sum(led.staked[who] for who, ok in plus.items() if ok)) > most:
                 best, most = r, n
         half = b.left // 2 if best else 0
@@ -369,7 +411,7 @@ def close(led, w, day, final):
     for a in day.awards:
         top = math.floor(a.n * rate)
         split["minted"] += top
-        if version := w.versions.get(a.to):
+        if version := w.version(a.to):
             d = nostr.tag(version, "d") or ""
             t = topics.setdefault(d, {"topic": d, "awarded": 0, "paid": 0,
                                       **{r: defaultdict(int) for r in ROLES}})
@@ -377,7 +419,7 @@ def close(led, w, day, final):
             t["paid"] += a.n + top
             pay_version(led, w, version, a.n + top, a.at, t)
         else:
-            split["replies"][w.talk[a.to]["pubkey"]] += a.n + top
+            split["replies"][w.author(a.to)] += a.n + top
     split["topics"] = [{**t, **{r: by_most(t[r]) for r in ROLES}}
                        for _, t in sorted(topics.items())]
     split["replies"] = by_most(split["replies"])
@@ -470,7 +512,7 @@ def apply(led, w, e, day):
             return "a d tag names the topic, a shares tag how many, a whole number of at most" \
                    " 15 digits"
         supply = led.supply(d)
-        if not any(v["created_at"] <= t for v in w.topics.get(d, [])):
+        if (began := w.began(d)) is None or began > t:
             return f"no topic {d!r} yet"
         if kind == BUY:
             price = cost(supply, n, p.share_price)
@@ -488,12 +530,11 @@ def apply(led, w, e, day):
         led.history[d][who].append((t, led.shares[d][who]))
     elif kind == BACK:
         d, v = nostr.tag(e, "d"), nostr.tag(e, "e")
-        version = w.versions.get(v)
-        if not d or not version or nostr.tag(version, "d") != d or version["created_at"] > t:
+        if not d or (dated := w.dated(d, v)) is None or dated > t:
             return "a back names a topic by its d tag and a version of it by an e tag"
         led.backs[d][who] = v
     elif kind == BOUNTY:
-        ask = w.talk.get(nostr.tag(e, "e"))
+        ask = w.note(nostr.tag(e, "e"))
         if not ask or not kb.is_ask(ask) or ask["created_at"] > t:
             return "a bounty names an ask by its e tag"
         if ask["pubkey"] != who:
@@ -513,9 +554,9 @@ def apply(led, w, e, day):
             return "a bounty is awarded by whoever put it"
         if n is None or n <= 0 or n > b.left:
             return f"an award is a positive amount, at most the {decimal(b.left)} VOUCH left"
-        reply = w.talk.get(to)
+        reply = w.note(to)
         if not (reply and reply["kind"] == 1 and nostr.root(reply) == b.ask
-                and reply["pubkey"] != who) and not (to in w.served[b.ask] and to in w.versions):
+                and reply["pubkey"] != who) and not (to in w.served(b.ask) and w.version(to)):
             return "an award goes to a reply to the ask, or a version its answer named, by an" \
                    " e tag marked award"
         b.left -= n
@@ -545,19 +586,9 @@ def shown_split(split):
                        for t in split["topics"]]}
 
 
-def load(c):
-    """From a store: the events the ledger reads (every money event, hidden or not: a deletion
-    request moves no money; every version; the conversation's notes and comments; reactions) and
-    each (ask, version) Vouch's answers named."""
-    kinds = (*KINDS, kb.WIKI, 1, kb.COMMENT, kb.REACTION)
-    events = [store.event(r) for r in c.execute(
-        f"select * from events where kind in ({','.join('?' * len(kinds))})", kinds)]
-    return events, [(r["ask"], r["version"]) for r in c.execute("select ask, version from served")]
-
-
 def state(c, vouch, until=None, params=PARAMS, chain=None):
     """The ledger of a store's events (and chain's deposits) at until (now when none)."""
-    return compute(*load(c), vouch, int(time.time()) if until is None else until, params, chain)
+    return compute(World(c), vouch, int(time.time()) if until is None else until, params, chain)
 
 
 def refusal(c, e, vouch, now=None, params=PARAMS, chain=None):
@@ -568,9 +599,10 @@ def refusal(c, e, vouch, now=None, params=PARAMS, chain=None):
     now = int(time.time()) if now is None else now
     if abs(e["created_at"] - now) > TIMELY_S:
         return f"a money event is dated within {TIMELY_S // 60} minutes of now", None
-    events, served = load(c)
-    before = compute(events, served, vouch, now + TIMELY_S, params, chain)
-    after = compute([*events, e], served, vouch, now + TIMELY_S, params, chain)
+    w = World(c)
+    before = compute(w, vouch, now + TIMELY_S, params, chain)
+    w.money.append(e)  # what either names is read once
+    after = compute(w, vouch, now + TIMELY_S, params, chain)
     if why := after.refused.get(e["id"]):
         return why, None
     if set(after.refused) - set(before.refused):

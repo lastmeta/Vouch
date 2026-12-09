@@ -245,11 +245,11 @@ def as_published(reader, path, vouch, now=None):
     before now (day_end's) whose they are; None when none is."""
     params, on = reader.read(path)
     held = published(reader.url, reader.contract)
-    with db.connect(path) as c:
-        events, served = ledger.load(c)
     until = day_end(time.time() if now is None else now)
-    for _ in range(LOOKBACK_DAYS):
-        if totals(led := ledger.compute(events, served, vouch, until, params, on)) == held:
-            return led
-        until -= ledger.DAY
+    with db.connect(path) as c:
+        w = ledger.World(c)
+        for _ in range(LOOKBACK_DAYS):
+            if totals(led := ledger.compute(w, vouch, until, params, on)) == held:
+                return led
+            until -= ledger.DAY
     return None

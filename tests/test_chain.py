@@ -19,7 +19,7 @@ from eth_utils import keccak
 from vouch import admin, chain, cli, db, ledger
 from vouch import store as store_
 from vouch.ledger import AWARD, BOUNTY, DAY, GRANT, UNIT, WITHDRAW
-from conftest import VOUCH, Served, Who
+from conftest import VOUCH, Served, Who, stored
 
 FOUNDRY = Path.home() / ".foundry/bin"
 CONTRACTS = Path(__file__).resolve().parent.parent / "contracts"
@@ -231,7 +231,7 @@ def test_the_ledger_on_the_chain_credits_deposits_publishes_its_root_and_pays_cl
     events = [v, ask, b, ann.sign(AWARD, "", ledger.awarding(b, v, 100 * UNIT), T + 3030),
               bob.sign(WITHDRAW, "", ledger.withdrawing(on.id, address(bob), 100 * UNIT), D1 + 60),
               ann.sign(WITHDRAW, "", ledger.withdrawing(on.id, address(ann), 10 * UNIT), D1 + 70)]
-    led = ledger.compute(events, [(ask["id"], v["id"])], VOUCH.pubkey, D1 + 3600, params, on)
+    led = ledger.state(stored(events, [(ask, v)]), VOUCH.pubkey, D1 + 3600, params, on)
     assert not led.refused and (led.minted, led.burned) == (5 * UNIT, 10 * UNIT)  # top-up, fee
     at(url, D1 + 7200)
     assert chain.publish(url, contract, key(VOUCH), led)

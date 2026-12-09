@@ -1,5 +1,6 @@
 import hashlib
 import json
+import sqlite3
 import threading
 import time
 
@@ -7,7 +8,7 @@ import pytest
 import uvicorn
 from websockets.sync.client import connect
 
-from vouch import db, keys, nostr, server
+from vouch import db, keys, nostr, server, store
 from vouch.relay import MAX_MESSAGE
 
 
@@ -33,6 +34,20 @@ class Who:
 
 
 VOUCH = Who("vouch")
+
+
+def stored(events, served=()):
+    """A store in memory that keeps the events, in the order given, and the (ask, version) pairs
+    Vouch's answers named: what a ledger is computed of."""
+    c = sqlite3.connect(":memory:")
+    c.row_factory = sqlite3.Row
+    c.executescript(db.SCHEMA)
+    for e in events:
+        ok, why, _ = store.accept(c, e)
+        assert ok, why
+    c.executemany("insert into served values (?, ?, '', ?, 0)",
+                  [(ask["id"], n, v["id"]) for n, (ask, v) in enumerate(served)])
+    return c
 
 
 @pytest.fixture
