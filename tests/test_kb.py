@@ -158,6 +158,89 @@ def test_an_ask_reads_a_topics_versions_once_and_whole_only_the_one_it_names(
     assert many == few and many[2] == 1
 
 
+def shown_by_few(more, vote, ann, bob, carl, dave, erin):
+    """A topic's events, bob's version shown though carl's has the most + (it defers), dave's
+    a + its author took back (NIP-09) and one bob changed to a -, and another topic; each
+    version and reaction with the tags more before its own, the - saying vote."""
+    def react(who, to, content, at):
+        return who.sign(7, content, [*more, ["e", to["id"]], ["p", to["pubkey"]]], at)
+
+    bobs = bob.topic("fred-api", "FRED macro rates, daily series", at=T + 1, more=more)
+    yields = carl.topic("fred-api", "macro rates daily, yielding", at=T + 2, more=[
+        *more, ["a", f"30818:{bob.pubkey}:fred-api", "", "defer"], ["e", bobs["id"], "", "defer"]])
+    daves = dave.topic("fred-api", "daily macro rates as dave has them", at=T + 3, more=more)
+    taken_back = react(erin, daves, "+", T + 14)
+    return bobs, [
+        ann.topic("fred-api", "macro rates, an older take", at=T, more=more), bobs, yields, daves,
+        ann.topic("fred-api", "macro rates daily series", at=T + 4, more=more),
+        ann.topic("sec-edgar", "company filings, daily", at=T),
+        react(erin, bobs, "+", T + 10), react(carl, bobs, "", T + 11),
+        react(ann, daves, "+", T + 12), react(bob, daves, "+", T + 13), taken_back,
+        react(bob, daves, vote, T + 15), erin.sign(5, "", [["e", taken_back["id"]]], T + 16),
+        react(erin, yields, "+", T + 17), react(dave, yields, "+", T + 18),
+        react(ann, yields, "+", T + 19), react(bob, yields, "+", T + 20)]
+
+
+def test_an_ask_reads_what_a_topic_shows_from_the_indexes_whatever_its_events_hold(
+        tmp_path, monkeypatch, ann, bob, carl, dave, erin):
+    """OVERVIEW.md, "What the relay takes" (Versions): which version a topic shows is read
+    from the events' indexes, no event for it. A topic whose versions and reactions each hold
+    2,000 more tags, a reaction 20 KB of content, is named by the same version as one whose
+    events hold none, each of the two reads that find it an index's entries alone, unsorted,
+    and whole the ask reads the one version it names and no reaction."""
+    whole = []
+    event = store.event
+    monkeypatch.setattr(store, "event", lambda row: whole.append(row["kind"]) or event(row))
+
+    def asked(n):
+        path = tmp_path / f"{n}.db"
+        db.init(path)
+        bobs, events = shown_by_few([["t", f"tag{i}"] for i in range(n)], "-" * (1 + 10 * n),
+                                    ann, bob, carl, dave, erin)
+        with db.connect(path) as c:
+            kept(c, *events)
+        with db.connect(path) as c:
+            reads = []
+            c.set_trace_callback(reads.append)
+            assert kb.shown(c, "fred-api") == bobs["id"]
+            c.set_trace_callback(None)
+            plans = [r["detail"] for sql in reads for r in c.execute(f"explain query plan {sql}")]
+            assert len(plans) == 2 and all("USING COVERING INDEX" in p for p in plans), plans
+            del whole[:]
+            named = kb.match(c, "daily macro rates series")
+        assert [(t["topic"], t["version"]) for t in named] == [("fred-api", bobs["id"])]
+        return whole
+
+    assert asked(0) == asked(2000) == [kb.WIKI]
+
+
+def test_a_store_from_before_its_rows_said_what_a_topic_shows_has_them_filled(
+        tmp_path, ann, bob, carl, dave, erin):
+    """A store, or a backup put back, from before an event's row said whether a version defers
+    and what a reaction reacts to (the two indexes and three columns dropped, which is this
+    change's undo) has each filled as it is opened (db.init): what its topics show is what a
+    store that kept the same events shows."""
+    path = tmp_path / "events.db"
+    db.init(path)
+    bobs, events = shown_by_few([], "-", ann, bob, carl, dave, erin)
+    with db.connect(path) as c:
+        kept(c, *events)
+        rows = c.execute("select id, defers, target, plus from events order by id").fetchall()
+        c.executescript(
+            "drop index events_topic; drop index events_reactions;"
+            " alter table events drop column defers; alter table events drop column target;"
+            " alter table events drop column plus;"
+            " create index events_topic on events (kind, d, created_at, id) where d is not null")
+    db.init(path)
+    with db.connect(path) as c:
+        assert c.execute("select id, defers, target, plus from events order by id"
+                         ).fetchall() == rows
+        assert kb.shown(c, "fred-api") == bobs["id"]
+        assert kb.backing(c, [e["id"] for e in events[:5]]) == {
+            events[0]["id"]: 0, bobs["id"]: 2, events[2]["id"]: 4, events[3]["id"]: 1,
+            events[4]["id"]: 0}
+
+
 def test_the_topics_index_counts_each_versions_words_as_fts5_reads_them(c, ann, bob):
     """OVERVIEW.md, "What the relay takes" (Counts): the topics' index holds, right as a version
     is kept, a row for each different word of it with its count a column, the version's words a

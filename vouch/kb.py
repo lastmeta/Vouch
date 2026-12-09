@@ -1,7 +1,6 @@
 """The knowledge base (OVERVIEW.md): topics as NIP-54 articles, kind 30818, one version each
 identity writes; the version shown; an ask matched against the shown versions, by words and
 then by meaning (near.py), and answered by Vouch's own key; a topic's and a thread's views."""
-import json
 import math
 import time
 import unicodedata
@@ -10,7 +9,7 @@ from vouch import ledger, nostr, store
 
 WIKI = store.WIKI  # NIP-54's article
 COMMENT = 1111  # NIP-22's
-REACTION = 7  # NIP-25's
+REACTION = store.REACTION  # NIP-25's
 RELEVANT = 0.5  # by words alone, a topic is named when its BM25 score is at least this share of
 # the best match's
 MOST = 10  # topics an answer names at most
@@ -42,11 +41,6 @@ def is_ask(e):
     return e["kind"] == 1 and {"vouch", "ask"} <= ts
 
 
-def marked(e, marker):
-    """The id of the version e names with a NIP-54 marker (fork, defer) on an e tag, if any."""
-    return next((t[1] for t in nostr.tags(e, "e") if len(t) > 3 and t[3] == marker), None)
-
-
 def versions(c, d):
     """Every version of a topic, oldest first: each identity's current one and those it replaced,
     hidden ones left out."""
@@ -57,32 +51,29 @@ def versions(c, d):
 
 def backing(c, ids):
     """Each version's backers: the identities whose newest reaction to it (NIP-25, its last e tag)
-    is + (or empty, a like)."""
-    if not ids:
-        return {}
-    newest = {}
-    for r in c.execute(
-            "select e.* from events e join tags t on t.event = e.id where e.kind = ? and"
-            f" e.hidden_by is null and t.name = 'e' and t.value in ({','.join('?' * len(ids))})"
-            " order by e.created_at, e.id", (REACTION, *ids)):
-        e = store.event(r)
-        if es := nostr.tags(e, "e"):
-            newest[es[-1][1], e["pubkey"]] = e["content"] in ("+", "")
-    return {id: sum(liked for (v, _), liked in newest.items() if v == id) for id in ids}
+    is + (or empty, a like). Read from the reactions' index, no reaction itself (db.py)."""
+    newest = {}  # an identity's reactions to a version come oldest first, so its last is kept
+    for to, who, plus in c.execute(
+            f"select target, pubkey, plus from events where target in ({','.join('?' * len(ids))})"
+            " and hidden_by is null order by target, pubkey, created_at, id", ids):
+        newest[to, who] = plus
+    backers = dict.fromkeys(ids, 0)
+    for (to, _), plus in newest.items():
+        backers[to] += plus
+    return backers
 
 
 def shown(c, d, held=None):
     """The id of the version a topic shows, None when it shows none: the one backed by the most
     of its shares in the ledger held (ECONOMICS.md, "Shares in topics"); with none backed, of
     each identity's current version, one that does not defer to another (NIP-54), the one the
-    most identities reacted + to, ties to the newest. Read from each version's id and date and a
-    current one's tags, no version whole (OVERVIEW.md, "What the relay takes")."""
+    most identities reacted + to, ties to the newest. Read from the index of the topic's
+    versions and of the reactions to them, no event itself (OVERVIEW.md, "What the relay
+    takes")."""
     shares = held.backing(d) if held else {}
-    every = [{"id": r["id"], "created_at": r["created_at"], "current": r["tags"] is not None,
-              "defers": bool(r["tags"] and marked({"tags": json.loads(r["tags"])}, "defer"))}
-             for r in c.execute(
-                 "select id, created_at, case when superseded_by is null then tags end as tags"
-                 " from events where kind = ? and d = ? and hidden_by is null", (WIKI, d))]
+    every = c.execute(
+        "select id, created_at, superseded_by is null as current, defers from events"
+        " where kind = ? and d = ? and hidden_by is null", (WIKI, d)).fetchall()
     own = [v for v in every if shares.get(v["id"])]
     if not own:
         current = [v for v in every if v["current"]]
@@ -225,8 +216,8 @@ def topic(c, name, held=None):
                           "created_at": v["created_at"], "title": nostr.tag(v, "title") or d,
                           "summary": nostr.tag(v, "summary") or "", "current": v["current"],
                           "plus": plus[v["id"]], "shares": shares.get(v["id"], 0),
-                          "fork": marked(v, "fork"),
-                          "defer": marked(v, "defer")} for v in every],
+                          "fork": nostr.marked(v, "fork"),
+                          "defer": nostr.marked(v, "defer")} for v in every],
             "authors": len({v["pubkey"] for v in every}), "comments": comments}
 
 

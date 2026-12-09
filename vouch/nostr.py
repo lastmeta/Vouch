@@ -125,6 +125,12 @@ def address(e):
     return f"{e['kind']}:{e['pubkey']}:{tag(e, 'd') or ''}"
 
 
+def marked(e, marker):
+    """The id e names by an e tag with a marker (NIP-54's fork and defer, the ledger's bounty and
+    award), if any."""
+    return next((t[1] for t in tags(e, "e") if len(t) > 3 and t[3] == marker), None)
+
+
 def root(e):
     """The id of the thread a kind 1 note replies in (NIP-10): its e tag marked root, else (the
     older positional form) its first e tag; None for a note that starts one."""

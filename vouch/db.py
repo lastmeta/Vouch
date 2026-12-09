@@ -20,13 +20,23 @@ create table if not exists events (     -- each event accepted, whole (NIP-01), 
     d text,                             -- an addressable event's d tag ('' when none); else null
     superseded_by text,                 -- a replaceable or addressable event's newer version, null
                                         -- while it is the current one: every version is kept
-    hidden_by text                      -- the NIP-09 deletion request by its author that hides it
+    hidden_by text,                     -- the NIP-09 deletion request by its author that hides it
+    -- what store.derived reads of an event as it is kept (no comma in these comments: with one
+    -- SQLite fails to drop the last column and a test drops it to make a store from before)
+    defers integer,                     -- a topic's version: 1 when it defers to another's
+    target text,                        -- a reaction's: the event it reacts to
+    plus integer                        -- a reaction's: 1 when it is a + or empty
 );
 create index if not exists events_kind on events (kind, created_at);
 create index if not exists events_author on events (pubkey, kind, created_at);
 create index if not exists events_address on events (kind, pubkey, d) where d is not null;
--- a topic's versions, oldest first, found without reading any other topic's (kb.shown)
-create index if not exists events_topic on events (kind, d, created_at, id) where d is not null;
+-- a topic's versions, oldest first, found without reading any other topic's, and of each all
+-- that says which is shown, so none is read for it (kb.shown)
+create index if not exists events_topic on events (
+    kind, d, created_at, id, superseded_by, hidden_by, defers) where d is not null;
+-- the reactions to an event, each identity's oldest first, and each one's vote (kb.backing)
+create index if not exists events_reactions on events (
+    target, pubkey, created_at, id, plus, hidden_by) where target is not null;
 create table if not exists tags (       -- each single-letter tag's first value, for #x filters
     event text not null references events(id),
     name text not null,
@@ -112,10 +122,12 @@ def connect(path: Path):
 
 def init(path: Path):
     """The schema, and SQLite's write-ahead log, so a reader (the CHECK, prime's page, a backup)
-    never blocks the relay's writes nor they it; the mode is kept in the file. The topics' index
-    is made of the versions kept where it does not hold them (store.reindex)."""
+    never blocks the relay's writes nor they it; the mode is kept in the file. A store from
+    before has what its rows now say filled first (store.upgrade), and the topics' index is made
+    of the versions kept where it does not hold them (store.reindex)."""
     path.parent.mkdir(parents=True, exist_ok=True)
     with connect(path) as c:
         c.execute("pragma journal_mode = wal")
+        store.upgrade(c)
         c.executescript(SCHEMA)
         store.reindex(c)

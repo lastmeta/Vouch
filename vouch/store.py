@@ -13,6 +13,7 @@ MAX_WORDS = 1024  # words a search or an ask is matched on at most, each a seek 
 # each of its segments: Lucene's bound on a query's clauses (IndexSearcher.maxClauseCount)
 LATEST = 2**63 - 1  # the last second SQLite's integers hold: no event is dated past it
 WIKI = 30818  # NIP-54's article: the knowledge base's topics, searched apart too (kb.match)
+REACTION = 7  # NIP-25's
 # NLTK's English stop words (nltk_data, corpora/stopwords/english), the ones \w+ can yield: an
 # ask's question words (which, what, how, should) tell no topic apart
 STOP = set("""a about above after again against ain all am an and any are aren as at be because
@@ -54,10 +55,10 @@ def accept(c, e):
         " r.created_at >= ?)) limit 1",
         (e["pubkey"], e["id"], nostr.address(e) if versioned else None,
          e["created_at"])).fetchone()
-    cur = c.execute("insert into events values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    cur = c.execute("insert into events values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (e["id"], e["pubkey"], e["created_at"], e["kind"],
                      json.dumps(e["tags"], ensure_ascii=False), e["content"], e["sig"], d, newer,
-                     hidden and hidden["id"]))
+                     hidden and hidden["id"], *derived(e)))
     c.executemany("insert into tags values (?, ?, ?)",
                   [(e["id"], t[0], t[1]) for t in e["tags"] if len(t[0]) == 1 and len(t) > 1])
     title, text = searched(e, d)
@@ -68,6 +69,39 @@ def accept(c, e):
     if e["kind"] == 5:
         hide(c, e)
     return True, "", True
+
+
+def derived(e):
+    """(defers, target, plus) as an event's row keeps them (db.py), each None where its kind has
+    none: whether a topic's version yields to another's (NIP-54's defer marker); the event a
+    reaction reacts to, its last e tag (NIP-25), when that is an id, and whether it is a + or
+    empty, a like."""
+    if e["kind"] == WIKI:
+        return int(bool(nostr.marked(e, "defer"))), None, None
+    if e["kind"] == REACTION:
+        to = nostr.tags(e, "e")[-1:]
+        return (None, to[0][1] if to and nostr.HEX64.fullmatch(to[0][1]) else None,
+                int(e["content"] in ("+", "")))
+    return None, None, None
+
+
+def upgrade(c):
+    """A store, or a backup put back, from before an event's row said what derived reads of it:
+    the columns added and each version's and reaction's filled, all or none of it kept, and the
+    index of a topic's versions dropped, for db.SCHEMA to make with them."""
+    columns = [r["name"] for r in c.execute("pragma table_info(events)")]
+    if not columns or "defers" in columns:
+        return
+    c.execute("begin")
+    for column in ("defers integer", "target text", "plus integer"):
+        c.execute(f"alter table events add column {column}")
+    c.execute("drop index if exists events_topic")
+    for (row,) in c.execute("select rowid from events where kind in (?, ?)",
+                            (WIKI, REACTION)).fetchall():
+        r = c.execute("select * from events where rowid = ?", (row,)).fetchone()
+        c.execute("update events set defers = ?, target = ?, plus = ? where rowid = ?",
+                  (*derived(event(r)), row))
+    c.execute("commit")
 
 
 def searched(e, d):

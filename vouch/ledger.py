@@ -254,7 +254,7 @@ class World:
     def parent(self, v):
         """The version v forks (NIP-54's fork marker on an e tag) in the same topic, if kept. An
         e tag's id is the hash of what it names, so v surely came after it."""
-        up = self.versions.get(kb.marked(v, "fork"))
+        up = self.versions.get(nostr.marked(v, "fork"))
         return up if up and nostr.tag(up, "d") == nostr.tag(v, "d") else None
 
     def authors(self, v):
@@ -505,7 +505,7 @@ def apply(led, w, e, day):
         led.burned += fee
         led.bounties[e["id"]] = Bounty(e["id"], who, ask["id"], t, n)
     elif kind == AWARD:
-        b, to, n = led.bounties.get(kb.marked(e, "bounty")), kb.marked(e, "award"), \
+        b, to, n = led.bounties.get(nostr.marked(e, "bounty")), nostr.marked(e, "award"), \
             amount(nostr.tag(e, "amount"))
         if not b or t >= b.at + p.bounty_days * DAY:
             return "an award names an open bounty by an e tag marked bounty"
