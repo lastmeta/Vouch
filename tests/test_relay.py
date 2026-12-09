@@ -635,14 +635,23 @@ def test_a_reqs_stored_events_are_read_a_page_at_a_time_as_their_reader_takes_th
 
 def test_a_page_is_the_first_of_its_ids_events_till_they_hold_its_bytes(c, ann):
     """store.page reads by id, in the ids' order, and stops at the event that brings what it
-    holds to its bytes, UTF-8's, of content and tags; an id that names no event, or one hidden
-    since, is passed over."""
-    made = [ann.sign(1, "\u00e9" * 500, at=n) for n in range(5)]  # 1,002 bytes each
-    for e in made:
+    holds to its bytes, those JSON writes its content and tags in, as an answer and a REQ's
+    EVENT say them: a quote, a backslash and a line break in 2, another control character in
+    6, where it counted each as the store keeps it, in 1; an id that names no event, or one
+    hidden since, is passed over."""
+    made = [ann.sign(1, "\u00e9\x01\"\n" * 100, at=n) for n in range(5)]  # 1,204 bytes each as
+    for e in made:  # JSON writes it, 502 as the store keeps it
         assert store.accept(c, e)[2]
     ids = [e["id"] for e in made]
-    assert store.page(c, ids, 2004) == (made[:2], ids[2:])
-    assert store.page(c, ids, 2005) == (made[:3], ids[3:])
+    assert store.page(c, ids, 2408) == (made[:2], ids[2:])
+    assert store.page(c, ids, 2409) == (made[:3], ids[3:])
+    every = "".join(map(chr, range(128))) + "\u00e9\u2028\uffff\U0001f600"  # all JSON escapes
+    odd = [ann.sign(1, every, [["t", every]]), ann.sign(1, "after it")]
+    for e in odd:
+        assert store.accept(c, e)[2]
+    said = sum(len(json.dumps(odd[0][k], ensure_ascii=False).encode()) for k in ("content", "tags"))
+    assert store.page(c, [e["id"] for e in odd], said) == (odd[:1], [odd[1]["id"]])
+    assert store.page(c, [e["id"] for e in odd], said + 1) == (odd, [])
     assert store.page(c, ids, 1) == (made[:1], ids[1:])
     assert store.page(c, ids, 10**9) == (made, []) and store.page(c, [], 1) == ([], [])
     assert store.accept(c, ann.sign(5, "", [["e", ids[0]]]))[2]

@@ -401,13 +401,15 @@ def ids(c, f):
 def page(c, ids, most):
     """(events, the ids left): the first of ids' events, in their order, read till they hold
     most bytes of content and tags, the one that passes it the last: a filter's are read by its
-    ids as their reader takes them (relay.Connection.handle), never whole. One hidden since it
-    was found is left out."""
+    ids as their reader takes them (relay.Connection.handle), never whole. The bytes are those
+    JSON writes them in, as their reader is sent them: the tags' as kept (accept), the
+    content's by SQLite's json_quote, which escapes what json.dumps does, ensure_ascii off,
+    each in as many bytes. One hidden since it was found is left out."""
     got, held, n = [], 0, 0
     for n, id in enumerate(ids, 1):
-        if row := c.execute("select *, length(cast(content as blob)) + length(cast(tags as blob))"
-                            " as bytes from events where id = ? and hidden_by is null",
-                            (id,)).fetchone():
+        if row := c.execute("select *, length(cast(json_quote(content) as blob)) +"
+                            " length(cast(tags as blob)) as bytes from events where id = ? and"
+                            " hidden_by is null", (id,)).fetchone():
             got.append(event(row))
             held += row["bytes"]
             if held >= most:

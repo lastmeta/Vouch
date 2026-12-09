@@ -244,9 +244,11 @@ bounds (`limitation`) and a refusal says why by NIP-01's prefix.
   of the index of a topic's versions, and its author, title and summary, read of its row's
   head, so no version but the one shown is read whole; a page is at most 500 lines and 1 MiB
   of the tags they are read of. `versions_count` says how many the topic holds in all, and
-  `authors` how many identities wrote them. A page's 1 MiB is of its events as the store keeps
-  them, so a body holds more where JSON writes a character in more bytes: 6.4 MB of comments
-  of control characters, each written in 6. Planned: a page counted as JSON writes it.
+  `authors` how many identities wrote them. A page's 1 MiB, a `REQ`'s too, is of its events'
+  content and tags as JSON writes them, a control character in 6 bytes where the store keeps
+  it in 1, so a body is as big whatever its events hold. Over `/mcp` an answer is that JSON
+  as a text, its every quote and backslash escaped once more: at most twice what `/api`
+  answers, 2.2 MB of comments of quotes.
 
 ## Where it runs
 

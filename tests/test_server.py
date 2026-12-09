@@ -92,16 +92,18 @@ def test_a_topic_published_then_asked_for_by_text_by_event_and_read(api, ann, bo
 
 def test_a_search_and_a_thread_are_answered_a_page_at_a_time(api, tmp_path, ann, bob):
     """An answer is one body, so it holds a page of what it lists (OVERVIEW.md, "What the relay
-    takes"): at most 500 events, 1 MiB of them and the one that passes it, and next, the cursor
-    the same call reads on with, where a search answered up to 500 events of 128 KB whole and a
-    thread every reply that names its root. A thread's replies are the notes whose root it is
-    (NIP-10), found in their index, as the ledger finds a bounty's."""
+    takes"): at most 500 events, 1 MiB of them as JSON writes them, a control character in 6
+    bytes, and the one that passes it, and next, the cursor the same call reads on with, where
+    a search answered up to 500 events of 128 KB whole and a thread every reply that names its
+    root. A thread's replies are the notes whose root it is (NIP-10), found in their index, as
+    the ledger finds a bounty's."""
     at = 1_700_000_000
     ask, other = ann.ask("which pin for a hinge?", at), ann.sign(1, "another thread", at=at)
 
     def reply(n, words):
         return bob.sign(1, words, [["e", ask["id"], "", "root", ann.pubkey]], at + 1 + n)
-    fat = [reply(n, f"needle {n} " + "x" * 120_000) for n in range(12)]
+    fat = [reply(n, f"needle {n} " + ("x" * 120_000 if n % 2 else "\x01" * 20_000))  # 120 KB
+           for n in range(12)]  # each as JSON writes it
     small = [reply(100 + n, f"thimble {n}") for n in range(505)]
     aside = bob.sign(1, "thimble aside", [["e", other["id"], "", "root"], ["e", ask["id"]]], at)
     with db.connect(tmp_path / "events.db") as c:
@@ -149,15 +151,16 @@ def test_a_topic_is_answered_a_page_of_its_versions_and_one_of_its_comments(
         api, tmp_path, bob, carl):
     """A topic's read is one body too (OVERVIEW.md, "What the relay takes"): a page of its
     versions' lines, at most 500 and 1 MiB of the tags they are read of, and one of its comments,
-    at most 500 and 1 MiB of them, each cut on its own, with how many versions it holds in all;
-    next, the cursor that reads both on, where a read answered every comment on it whole and
-    read its every version whole."""
+    at most 500 and 1 MiB of them as JSON writes them, a control character in 6 bytes, each cut
+    on its own, with how many versions it holds in all; next, the cursor that reads both on,
+    where a read answered every comment on it whole and read its every version whole."""
     at, long = 1_700_000_000, "steel " * 20_000
     fat = [Who(f"writer {n}").topic("hinge-pins", "a page", summary=long, at=at + n)
            for n in range(12)]
     small = [bob.topic("hinge-pins", f"bob's {n}", at=at + 100 + n) for n in range(505)]
     said = [carl.sign(1111, text, [["A", nostr.address(small[0])]], at + 1000 + n)
-            for n, text in enumerate(["x" * 120_000] * 12 + ["one", "two", "three"])]
+            for n, text in enumerate(["x" * 120_000, "\x01" * 20_000] * 6  # each 120 KB as JSON
+                                     + ["one", "two", "three"])]  # writes it
     with db.connect(tmp_path / "events.db") as c:
         for e in (*fat, *small, *said):
             assert store.accept(c, e)[2]
