@@ -60,20 +60,69 @@ def accept(c, e):
                      hidden and hidden["id"]))
     c.executemany("insert into tags values (?, ?, ?)",
                   [(e["id"], t[0], t[1]) for t in e["tags"] if len(t[0]) == 1 and len(t) > 1])
-    title = " ".join([(d or "").replace("-", " ")] + [
-        t[1] for t in e["tags"] if t[0] in ("title", "summary") and len(t) > 1])
-    text = unlinked(e["content"])
-    for table in ("words", "topic_words") if e["kind"] == WIKI else ("words",):
-        c.execute(f"insert into {table} (rowid, title, content) values (?, ?, ?)",
-                  (cur.lastrowid, title, text))
+    title, text = searched(e, d)
+    c.execute("insert into words (rowid, title, content) values (?, ?, ?)",
+              (cur.lastrowid, title, text))
     if e["kind"] == WIKI:
-        # FTS5 writes its totals at a sync, a commit's or a savepoint's (fts5SavepointMethod):
-        # one here, so an ask in this transaction weighs by them as of this version (kb.totals)
-        c.execute("savepoint version")
-        c.execute("release version")
+        index(c, cur.lastrowid, title, text)
     if e["kind"] == 5:
         hide(c, e)
     return True, "", True
+
+
+def searched(e, d):
+    """(title, content) as an event's words are searched: its d, title and summary, and its
+    content without its links' targets."""
+    title = " ".join([(d or "").replace("-", " ")] + [
+        t[1] for t in e["tags"] if t[0] in ("title", "summary") and len(t) > 1])
+    return title, unlinked(e["content"])
+
+
+def tokenized(c, title, content):
+    """A title and a content read by FTS5's porter tokenizer, as words holds them, into a one-row
+    index of the connection's own: temp.one_terms then holds each stem, a column that holds it
+    and how many times."""
+    c.execute("create virtual table if not exists temp.one"
+              " using fts5(title, content, content='', tokenize='porter unicode61')")
+    c.execute("create virtual table if not exists temp.one_terms using fts5vocab(temp, one, col)")
+    c.execute("insert into temp.one (one) values ('delete-all')")
+    c.execute("insert into temp.one (rowid, title, content) values (1, ?, ?)", (title, content))
+
+
+def stems(c, text):
+    """The distinct stems FTS5's porter tokenizer makes of a text, as the indexes hold words."""
+    tokenized(c, "", text)
+    return [term for (term,) in c.execute("select term from temp.one_terms")]
+
+
+def index(c, row, title, content):
+    """A topic's version, by its row, into the topics' index (db.py, kb.match): a row for each
+    of its stems a column, with its count, its words a column, and the totals with them; each
+    row written by SQLite from FTS5's count, none through Python."""
+    tokenized(c, title, content)
+    c.execute("insert into topic_terms select term, ?, col = 'content', cnt from temp.one_terms",
+              (row,))
+    words = dict(c.execute("select col, sum(cnt) from temp.one_terms group by col"))
+    words = [words.get(col, 0) for col in ("title", "content")]
+    c.execute("insert into topic_lengths values (?, ?, ?)", (row, *words))
+    c.execute("update topic_totals set docs = docs + 1, title = title + ?, content = content + ?",
+              words)
+
+
+def reindex(c):
+    """The topics' index made again of the versions kept, where it does not hold as many: a
+    store, or a backup put back, from before it was these tables (FTS5's then, topic_words,
+    dropped)."""
+    kept = c.execute("select count(*) from events where kind = ?", (WIKI,)).fetchone()[0]
+    if kept == c.execute("select docs from topic_totals").fetchone()[0]:
+        return
+    c.execute("drop table if exists topic_words")
+    c.execute("delete from topic_terms")
+    c.execute("delete from topic_lengths")
+    c.execute("update topic_totals set docs = 0, title = 0, content = 0")
+    for (row,) in c.execute("select rowid from events where kind = ?", (WIKI,)).fetchall():
+        r = c.execute("select * from events where rowid = ?", (row,)).fetchone()
+        index(c, row, *searched(event(r), r["d"]))
 
 
 def hide(c, request):

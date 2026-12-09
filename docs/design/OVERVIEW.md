@@ -87,10 +87,11 @@ normalized as NIP-54 says. Content is Djot, as NIP-54 sets.
 Vouch's relay answers each ask it receives:
 
 1. **Match**, in the two stages search engines use. By words: the ask's words against the shown
-   versions of the topics, by BM25F over SQLite's FTS5 index (NIP-50): Lucene's BM25, its IDF never
-   below zero, a word in a topic's name, title or summary counting five of one in its body, each
-   holding at least two of the ask's words, or all of a shorter ask's (Lucene's
-   `minimum_should_match`, so one word in common names nothing). Then by meaning: of the 30 best
+   versions of the topics, by BM25F over the topics' own index, their words stemmed as SQLite's
+   FTS5 stems the search's (NIP-50): Lucene's BM25, its IDF never below zero, a word in a
+   topic's name, title or summary counting five of one in its body, each holding at least two
+   of the ask's words, or all of a shorter ask's (Lucene's `minimum_should_match`, so one word
+   in common names nothing). Then by meaning: of the 30 best
    by words, those whose nearness to the ask is at least 0.64, nearest first, the nearness the
    cosine of the ask's and the version's embeddings by a small model run on the relay's own box
    (`vouch/near.py`: BAAI/bge-small-en-v1.5, each version's vector kept in the store). Words
@@ -138,10 +139,13 @@ bounds (`limitation`) and a refusal says why by NIP-01's prefix.
   is shown: each one's id and date and a current one's tags, found by the topic's name, once an
   ask for each topic its words match. Whole, it reads the versions it weighs by meaning alone,
   30 at most.
-- **Lengths**: BM25 weighs a word by its version's length against the mean of them all, and
-  FTS5 keeps both as it indexes a version: its words a column, and the totals. An ask reads
-  those, a row for each version it scores and one for the totals, and counts no version's
-  words.
+- **Counts**: BM25 weighs a word by how many times a version holds it, and by the version's
+  length against the mean of them all. The topics' index keeps each as a version is kept, as a
+  search engine's does (Lucene's postings hold a term's frequency in each document): a row
+  for each different word of a version with its count, the version's words, and the totals.
+  An ask reads a row for each version that holds one of its words, one for each version it
+  scores and one for the totals, and counts nothing, however many times a version holds a
+  word. Every version kept is in the index, a superseded one too.
 - **Writes**: an address's bucket (a token bucket) holds 30 events and gets one back each
   minute: an agent writes in a burst, an ask, its replies and reactions, and what the rate
   bounds is what is kept for good, 1,440 events a day. Past it an event is refused

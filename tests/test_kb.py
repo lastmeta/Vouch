@@ -158,45 +158,85 @@ def test_an_ask_reads_a_topics_versions_once_and_whole_only_the_one_it_names(
     assert many == few and many[2] == 1
 
 
-def test_a_versions_lengths_and_the_totals_are_read_as_fts5_kept_them(c, ann, bob):
-    """OVERVIEW.md, "What the relay takes" (Lengths): BM25's lengths are read as FTS5 kept them
-    indexing each version, in the transaction that wrote it too, and are what counting every
-    word kept gives: a column left empty, another script's words, a count past one and two
-    bytes of a varint, a version superseded and one hidden."""
+def test_the_topics_index_counts_each_versions_words_as_fts5_reads_them(c, ann, bob):
+    """OVERVIEW.md, "What the relay takes" (Counts): the topics' index holds, right as a version
+    is kept, a row for each different word of it with its count a column, the version's words a
+    column and the totals, and each is what counting every occurrence in FTS5's index of the
+    same texts (words) gives: a column left empty, another script's words, counts of 300 and
+    20,000, a version superseded and one hidden; a note's words are no topic's."""
     hidden = bob.topic("москва", "Москва ウィキペディア 日本語 rates", at=T + 1)
     kept(c, ann.topic("fred-api", "an older view", at=T), ann.topic("fred-api", "rates " * 300,
                                                                     at=T + 2),
          hidden, bob.sign(5, "", [["e", hidden["id"]]], T + 3), ann.topic("empty", "", at=T + 4),
          bob.sign(1, "a note's words are no topic's"), ann.topic("long", "w " * 20000, at=T + 5))
     rows = [r["rowid"] for r in c.execute("select rowid from events where kind = ?", (kb.WIKI,))]
-    read = kb.totals(c), {row: kb.length(c, row) for row in rows}  # before any other statement
-    c.execute("create virtual table temp.counted using fts5vocab(main, topic_words, instance)")
+    held = {}
+    for term, row, col, n in c.execute("select * from topic_terms"):
+        held.setdefault((term, row), dict.fromkeys(kb.FIELDS, 0))[kb.COLUMNS[col]] = n
+    read = kb.totals(c), {row: kb.length(c, row) for row in rows}
+    c.execute("create virtual table temp.counted using fts5vocab(main, words, instance)")
     counted = {}
-    for row, col, n in c.execute("select doc, col, count(*) from temp.counted group by doc, col"):
-        counted.setdefault(row, dict.fromkeys(kb.FIELDS, 0))[col] = n
-    assert sorted(n["content"] for n in counted.values()) == [0, 3, 4, 300, 20000]
-    assert read == ((5, {col: sum(n[col] for n in counted.values()) for col in kb.FIELDS}),
-                    counted)
+    for term, row, col, n in c.execute(
+            "select term, doc, col, count(*) from temp.counted group by term, doc, col"):
+        if row in rows:
+            counted.setdefault((term, row), dict.fromkeys(kb.FIELDS, 0))[col] = n
+    assert held == counted and len({row for _, row in held}) == 5
+    lengths = {row: {col: sum(n[col] for (_, at), n in counted.items() if at == row)
+                     for col in kb.FIELDS} for row in rows}
+    assert sorted(n["content"] for n in lengths.values()) == [0, 3, 4, 300, 20000]
+    assert read == ((5, {col: sum(n[col] for n in lengths.values()) for col in kb.FIELDS}),
+                    lengths)
 
 
-def test_an_ask_takes_the_same_steps_whatever_words_the_other_versions_hold(tmp_path, ann, bob):
-    """OVERVIEW.md, "What the relay takes" (Lengths): a version an ask does not score, a
-    superseded one of the topic it names or another topic's, costs it the same steps of SQLite's
-    VM holding 3 words or 3,000."""
+def test_an_ask_takes_the_same_steps_however_many_words_a_version_holds(tmp_path, ann, bob):
+    """OVERVIEW.md, "What the relay takes" (Counts): a version costs an ask the same steps of
+    SQLite's VM whether it holds 3 words or 3,000, the ask's own among them: the version it
+    names, a superseded one of that topic and another topic's."""
     def steps(n):
         path = tmp_path / f"{n}.db"
         db.init(path)
         with db.connect(path) as c:
-            kept(c, ann.topic("fred-api", "filler " * n, at=T),
-                 ann.topic("fred-api", "daily macro rates", at=T + 1),
-                 bob.topic("sec-edgar", "filings " * n, at=T + 2))
+            kept(c, ann.topic("fred-api", "filler rates " * n, at=T),
+                 ann.topic("fred-api", "daily macro rates " * n, at=T + 1),
+                 bob.topic("sec-edgar", "filings macro " * n, at=T + 2))
         with db.connect(path) as c:
             took = []
             c.set_progress_handler(lambda: took.append(1), 1)
             assert [t["topic"] for t in kb.match(c, "daily macro rates")] == ["fred-api"]
         return len(took)
 
-    assert steps(3000) == steps(3)
+    assert steps(1000) == steps(1)
+
+
+def test_a_store_from_before_the_topics_index_has_it_made_of_its_versions(tmp_path, ann, bob):
+    """A store, or a backup put back, from before the topics' index was the relay's own tables
+    (FTS5's then, topic_words) has it made of the versions it keeps as it is opened (db.init),
+    and FTS5's dropped."""
+    def index(c):
+        return [[tuple(r) for r in c.execute(f"select * from {table} order by 1, 2")]
+                for table in ("topic_terms", "topic_lengths", "topic_totals")]
+
+    path = tmp_path / "events.db"
+    db.init(path)
+    with db.connect(path) as c:
+        hidden = bob.topic("yahoo", "daily prices", at=T + 3)
+        kept(c, ann.topic("fred-api", "an older view", at=T),
+             ann.topic("fred-api", "daily macro rates", title="FRED API", at=T + 1),
+             bob.topic("sec-edgar", "company filings, daily", at=T + 2), hidden,
+             bob.sign(5, "", [["e", hidden["id"]]], T + 4), bob.sign(1, "a note of daily rates"))
+        was = index(c)
+        assert was[2] == [(4, 14, 11)]
+        c.executescript(
+            "delete from topic_terms; delete from topic_lengths;"
+            " update topic_totals set docs = 0, title = 0, content = 0;"
+            " create virtual table topic_words using fts5 (title, content, content='',"
+            " tokenize='porter unicode61')")
+    db.init(path)
+    with db.connect(path) as c:
+        assert index(c) == was
+        assert not c.execute(
+            "select 1 from sqlite_master where name like 'topic_words%'").fetchall()
+        assert [t["topic"] for t in kb.match(c, "daily macro rates")] == ["fred-api"]
 
 
 def test_an_answer_names_each_topic_at_least_half_the_bests_score_best_first(c, ann):

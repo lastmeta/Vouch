@@ -20,6 +20,7 @@ COVER = 2  # a topic holds at least this many of the ask's words, or all of a sh
 K1, B = 1.2, 0.75  # BM25's textbook defaults, Lucene's
 FIELDS = {"title": 5.0, "content": 1.0}  # BM25F: a word in a topic's name, title or summary counts
 # five of one in its body
+COLUMNS = tuple(FIELDS)  # as the topics' index numbers them (db.py, topic_terms)
 
 
 def normalize(name):
@@ -104,24 +105,21 @@ def card(v, score=None):
 
 def match(c, text, held=None, near=None):
     """The topics that answer an ask, best first, at most MOST. By words: the shown versions (by
-    the ledger held), each holding at least COVER of the ask's words, scored by BM25F over FTS5's
-    own index (fts5vocab; a version's length and the totals as FTS5 keeps them), with Lucene's
-    IDF, which stays above zero where FTS5's own bm25 sets a word in over half the topics to
-    nearly nothing, so a small knowledge base of related topics ranked by noise. Then by
-    meaning, as the relay does: near (near.named) keeps, of the CONSIDERED best by words, those
-    near the ask in meaning, nearest first, each one's score its nearness. With no near (a test,
-    the simulation, whose words are made up), words alone: those scoring at least RELEVANT of
-    the best's."""
-    if not (said := stems(c, " ".join(store.words(text)))):
+    the ledger held), each holding at least COVER of the ask's words, scored by BM25F over the
+    topics' index (db.py: a row for each version that holds a word, with its count; a version's
+    length and the totals), with Lucene's IDF, which stays above zero where FTS5's own bm25 sets
+    a word in over half the topics to nearly nothing, so a small knowledge base of related
+    topics ranked by noise. Then by meaning, as the relay does: near (near.named) keeps, of the
+    CONSIDERED best by words, those near the ask in meaning, nearest first, each one's score its
+    nearness. With no near (a test, the simulation, whose words are made up), words alone: those
+    scoring at least RELEVANT of the best's."""
+    if not (said := store.stems(c, " ".join(store.words(text)))):
         return []
-    c.execute("create virtual table if not exists temp.topic_terms"
-              " using fts5vocab(main, topic_words, instance)")
-    marks = ",".join("?" * len(said))
     tf = {}  # rowid -> term -> column -> count
-    for row, term, col, n in c.execute(
-            f"select doc, term, col, count(*) from temp.topic_terms where term in ({marks})"
-            " group by doc, term, col", said):
-        tf.setdefault(row, {}).setdefault(term, {})[col] = n
+    for term, row, col, n in c.execute(
+            f"select term, doc, col, n from topic_terms where term in ({','.join('?' * len(said))})"
+            " order by term, doc, col", said):
+        tf.setdefault(row, {}).setdefault(term, {})[COLUMNS[col]] = n
     if not tf:
         return []
     docs, total = totals(c)
@@ -152,45 +150,17 @@ def match(c, text, held=None, near=None):
     return [card(store.get(c, id), s) for s, id in ranked[:MOST] if s >= RELEVANT * best]
 
 
-def varints(blob):
-    """The numbers in a blob of SQLite's varints, as FTS5 writes its sizes (fts5_varint.c): 7
-    bits a byte, the high bit set on all but a number's last. A count of words never reaches a
-    ninth byte, which would hold 8."""
-    out, n = [], 0
-    for byte in blob:
-        n = n << 7 | byte & 0x7f
-        if byte < 0x80:
-            out.append(n)
-            n = 0
-    return out
-
-
 def length(c, row):
-    """The words in each column of a version, by its row, as FTS5 kept them indexing it
-    (fts5_storage.c, sqlite3Fts5StorageIndexInsert: topic_words_docsize), where counting them
-    reads every word of every version kept (OVERVIEW.md, "What the relay takes")."""
-    sz = c.execute("select sz from topic_words_docsize where id = ?", (row,)).fetchone()[0]
-    return dict(zip(FIELDS, varints(sz)))
+    """The words in each column of a version, by its row, as the topics' index keeps them."""
+    return dict(c.execute("select title, content from topic_lengths where doc = ?",
+                          (row,)).fetchone())
 
 
 def totals(c):
     """(the versions the topics' index holds, the words in each column of them all), a
-    superseded or hidden one's too, as FTS5 keeps them: its averages record, row 1 of
-    topic_words_data, written at a sync (fts5StorageSaveTotals), which store.accept has it
-    make as each version is kept."""
-    block = c.execute("select block from topic_words_data where id = 1").fetchone()[0]
-    docs, *words = varints(block)
+    superseded or hidden one's too."""
+    docs, *words = c.execute("select docs, title, content from topic_totals").fetchone()
     return docs, dict(zip(FIELDS, words))
-
-
-def stems(c, text):
-    """The distinct stems FTS5's porter tokenizer makes of the text, as the index holds words."""
-    c.execute("create virtual table if not exists temp.ask"
-              " using fts5(x, tokenize='porter unicode61')")
-    c.execute("create virtual table if not exists temp.ask_terms using fts5vocab(temp, ask, row)")
-    c.execute("delete from temp.ask")
-    c.execute("insert into temp.ask values (?)", (text,))
-    return [t for (t,) in c.execute("select term from temp.ask_terms")]
 
 
 def answer_text(topics):

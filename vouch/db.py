@@ -6,6 +6,8 @@ import sqlite3
 from contextlib import contextmanager
 from pathlib import Path
 
+from vouch import store
+
 SCHEMA = """
 create table if not exists events (     -- each event accepted, whole (NIP-01), never deleted
     id text primary key,
@@ -34,10 +36,28 @@ create index if not exists tags_value on tags (name, value);
 -- NIP-50's search: title (an article's d, title and summary tags) and content, stemmed, BM25
 create virtual table if not exists words using fts5 (
     title, content, content='', tokenize='porter unicode61');
--- the same of the topics' versions (kind 30818) alone, so the knowledge base's words weigh an ask's
--- match, not the conversation's
-create virtual table if not exists topic_words using fts5 (
-    title, content, content='', tokenize='porter unicode61');
+-- the topics' index (kb.match), of their versions (kind 30818) alone, so the knowledge base's words
+-- weigh an ask's match, not the conversation's: each different word of a version, stemmed as words
+-- holds it, and how many times a column holds it, as a search engine's postings keep a term's
+-- frequency in each document (Lucene's .doc), where FTS5 keeps each place a word stands
+create table if not exists topic_terms (
+    term text not null,
+    doc integer not null,               -- the version's rowid in events
+    col integer not null,               -- 0 its title (its d, title and summary), 1 its content
+    n integer not null,
+    primary key (term, doc, col)
+) without rowid;
+create table if not exists topic_lengths (  -- the words in each column of each version indexed
+    doc integer primary key,
+    title integer not null,
+    content integer not null
+);
+create table if not exists topic_totals (   -- one row: the versions indexed and all their words
+    docs integer not null,
+    title integer not null,
+    content integer not null
+);
+insert into topic_totals select 0, 0, 0 where not exists (select 1 from topic_totals);
 create table if not exists answered (   -- each ask and Vouch's answer to it
     ask text primary key references events(id),
     answer text not null references events(id)
@@ -92,8 +112,10 @@ def connect(path: Path):
 
 def init(path: Path):
     """The schema, and SQLite's write-ahead log, so a reader (the CHECK, prime's page, a backup)
-    never blocks the relay's writes nor they it; the mode is kept in the file."""
+    never blocks the relay's writes nor they it; the mode is kept in the file. The topics' index
+    is made of the versions kept where it does not hold them (store.reindex)."""
     path.parent.mkdir(parents=True, exist_ok=True)
     with connect(path) as c:
         c.execute("pragma journal_mode = wal")
         c.executescript(SCHEMA)
+        store.reindex(c)
