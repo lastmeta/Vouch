@@ -47,11 +47,12 @@ def versions(c, d, cursor="", most=math.inf):
     """(versions, last, more): a topic's versions, oldest first, each identity's current one and
     those it replaced, hidden ones left out, read on from the one cursor names as an answer in
     one body holds their lines (topic): at most store.MAX_LIMIT of them and most bytes of
-    tags, each (its id, date and whether current, its pubkey, its tags), the first from the
-    index of a topic's versions and the rest from its row's head (db.py), so none is read
-    whole; the id of the last one read, cursor when none was; and whether more are left."""
+    tags, each (its id, date, whether current and its +, its pubkey, its tags), the first
+    from the index of a topic's versions and the rest from its row's head (db.py), so none is
+    read whole; the id of the last one read, cursor when none was; and whether more are
+    left."""
     found = c.execute(
-        "select id, created_at, superseded_by is null as current from events indexed by"
+        "select id, created_at, superseded_by is null as current, plus from events indexed by"
         " events_topic where kind = ? and d = ? and hidden_by is null and"
         " (created_at, id) > (?, ?) order by created_at, id limit ?",
         (WIKI, d, *store.position(c, cursor), store.MAX_LIMIT + 1)).fetchall()
@@ -187,7 +188,8 @@ def topic(c, name, cursor="", most=math.inf):
     in their index (db.py); None if it shows none. The versions and the comments are each a
     page, oldest first and cut on its own (versions, store.after): those after the one its
     half of cursor names, and next, the cursor that reads both on, when either has more
-    left."""
+    left. Nothing is counted for it: the topic's counts and each + are read as the store
+    keeps them (store.counted, versions)."""
     d = normalize(name)
     if not (now := store.get(c, store.shown(c, d))):
         return None
@@ -195,19 +197,16 @@ def topic(c, name, cursor="", most=math.inf):
     lines, lines_at, more_lines = versions(c, d, lines_at, most)
     comments, comments_at, more_comments = store.after(
         c, "events_comments", "topic", d, comments_at, most)
-    count, authors = c.execute(
-        "select count(*), count(distinct pubkey) from events indexed by events_topic where"
-        " kind = ? and d = ? and hidden_by is null", (WIKI, d)).fetchone()
-    plus = store.plus(c, [now["id"], *(v["id"] for v, _, _ in lines)])
+    count, authors, plus = store.counted(c, d, now["id"])
     shares = store.backed(c, d)
-    return {"topic": d, "shown": {**card(now), "event": now, "plus": plus[now["id"]],
+    return {"topic": d, "shown": {**card(now), "event": now, "plus": plus,
                                   "shares": shares.get(now["id"], 0)},
             "versions": [{"id": v["id"], "author": pubkey, "npub": nostr.npub(pubkey),
                           "created_at": v["created_at"],
                           "title": listed(nostr.tag(head, "title") or d),
                           "summary": listed(nostr.tag(head, "summary") or ""),
                           "current": bool(v["current"]),
-                          "plus": plus[v["id"]], "shares": shares.get(v["id"], 0),
+                          "plus": v["plus"], "shares": shares.get(v["id"], 0),
                           "fork": nostr.marked(head, "fork"),
                           "defer": nostr.marked(head, "defer")} for v, pubkey, head in lines],
             "versions_count": count, "authors": authors, "comments": comments,

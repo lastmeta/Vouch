@@ -593,7 +593,7 @@ def test_a_store_from_before_what_its_topics_show_was_kept_has_it_made_as_the_re
             return [c.execute(f"select * from {table} order by 1, 2").fetchall()
                     for table in ("topics", "backed")]
     was = rows()
-    assert was == [[("fred", a["id"]), ("gone", None)], [("fred", a["id"], 2)]]
+    assert was == [[("fred", a["id"], 2, 2), ("gone", None, 0, 0)], [("fred", a["id"], 2)]]
     with sqlite3.connect(path) as c:
         c.executescript("drop table topics; drop table backed")
     relay.Relay(path, VOUCH.secret)
@@ -603,10 +603,10 @@ def test_a_store_from_before_what_its_topics_show_was_kept_has_it_made_as_the_re
 def test_a_store_from_before_its_stakes_were_kept_shows_what_the_staked_reacted_to(
         tmp_path, ann, bob, carl, dave):
     """A store, or a backup put back, from before the identities with a stake were kept, when
-    any key's + counted (their table dropped, and a topic's row and the topics' index as that
-    code left them): each topic's row and the index are made again as it is opened (db.init),
-    and the stakes of its ledger kept as the relay starts, so it holds what a store that kept
-    the same events does."""
+    any key's + counted (their table dropped, and a topic's row, without its counts, and the
+    topics' index as that code left them): each topic's row and the index are made again as
+    it is opened (db.init), and the stakes of its ledger kept as the relay starts, so it holds
+    what a store that kept the same events does."""
     path = tmp_path / "events.db"
     now = int(time.time()) - 60
     a, b = ann.topic("fred", "ann's", at=now), bob.topic("fred", "bob's", at=now + 1)
@@ -622,13 +622,15 @@ def test_a_store_from_before_its_stakes_were_kept_shows_what_the_staked_reacted_
             return [sorted(at.execute(f"select * from {table}"))
                     for table in ("topics", "staked", "topic_terms", "topic_lengths")]
     was = rows()
-    assert was[:2] == [[("edgar", d["id"]), ("fred", a["id"])], [(carl.pubkey,)]]
+    assert was[:2] == [[("edgar", d["id"], 2, 2), ("fred", a["id"], 2, 2)], [(carl.pubkey,)]]
     with sqlite3.connect(path) as at:  # dave's +, of a key with no stake, counted then
         doc = dict(at.execute("select id, rowid from events"))
         at.execute("update topics set shown = ? where d = 'fred'", (b["id"],))
         at.execute("update topic_terms set doc = ? where doc = ?", (doc[b["id"]], doc[a["id"]]))
         at.execute("update topic_lengths set doc = ? where doc = ?", (doc[b["id"]], doc[a["id"]]))
         at.execute("drop table staked")
+        at.execute("alter table topics drop column versions")
+        at.execute("alter table topics drop column authors")
     relay.Relay(path, VOUCH.secret)
     assert rows() == was
 

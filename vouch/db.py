@@ -47,10 +47,10 @@ create index if not exists events_first on events (kind, pubkey, d)
     where d is not null and hidden_by is null;
 create index if not exists events_dated on events (kind, pubkey, d, created_at)
     where d is not null and hidden_by is null;
--- a topic's versions, oldest first, found without reading any other topic's, and of each all
--- that says which is shown, its author with it, so none is read for it (store.show)
+-- a topic's versions, oldest first, found without reading any other topic's, and of each what
+-- a line says of it beside its row's head: whether it is current and its + (kb.versions)
 create index if not exists events_topic on events (
-    kind, d, created_at, id, superseded_by, hidden_by, defers, pubkey) where d is not null;
+    kind, d, created_at, id, superseded_by, hidden_by, plus) where d is not null;
 -- each identity's current version of a topic in view, the rows that say a first, in the order
 -- one shows with no share behind any: those that do not defer, the most +, the author who
 -- wrote the topic first; the first entry is the one shown, however many identities wrote it
@@ -111,7 +111,9 @@ create table if not exists topic_totals (   -- one row: the versions indexed and
 insert into topic_totals select 0, 0, 0 where not exists (select 1 from topic_totals);
 create table if not exists topics (     -- each topic with a version kept, and the version it
     d text primary key,                 -- shows (kb.shown), null when none: set again as an
-    shown text references events(id)    -- event that can change it is kept (store.show)
+    shown text references events(id),   -- event that can change it is kept (store.show)
+    versions integer not null default 0,  -- its versions in view and the identities that wrote
+    authors integer not null default 0  -- them: moved as one is kept or hidden (store.count)
 ) without rowid;
 create table if not exists backed (     -- the shares behind each version that has any, by the
     d text not null,                    -- ledger of the events kept (store.back)

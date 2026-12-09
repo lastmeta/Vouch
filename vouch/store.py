@@ -85,8 +85,11 @@ def accept(c, e):
     if e["kind"] == 5:
         hide(c, e)
     else:
-        if e["kind"] == WIKI and newer is None and not hidden:  # its author's current, in view
-            c.execute(f"update events set first = ({FIRST}) where rowid = ?", (cur.lastrowid,))
+        if e["kind"] == WIKI and not hidden:  # a version in view
+            count(c, d, e["pubkey"], 1)
+            if newer is None:  # its author's current
+                c.execute(f"update events set first = ({FIRST}) where rowid = ?",
+                          (cur.lastrowid,))
         changed(c, [(e["kind"], d, target)], e["pubkey"])
     return True, "", True
 
@@ -140,20 +143,18 @@ def upgrade(c):
     columns it lacks added, and what derived reads of each version, reaction, note and comment
     filled where one of those lacked, all or none of it kept. One with the index of an
     address's every version (events_address), read past those hidden or superseded: dropped,
-    db.SCHEMA's hold what is sought alone. One whose index of a topic's
-    versions does not say each one's author showed the newest of a tie (show): the index is
-    dropped, for db.SCHEMA to make with it. Of each, as of one from before the stakes were
-    kept (staked), which counted any key's + for what a topic shows, the topics' rows are
+    db.SCHEMA's hold what is sought alone. One whose index of a topic's versions does not say
+    each one's + (kb.versions): the index is dropped, for db.SCHEMA to make with it. One
+    whose topics' rows do not count their versions (count), as none did that showed the
+    newest of a tie, counted any key's + or kept no version's first (show): the rows are
     dropped, for reshow to make again with what the versions' rows keep for them."""
     c.execute("drop index if exists events_address")
     columns = [r["name"] for r in c.execute("pragma table_info(events)")]
-    index = [r["name"] for r in c.execute("pragma index_info(events_topic)")]
     lacks = [column for column in DERIVED + KEPT if column.split()[0] not in columns]
-    if index and "pubkey" not in index:
-        c.execute("drop index events_topic")
-    if index and "pubkey" not in index or columns and (lacks or not c.execute(
-            "pragma table_info(staked)").fetchall()):
-        c.execute("drop table if exists topics")
+    for name, holds, drop in (("events_topic", "plus", "index"), ("topics", "versions", "table")):
+        held = [r["name"] for r in c.execute(f"pragma {drop}_info({name})")]
+        if held and holds not in held:
+            c.execute(f"drop {drop} {name}")
     if not columns or not lacks:
         return
     c.execute("begin")
@@ -227,7 +228,7 @@ def hide(c, request):
     row, the later of two, for a version of it that comes after (accept). A request is never
     hidden. Each topic that showed, or counted, one of them is shown again, its author's
     current version of it, when one is left in view, first saying its first of those left
-    (FIRST)."""
+    (FIRST), and its row counts them out (count)."""
     hidden, what = [], "returning kind, d, target"
     for t in nostr.tags(request, "e"):
         hidden += c.execute("update events set hidden_by = ?, first = null where id = ? and"
@@ -244,11 +245,27 @@ def hide(c, request):
                       " update set until = excluded.until, request = excluded.request where"
                       " excluded.until > hidden.until",
                       (kind, pubkey, d, request["created_at"], request["id"]))
-    for d in {d for kind, d, _ in hidden if kind == WIKI}:  # by its own versions of the topic
+    topics = [d for kind, d, _ in hidden if kind == WIKI]  # by its own versions of each
+    for d in set(topics):
         c.execute(f"update events indexed by events_current set first = ({FIRST}) where kind = ?"
                   " and pubkey = ? and d = ? and superseded_by is null and hidden_by is null",
                   (WIKI, request["pubkey"], d))
+        count(c, d, request["pubkey"], -topics.count(d))
     changed(c, hidden, request["pubkey"])
+
+
+def count(c, d, who, came):
+    """A topic's row told that versions of an identity's came into view, came of them, or
+    with came below 0 went out of it: how many versions the topic holds in view, and by how
+    many identities, that identity one more when the one that came is its only one in view
+    and one fewer when none of its is left, read of the index of its versions in view
+    (db.py, events_first), two entries at most. So a topic's read counts nothing (kb.topic)."""
+    (has,) = c.execute(
+        "select count(*) from (select 1 from events indexed by events_first where kind = ? and"
+        " pubkey = ? and d = ? and hidden_by is null limit 2)", (WIKI, who, d)).fetchone()
+    c.execute("insert into topics (d, versions, authors) values (?, ?, ?) on conflict (d) do"
+              " update set versions = versions + excluded.versions, authors = authors +"
+              " excluded.authors", (d, came, (has == 1) if came > 0 else -(has == 0)))
 
 
 def changed(c, events, who):
@@ -326,7 +343,7 @@ def show(c, d):
             "select id from events indexed by events_shown where d = ? and first is not null"
             " order by defers, plus desc, first limit 1", (d,)).fetchone()
     now = now and now["id"]
-    c.execute("insert into topics values (?, ?) on conflict (d) do update set shown ="
+    c.execute("insert into topics (d, shown) values (?, ?) on conflict (d) do update set shown ="
               " excluded.shown", (d, now))
     if was != now:
         if was:
@@ -342,14 +359,24 @@ def shown(c, d):
     return row and row["shown"]
 
 
+def counted(c, d, version):
+    """(versions, authors, plus) of a topic and a version of it, as their rows keep them: how
+    many versions the topic holds in view, by how many identities (count), and the version's
+    + (recount). Each row is there once a version is kept, whatever is kept or hidden since
+    a reader found the two."""
+    return tuple(c.execute("select t.versions, t.authors, e.plus from topics t, events e where"
+                           " t.d = ? and e.id = ?", (d, version)).fetchone())
+
+
 def reshow(c):
     """Each topic's row and the topics' index made again of the versions kept, where there is
     not a row for each topic or the index does not hold as many versions as the topics show: a
     store, or a backup put back, from before the rows, or from when the index held every
     version kept or was FTS5's (topic_words, dropped), or from when any key's + counted or a
-    version's row did not keep what orders it (upgrade): each current version's author's
-    first (FIRST) and each version's + (recount) are set first. Its shares and its stakes are
-    its relay's to set (back)."""
+    version's row did not keep what orders it, or a topic's row did not count its versions
+    (upgrade): each current version's author's first (FIRST) and each version's + (recount)
+    are set first, and each row's counts (count) last, read of every version in view. Its
+    shares and its stakes are its relay's to set (back)."""
     topics = [d for (d,) in c.execute(
         "select distinct d from events where kind = ? and d is not null", (WIKI,))]
     if tuple(c.execute("select count(*), count(shown) from topics").fetchone()) == (
@@ -368,6 +395,8 @@ def reshow(c):
         recount(c, to)
     for d in topics:
         show(c, d)
+    c.execute("update topics set (versions, authors) = (select count(*), count(distinct pubkey)"
+              " from events where kind = ? and d = topics.d and hidden_by is null)", (WIKI,))
 
 
 def back(c, led):

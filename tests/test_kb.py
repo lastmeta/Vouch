@@ -267,6 +267,47 @@ def test_a_topics_read_answers_a_page_of_its_versions_and_one_of_its_comments(
         (True, ""), *[(True, long[:192] + "...")] * 4, (True, "")]
 
 
+def test_a_topic_is_read_by_the_same_steps_however_many_versions_it_holds_and_keys_reacted(
+        tmp_path, ann, bob, carl, dave, erin):
+    """OVERVIEW.md, "What the relay takes" (Answers): how many versions a topic holds in view
+    and how many identities wrote them are two counts of its row, and a line's + is read of
+    the index the line is found in, so a read counts nothing. A topic 300 free keys each
+    wrote two versions of, and reacted + to the version shown and to each one listed, is read
+    past theirs by the same steps of SQLite's VM as one 2 free keys did so to, for the same
+    lines, each with its + by the identities with a stake, and its counts say them all:
+    dave's two, which he hid by their address, counted out, and of erin's two the one she
+    left in view."""
+    def read(n):
+        path = tmp_path / f"{n}.db"
+        db.init(path)
+        free = [Who(f"free-{i}") for i in range(n)]
+        a, b, b2, cs, e, e2, d, d2 = (
+            who.topic("fred-api", text, at=T + at) for who, text, at in (
+                (ann, "macro rates", 0), (bob, "rates", 10), (bob, "rates, again", 11),
+                (carl, "rates, as carl has them", 12), (erin, "erin's", 13),
+                (erin, "erin's, taken back", 14), (dave, "dave's", 3), (dave, "dave's again", 4)))
+        with db.connect(path) as c:
+            kept(c, a, *(w.topic("fred-api", f"rates, take {i}", at=T + 1 + i)
+                         for w in free for i in range(2)),
+                 d, d2, dave.sign(5, "", [["a", nostr.address(d)]], T + 5),
+                 b, b2, cs, e, e2, erin.sign(5, "", [["e", e2["id"]]], T + 15),
+                 *(w.react(v, at=T + 20) for w in free for v in (b2, cs, e)),
+                 carl.react(b2, at=T + 21), erin.react(b2, at=T + 22), erin.react(cs, at=T + 23))
+            stake(c, carl, erin)
+        with db.connect(path) as c:
+            took = []
+            c.set_progress_handler(lambda: took.append(1), 1)
+            got = kb.topic(c, "fred-api", f"{b['id']}:")
+            c.set_progress_handler(None, 1)
+        assert (got["versions_count"], got["authors"]) == (2 * n + 5, n + 4)
+        return (len(took), got["shown"]["version"] == b2["id"], got["shown"]["plus"],
+                [(v["id"], v["current"], v["plus"]) for v in got["versions"]] == [
+                    (b2["id"], True, 2), (cs["id"], True, 1), (e["id"], False, 0)])
+
+    few, many = read(2), read(300)
+    assert many == few and few[1:] == (True, 2, True)
+
+
 def test_an_ask_is_answered_at_once_by_vouchs_key_with_the_topics_that_match(client, ann, bob,
                                                                             carl):
     """OVERVIEW.md, "Asking": the ask's words against the shown versions, BM25, each at least
@@ -604,7 +645,8 @@ def said(c, d):
     """The version a topic shows by the rule alone (OVERVIEW.md, "The knowledge base"), read
     of every version of it in view and every reaction to them, with what each says of the
     order: the shares behind it, the identities with a stake whose newest reaction to it is +,
-    the row of its author's first version of the topic in view."""
+    the row of its author's first version of the topic in view; and how many those versions
+    are, by how many identities."""
     every = c.execute(
         "select rowid, id, pubkey, created_at, superseded_by is null as current, defers from"
         " events where kind = ? and d = ? and hidden_by is null", (kb.WIKI, d)).fetchall()
@@ -618,17 +660,19 @@ def said(c, d):
     votes = store.plus(c, [v["id"] for v in own])
     now = min(own, default=None, key=lambda v: (
         -shares.get(v["id"], 0), -votes[v["id"]], first[v["pubkey"]], -v["created_at"], v["id"]))
-    return now and now["id"], {v["id"]: first[v["pubkey"]] for v in every if v["current"]}
+    return (now and now["id"], {v["id"]: first[v["pubkey"]] for v in every if v["current"]},
+            (len(every), len(first)))
 
 
 @pytest.mark.parametrize("seed", range(12))
 def test_a_topic_shows_what_the_rule_says_of_its_events_in_whatever_order_they_came(c, seed):
-    """What the store keeps to find a topic's shown version by a seek (its row, each current
-    version's author's first of the topic in view and each version's +) is, after each event
-    of a random run, what the rule says of every version and reaction kept (said): versions
-    of two topics by six identities, some deferring, some dated late or the same second, a +
-    or a - to a version kept or one yet to come, deletion requests by id and by address, and
-    stakes and shares come and gone."""
+    """What the store keeps to find a topic's shown version by a seek and to read it with
+    nothing counted (its row, with how many versions it holds in view by how many identities,
+    each current version's author's first of the topic in view and each version's +) is,
+    after each event of a random run, what the rule says of every version and reaction kept
+    (said): versions of two topics by six identities, some deferring, some dated late or the
+    same second, a + or a - to a version kept or one yet to come, deletion requests by id and
+    by address, and stakes and shares come and gone."""
     rnd = random.Random(seed)
     who = [Who(f"w{i}") for i in range(6)]
     topics, made, held = ("fred", "edgar"), [], []  # held: signed, not yet sent
@@ -660,8 +704,10 @@ def test_a_topic_shows_what_the_rule_says_of_its_events_in_whatever_order_they_c
         store.back(c, Held(staked, {d: {v: n for v, n in shares[d].items() if n}
                                     for d in topics}))
         for d in topics:
-            shown, first = said(c, d)
+            shown, first, counts = said(c, d)
             assert store.shown(c, d) == shown, (step, d)
+            assert tuple(c.execute("select versions, authors from topics where d = ?",
+                                   (d,)).fetchone() or (0, 0)) == counts, (step, d)
             rows = c.execute("select id, plus, first, superseded_by is null and hidden_by is"
                              " null as current from events where kind = ? and d = ?",
                              (kb.WIKI, d)).fetchall()
@@ -671,27 +717,31 @@ def test_a_topic_shows_what_the_rule_says_of_its_events_in_whatever_order_they_c
                 c, [r["id"] for r in rows]), (step, d)
 
 
-FIRST = ("drop index events_shown; alter table events drop column first;"
-         " update events set plus = null where kind = 30818;")
+COUNTS = ("drop index events_topic; create index events_topic on events (kind, d, created_at,"
+          " id, superseded_by, hidden_by, defers, pubkey) where d is not null;"
+          " alter table topics drop column versions; alter table topics drop column authors;")
+FIRST = COUNTS + (" drop index events_shown; alter table events drop column first;"
+                  " update events set plus = null where kind = 30818;")
 TOPIC = FIRST + " drop index events_comments; alter table events drop column topic;"
 ROOT = TOPIC + " drop index events_replies; alter table events drop column root;"
 
 
 @pytest.mark.parametrize("before", [
-    FIRST, TOPIC, ROOT, ROOT + " drop index events_topic; drop index events_reactions;"
+    COUNTS, FIRST, TOPIC, ROOT, ROOT + " drop index events_topic; drop index events_reactions;"
     " alter table events drop column defers; alter table events drop column target;"
     " alter table events drop column plus;"
     " create index events_topic on events (kind, d, created_at, id) where d is not null"])
 def test_a_store_from_before_its_rows_said_what_is_derived_of_an_event_has_them_filled(
         before, tmp_path, ann, bob, carl, dave, erin):
-    """A store, or a backup put back, from before a version's row said its author's first of
-    the topic and its + (their index and the column dropped, no version saying its +: that
-    change's undo), or from before an event's row said that and the topic a comment is on
-    (its index and column dropped too), or the thread a note replies in as well (theirs
-    dropped too), or those, whether a version defers and what a reaction reacts to (the two
-    indexes and three columns dropped too), has each filled as it is opened (db.init): its
-    rows say what those of a store that kept the same events say, and its topics show the
-    same."""
+    """A store, or a backup put back, from before a topic's row counted its versions and the
+    index of them said each one's + (the index as it was, the two counts dropped), or from
+    before that and a version's row saying its author's first of the topic and its + (their
+    index and the column dropped, no version saying its +: that change's undo), or from
+    before an event's row said that and the topic a comment is on (its index and column
+    dropped too), or the thread a note replies in as well (theirs dropped too), or those,
+    whether a version defers and what a reaction reacts to (the two indexes and three columns
+    dropped too), has each filled as it is opened (db.init): its rows say what those of a
+    store that kept the same events say, its topics' too, and its topics show the same."""
     path = tmp_path / "events.db"
     db.init(path)
     bobs, events = shown_by_few([], "-", ann, bob, carl, dave, erin)
@@ -706,7 +756,8 @@ def test_a_store_from_before_its_rows_said_what_is_derived_of_an_event_has_them_
     with db.connect(path) as c:
         kept(c, *events, *notes, *comments)
         stake(c, ann, bob, carl, dave, erin)
-        rows = c.execute(derived).fetchall()
+        rows, topics = c.execute(derived).fetchall(), c.execute("select * from topics").fetchall()
+        assert [tuple(t)[2:] for t in topics] == [(5, 4), (1, 1)]
         assert {r["id"]: r["root"] for r in rows if r["root"]} == {
             e["id"]: ask["id"] for e in notes[1:4]}
         assert {r["id"]: r["topic"] for r in rows if r["topic"] is not None} == {
@@ -719,6 +770,7 @@ def test_a_store_from_before_its_rows_said_what_is_derived_of_an_event_has_them_
             comment(dave, bobs, "kept since too", T + 8)]
     with db.connect(path) as c:
         assert c.execute(derived).fetchall() == rows
+        assert c.execute("select * from topics").fetchall() == topics
         kept(c, *late)  # their columns in the schema's order
         assert [tuple(c.execute("select defers, target, plus, root, topic, first from events"
                                 " where id = ?", (e["id"],)).fetchone()) for e in late] == [
@@ -899,10 +951,11 @@ def test_a_store_from_before_the_topics_index_held_the_shown_alone_has_it_made_a
 
 def test_a_store_from_before_a_tie_went_to_who_wrote_first_shows_it_as_it_is_opened(
         tmp_path, ann, bob):
-    """A store, or a backup put back, from before a tie went to who wrote the topic first, its
-    index of a topic's versions without their authors and a topic none weighs showing the
-    newest: as it is opened (db.init) the index is made with them, and each topic's row and
-    the topics' index again, what a store that kept the same events holds."""
+    """A store, or a backup put back, from before a tie went to who wrote the topic first, a
+    topic none weighs showing the newest, its row without its counts and the index of a
+    topic's versions without each one's +: as it is opened (db.init) the index is made with
+    them, and each topic's row and the topics' index again, what a store that kept the same
+    events holds."""
     def rows(c):
         return [[tuple(r) for r in c.execute(f"select * from {table} order by 1, 2")]
                 for table in ("topics", "topic_terms", "topic_lengths", "topic_totals")]
@@ -914,17 +967,18 @@ def test_a_store_from_before_a_tie_went_to_who_wrote_first_shows_it_as_it_is_ope
             "fred-api", "buy bob's", at=T + 1)
         kept(c, a, b, ann.topic("sec-edgar", "company filings, daily", at=T + 2))
         was = rows(c)
-        assert was[0] == [("fred-api", a["id"]), ("sec-edgar", was[0][1][1])]
+        assert was[0] == [("fred-api", a["id"], 2, 2), ("sec-edgar", was[0][1][1], 1, 1)]
         store.unindex(c, a["id"])
         store.index(c, b["id"])
         c.execute("update topics set shown = ? where d = 'fred-api'", (b["id"],))
         c.executescript(
             "drop index events_topic; create index events_topic on events (kind, d, created_at,"
-            " id, superseded_by, hidden_by, defers) where d is not null")
+            " id, superseded_by, hidden_by, defers) where d is not null;"
+            " alter table topics drop column versions; alter table topics drop column authors")
     db.init(path)
     with db.connect(path) as c:
         assert rows(c) == was
-        assert "pubkey" in [r["name"] for r in c.execute("pragma index_info(events_topic)")]
+        assert "plus" in [r["name"] for r in c.execute("pragma index_info(events_topic)")]
 
 
 def test_an_answer_names_each_topic_at_least_half_the_bests_score_best_first(c, ann):
