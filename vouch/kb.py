@@ -66,8 +66,11 @@ def versions(c, d, cursor="", most=math.inf):
 
 def listed(text):
     """A version's title or summary as a list says it (NIP-54: a summary is "for display in
-    lists"): its first LISTED characters, and ... after one that holds more. Its tag keeps it
-    whole, as other relays do (OVERVIEW.md, "What the relay takes")."""
+    lists"): on one line, each run of whitespace a space, as a page shows a list's line, so no
+    line break of it reads as a line of Vouch's (answer_text); then its first LISTED
+    characters, and ... after one that holds more. Its tag keeps it whole, as other relays do
+    (OVERVIEW.md, "What the relay takes")."""
+    text = " ".join(text.split())
     return text if len(text) <= LISTED else text[:LISTED] + "..."
 
 

@@ -131,11 +131,13 @@ bounds (`limitation`) and a refusal says why by NIP-01's prefix.
 - **A title and a summary**: a version's are kept whole, as other relays keep them (strfry
   bounds the value of a one-letter tag alone), and said as a list says them wherever Vouch
   names a version, in its answer to an ask, a call's `topics` and a topic's `shown` and
-  `versions`: the first 192 characters, then `...` after one that holds more, as NIP-54's
-  client lists a summary (wikistr; NIP-54 has a summary "for display in lists"). So Vouch's
+  `versions`: on one line, each run of whitespace a space, as a page shows a list's line,
+  then the first 192 characters, and `...` after one that holds more, as NIP-54's client
+  lists a summary (wikistr; NIP-54 has a summary "for display in lists"). So Vouch's
   answer, ten topics at most, is a message any relay takes, about 32 KB at its most (each
   topic named by 255 bytes, each character said one JSON writes in 6), whatever its topics'
-  versions hold. The whole is in the version's own tags, which a topic's read gives with the
+  versions hold, and each line of it is Vouch's: a line break in a title or a summary
+  starts none. The whole is in the version's own tags, which a topic's read gives with the
   version it shows.
 - **A number** the relay cannot keep or read is refused (`invalid:`): an event dated below 0, a
   filter's kind outside 0 to 65535, a count of shares or an amount in anything but ASCII

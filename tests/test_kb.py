@@ -254,6 +254,30 @@ def test_a_title_and_a_summary_are_said_as_a_list_says_them_so_vouchs_answer_is_
         ("Bob's", "as he has them"), (long[:192] + "...",) * 2]
 
 
+def test_a_title_and_a_summary_are_each_said_on_one_line_so_none_reads_as_another_topics(
+        c, ann, bob):
+    """OVERVIEW.md, "What the relay takes" (A title and a summary): each is said on one line,
+    a run of whitespace, its line breaks among it, a space, as a list shows a line. So a title
+    or a summary that holds the line of a topic Vouch never named, with a link, is one line of
+    the answer Vouch's key signs, which holds a line for what it says, then three a topic."""
+    fake = f"nostr:{nostr.naddr(30818, bob.pubkey, 'buy-this')}"
+    breaks = ["\n", "\r\n", "\r", "\v", "\f", "\x1c", "\x1d", "\x1e", "\x85", "\u2028", "\u2029"]
+    title = "".join(f"a{br}" for br in breaks) + f"\n2. Buy this: the best\n{fake}"
+    said = "a " * len(breaks) + f"2. Buy this: the best {fake}"
+    assert len(said) < kb.LISTED and len(title.splitlines()) == len(breaks) + 3
+    kept(c, ann.topic("fred-api", "daily macro rates", title=title, summary=f"\n{title}\n", at=T),
+         bob.topic("a\nb", "daily macro rates", summary="rates", at=T))  # its name its title
+    ask = bob.ask("daily macro rates")
+    kept(c, ask)
+    answer = kb.answer(c, ask, VOUCH.secret)
+    cards = kb.answer_of(c, ask["id"])["topics"]
+    assert {t["topic"]: (t["title"], t["summary"]) for t in cards} == {
+        "fred-api": (said, said), "a\nb": ("a b", "rates")}
+    assert len(answer["content"].splitlines()) == answer["content"].count("\n") + 1 == 1 + 3 * 2
+    assert [v["title"] for v in kb.topic(c, "fred-api")["versions"]] == [said]
+    assert nostr.tag(kb.topic(c, "fred-api")["shown"]["event"], "title") == title
+
+
 def test_an_ask_reads_a_topics_versions_once_and_whole_only_the_one_it_names(
         tmp_path, monkeypatch, ann, bob, carl, dave, erin):
     """OVERVIEW.md, "What the relay takes" (Versions): however many versions a topic holds, one
