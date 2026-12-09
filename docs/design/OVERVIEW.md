@@ -242,6 +242,29 @@ bounds (`limitation`) and a refusal says why by NIP-01's prefix.
   MB a day on this box when each event is 4 KB of different words. Past it an event is
   refused (`rate-limited:`), saying how many it takes when that is more than one, and in how
   many seconds it would be taken.
+- **Growth**: what every address has kept together is bounded too, in bytes of the store's
+  file: a count of events for all, as nostr-rs-relay's one rate, lets a disk be filled, an
+  event's most of the store being 500 times a note's. The relay's own bucket holds 12 MB of
+  the file's growth and gets 400 KB back each minute, 576 MB a day: ten addresses' most (one
+  has 1.2 MB kept at once and 56 MB a day), as nginx's example bounds a server beside an
+  address. It is charged what the file grew by, its pages as SQLite counts them
+  (`page_count`), read under the relay's one write lock before an event's transaction and
+  after its commit: so an event's shape passes nothing by it, nor what the store derives of
+  one, and Vouch's answer kept with an ask and the vectors an ask's match makes are in it.
+  Pages say what all have kept only once an event is, so the bucket is charged after and may
+  owe, one commit's growth at most (1.4 MB the most measured, a commit in which FTS5 merges
+  its index). While it holds too little, an event new to the store is refused before it is
+  kept (`rate-limited:`, with the seconds till it would be; its address's events are taken
+  all the same, as by any event refused), and one already kept is still answered
+  `duplicate:`. A free key is refused first: its event is kept only while the bucket holds
+  more than a reserve, 1.2 MB, what one address has kept at once, and an identity with a
+  stake's while it holds anything, as PostgreSQL keeps its last connections for its
+  superusers (`superuser_reserved_connections`, 3 of 100 by default). So with addresses
+  enough to take all of it, ten at their most, an identity with a stake still writes: the
+  reserve at once, then what comes back, which is its own before any free key's. Planned: a
+  bound on a holder of VOUCH, since one identity with a stake, sending from many addresses,
+  takes the reserve too. Vouch.sol's deposits, read into the store, are outside it, each
+  paid for on its chain.
 - **Requests**: each WebSocket message and each HTTP call (`/api`, `/mcp`) takes one of 60, one
   back each second; past it a message is refused the same way and a call is HTTP 429 with
   `Retry-After`.

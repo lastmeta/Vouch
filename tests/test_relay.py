@@ -10,6 +10,7 @@ import sqlite3
 import string
 import threading
 import time
+import types
 import urllib.request
 
 import pytest
@@ -56,6 +57,27 @@ def unread(tmp_path):
     yield slow, other
     slow.close(), other.close()
     vouch.stop()
+
+
+@pytest.fixture
+def grown(freely, monkeypatch):
+    """The relay's own bucket made small, 400 KB of its store's growth, a byte back each second,
+    the last 150 KB the reserve, and the relay's clock the test's: the seconds it reads, in the
+    list given, so nothing comes back till the test says. Named before vouch, so set before
+    the relay starts."""
+    now = [0]
+    monkeypatch.setattr(relay, "GROWTH", (400_000, 1))
+    monkeypatch.setattr(relay, "RESERVE", 150_000)
+    monkeypatch.setattr(relay, "time", types.SimpleNamespace(monotonic=lambda: now[0],
+                                                             time=time.time))
+    return now
+
+
+def file(path):
+    """The bytes of a store's file, its pages as SQLite counts them."""
+    with sqlite3.connect(path) as c:
+        return (c.execute("pragma page_count").fetchone()[0]
+                * c.execute("pragma page_size").fetchone()[0])
 
 
 def big(who, n, words=""):
@@ -346,6 +368,91 @@ def test_an_event_takes_at_most_all_its_addresss_bucket_holds():
     assert relay.events({"no": "event"}) == relay.events("x" * 9000) == 1
     assert [relay.events(Who("w").sign(1, "x" * n)) for n in (0, 3900, 4096, 122_000)] == [
         1, 1, 2, 30]
+
+
+def test_a_bucket_may_owe_and_holds_nothing_till_that_is_back():
+    b = relay.Buckets("bytes", 10, 2)
+    assert b.lacks("a", 10, now=0) == 0 and b.lacks("a", 11, now=0) == 2  # none taken
+    b.owe("a", 25, now=0)  # 15 more than it held
+    assert b.lacks("a", now=0) == 32 and b.take("a", now=31) == 1 and b.take("a", now=32) == 0
+
+
+def test_the_store_grows_by_so_much_whoever_sends_and_an_identity_with_a_stake_is_refused_last(
+        grown, vouch, client, ann, bob, carl):
+    """Each address's bucket bounds what it has kept and nothing bounded them all together: the
+    store's file grew by what every address sent, 1.2 MB at once and 56 MB a day each at its
+    most, so addresses enough filled a disk. The relay's own bucket now holds GROWTH bytes of
+    the file's growth (OVERVIEW.md, "What the relay takes"), charged what the file grew by as
+    each event is kept, so it may owe: an event new to the store is refused (rate-limited:)
+    and not kept while a free key's finds no more than RESERVE in it, and an identity with a
+    stake's while it finds nothing, each told the seconds till it would be kept and kept
+    then, and one already kept is still answered a duplicate."""
+    began = file(vouch.path)
+
+    def left():
+        """What the bucket holds by the file: its all, less what the file grew by, and what
+        came back."""
+        return 400_000 - (file(vouch.path) - began) + grown[0]
+
+    def why(last, wait):
+        return ("rate-limited: Vouch's store grows by 400000 bytes at once, every address's"
+                f" events together, 60 back each minute, and {last}: again in {wait} s")
+
+    def sent(who, most):
+        """A key's notes of 20 KB, sent till the bucket holds no more than most: those kept,
+        the one refused, what it was told and what the bucket held then."""
+        kept = []
+        for n in itertools.count():
+            e, had = who.sign(1, f"{who.name}'s {n} " + "x" * 20_000), left()
+            said = client.publish(e)
+            if had <= most:
+                return kept, e, said, had
+            assert said == ["OK", e["id"], True, ""]
+            kept.append(e)
+    now = int(time.time()) - 60
+    for e in (VOUCH.sign(ledger.GRANT, "", ledger.granting(bob.pubkey, ledger.UNIT), now),
+              bob.sign(ledger.STAKE, "", ledger.staking(1), now + 1)):
+        assert client.publish(e)[2:] == [True, ""]
+    free, late, said, had = sent(ann, 150_000)
+    reserved = "the last 150000 are kept for identities with a stake"
+    assert free and said == ["OK", late["id"], False, why(reserved, 150_001 - had)]
+    small = carl.react(free[0])  # another free key's, however small
+    assert client.publish(small) == ["OK", small["id"], False, why(reserved, 150_001 - had)]
+    assert client.publish(free[0])[2:] == [True, "duplicate: already have this event"]
+    staked, last, said, had = sent(bob, 0)
+    assert staked and said == ["OK", last["id"], False, why("none are left", 1 - had)]
+    assert {e["id"] for e in client.req("s", {"kinds": [1, 7]})} == {
+        e["id"] for e in free + staked}
+    grown[0] += 1 - had  # a byte is back: the bucket holds it, and owes once it is taken
+    assert client.publish(last)[2:] == [True, ""] and left() < 0
+    assert client.publish(late)[3] == why(reserved, 150_001 - left())
+    grown[0] += 150_001 - left()
+    assert client.publish(late)[2:] == [True, ""]
+
+
+def test_the_relays_bucket_is_charged_what_the_stores_file_grew_by(grown, tmp_path, ann, bob):
+    """The relay's bucket is charged the file's growth as the relay's one write lock is given
+    back, whatever was written under it: an event, Vouch's answer kept with an ask, and the
+    vectors an ask's match made, by text alone too, where nothing counted any of them."""
+    near = types.SimpleNamespace(  # the model's stand-in: a vector of 30 KB each version
+        named=lambda c, text, versions, made: [
+            (1.0, v) for v in versions if not made.update({v["id"]: b"v" * 30_000})],
+        keep=lambda c, made: c.executemany(
+            "insert or ignore into vectors values (?, 'stand-in', ?)", list(made.items())))
+    served = relay.Relay(tmp_path / "events.db", VOUCH.secret, near=near)
+    began, grew = file(served.path), []
+
+    def charged():
+        """Whether the bucket lacks, of its all, what the file grew by: a second a byte."""
+        grew.append(file(served.path) - began)
+        return served.growth.lacks(relay.ALL, 400_000) == grew[-1]
+    assert charged() and grew == [0]
+    topic = ann.topic("fred", "FRED macro rates series " + "x " * 5000)
+    assert asyncio.run(served.publish(topic)) == (True, "") and charged()
+    assert [t["version"] for t in asyncio.run(served.match("FRED macro rates"))] == [topic["id"]]
+    assert charged() and grew[2] - grew[1] > 28_000  # its vector
+    ask = bob.ask("which FRED series for macro rates?" + " please" * 3000)
+    assert asyncio.run(served.publish(ask)) == (True, "") and charged() and grew[3] > grew[2]
 
 
 def test_an_addresss_bucket_of_requests_then_rate_limited(tight, client, ann):

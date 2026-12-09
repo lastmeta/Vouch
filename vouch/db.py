@@ -176,6 +176,13 @@ def connect(path: Path):
         conn.close()
 
 
+def size(c):
+    """The bytes of the store's file as c reads it, its pages as SQLite counts them: a commit's
+    are in it at once, where the file itself has them once the write-ahead log is folded in."""
+    return c.execute(
+        "select page_count * page_size from pragma_page_count(), pragma_page_size()").fetchone()[0]
+
+
 def init(path: Path):
     """The schema, and SQLite's write-ahead log, so a reader (the CHECK, prime's page, a backup)
     never blocks the relay's writes nor they it; the mode is kept in the file. A store from
