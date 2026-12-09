@@ -390,3 +390,22 @@ def test_a_withdraw_moves_vouch_from_a_balance_to_what_its_address_is_owed(ann, 
         "a withdraw, 1 VOUCH, is more than the balance, 0"]
     led = run(events[:1])
     assert led.refused == {events[0]["id"]: ledger.NO_CHAIN}
+    for chain in ("1" * 5000, "\u0663\u0661\u0663\u0663\u0667", f"0{CHAIN}", f"{CHAIN}\n", ""):
+        odd = withdraw(ann, UNIT, to, T + 1, chain=chain)  # 5,000 digits: more than int reads
+        assert run([odd], chain=on_chain((ann, 10 * UNIT, T))).refused == {odd["id"]: named}
+
+
+def test_a_money_events_number_is_ascii_digits_alone(ann):
+    """An amount or a count of shares in another script's digits, which int reads, is a number
+    to no other reader of the events, so none recomputes the ledger with it; a superscript or
+    more digits than int reads, it raised on."""
+    v = ann.topic("fred", "a b c", at=T)
+    assert ledger.amount("1.5") == 1_500_000 and ledger.amount("0" * 15) == 0
+    for text in ("\u0663", "1.\u0665", "\uff11", "\u00b2", "1" * 16, "1.0000001", "1\n", "", None):
+        assert ledger.amount(text) is None, text
+    events = [ann.sign(BUY, "", [["d", "fred"], ["shares", n]], T + 2) for n in (
+        "\u00b2", "\u2460", "\u0663", "\uff11", "1" * 16, "1" * 4000, "1" * 5000, "0", "")]
+    led = run([v, grant(ann, UNIT), *events, buy(ann, "fred", 3, T + 3)])
+    assert led.refused == {e["id"]: "a d tag names the topic, a shares tag how many, a whole"
+                           " number of at most 15 digits" for e in events}
+    assert led.shares["fred"][ann.pubkey] == 3

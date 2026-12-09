@@ -103,8 +103,10 @@ is lost. Staking does only this: a stake weighs an identity's `+` on a bounty's 
 ## Events
 
 The money is Nostr events of Vouch's own kinds, regular (NIP-01) and used by no NIP, so all of it
-is public and the ledger is recomputed from the events alone. Each has empty content; an `amount`
-is VOUCH as a decimal string, at most 6 places (the ledger keeps whole micro-VOUCH).
+is public and the ledger is recomputed from the events alone. Each has empty content; a number is
+ASCII digits alone, so every reader of the events reads the same one: an `amount` is VOUCH as a
+decimal string, at most 15 digits and 6 places (the ledger keeps whole micro-VOUCH), `shares` a
+whole number of at most 15.
 
 | Kind | Is | Tags | Signed by |
 |---|---|---|---|

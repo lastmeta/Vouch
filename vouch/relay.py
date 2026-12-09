@@ -136,8 +136,10 @@ class Relay:
             await ws.accept()
             self.listeners.add(conn)
             while True:
-                text = await ws.receive_text()
-                await conn.handle(text)
+                message = await ws.receive()
+                if message["type"] == "websocket.disconnect":
+                    break
+                await conn.handle(message.get("text"))
         except WebSocketDisconnect:
             pass
         finally:
@@ -192,6 +194,8 @@ class Connection:
             self.subs.clear()
 
     async def handle(self, text):
+        if text is None:  # a binary frame
+            return await self.say("NOTICE", "invalid: a message is a text frame")
         if len(text.encode()) > MAX_MESSAGE:
             return await self.say("NOTICE",
                                   f"invalid: a message is at most {MAX_MESSAGE} bytes")

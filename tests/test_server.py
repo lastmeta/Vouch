@@ -119,6 +119,30 @@ def test_a_body_utf8_cannot_write_is_refused(api, ann):
     assert r.status_code == 400 and r.json()["error"].endswith("nested too deep")
 
 
+def test_a_number_the_relay_cannot_read_or_keep_is_refused_not_a_500(api, ann):
+    """What dropped a WebSocket was HTTP 500 here: an event SQLite cannot hold, a tag's digits
+    int does not read, a search's kind past 64 bits; and a name cut short was 404, index out of
+    range."""
+    old = ann.sign(1, "before 1970", at=-2**63 - 1)
+    assert api.api("publish", {"event": old}) == (400, {
+        "error": "invalid: created_at and kind are whole numbers, kind at most 65535"})
+    buy = ann.sign(ledger.BUY, "", [["d", "x"], ["shares", "\u00b2"]])
+    assert api.api("publish", {"event": buy}) == (400, {
+        "error": "invalid: a d tag names the topic, a shares tag how many, a whole number of at"
+                 " most 15 digits"})
+    assert api.tool("publish", event=buy)[1] is True
+    request = ann.sign(5, "", [["a", f"{'9' * 30}:{ann.pubkey}:x"]])
+    assert api.api("publish", {"event": request}) == (200, {"id": request["id"], "message": ""})
+    assert api.api("search", {"query": "x", "kinds": [10**30]}) == (400, {
+        "error": "invalid: kinds holds 0 to 65535 each"})
+    assert api.tool("search", query="x", kinds=[10**30]) == (
+        "invalid: kinds holds 0 to 65535 each", True)
+    for call, arg, what in (("thread", "id", "event"), ("balance", "identity", "identity")):
+        for hrp in ("nevent", "naddr"):
+            status, said = api.api(call, {arg: (cut := nostr.bech32(hrp, b"\x00"))})
+            assert status in (400, 404) and said["error"].startswith(f"no {what} {cut}: "), said
+
+
 def test_the_ledger_read_by_balance_day_and_shares(api, ann, bob):
     """Test VOUCH granted, staked, shares bought and a version backed, each a signed event; the
     day's awards from a bounty on an ask its answer named the topic for; each call the same over

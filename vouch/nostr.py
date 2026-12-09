@@ -77,8 +77,9 @@ def problem(e, now=None):
     if not all(isinstance(e[k], str) and HEX64.fullmatch(e[k]) for k in ("id", "pubkey")) \
             or not (isinstance(e["sig"], str) and HEX128.fullmatch(e["sig"])):
         return "id and pubkey are 64 lowercase hex characters, sig 128"
-    if not all(type(e[k]) is int for k in ("created_at", "kind")) or not 0 <= e["kind"] <= 65535:
-        return "created_at and kind are integers, kind 0 to 65535"
+    if not all(type(e[k]) is int and e[k] >= 0 for k in ("created_at", "kind")) \
+            or e["kind"] > 65535:
+        return "created_at and kind are whole numbers, kind at most 65535"
     if not isinstance(e["content"], str) or not isinstance(e["tags"], list) or not all(
             isinstance(t, list) and t and all(isinstance(x, str) for x in t) for t in e["tags"]):
         return "content is a string and tags a list of lists of strings"
@@ -111,6 +112,14 @@ def tags(e, name):
     return [t for t in e["tags"] if t[0] == name and len(t) > 1]
 
 
+def whole(text, digits):
+    """The whole number a tag's value writes in at most so many ASCII digits; None when it is
+    not one. str.isdigit passes superscripts, which int refuses, and both, as \\d, read every
+    script's digits: a number to no other reader of the event."""
+    return int(text) if isinstance(text, str) and re.fullmatch(f"[0-9]{{1,{digits}}}", text) \
+        else None
+
+
 def address(e):
     """An addressable event's coordinate, kind:pubkey:d, as an `a` tag names it."""
     return f"{e['kind']}:{e['pubkey']}:{tag(e, 'd') or ''}"
@@ -133,18 +142,28 @@ def parent(e):
 LISTS = {"ids": str, "authors": str, "kinds": int}
 
 
+def letter(k):
+    """The tag a filter's key asks for, the x of #x: one letter, a to z or A to Z (NIP-01's
+    #<single-letter (a-zA-Z)>); None for any other key."""
+    return k[1] if re.fullmatch("#[a-zA-Z]", k) else None
+
+
 def filter_problem(f):
     """Why a REQ's filter is refused, as a CLOSED message's reason after `invalid:`; None if
     it is one."""
     if not isinstance(f, dict):
         return "a filter is a JSON object"
     for k, v in f.items():
-        if k in LISTS or (k.startswith("#") and len(k) == 2 and k[1].isalpha()):
+        if k in LISTS or letter(k):
             want = LISTS.get(k, str)
             if not isinstance(v, list) or not all(type(x) is want for x in v):
                 return f"{k} is a list of {'integers' if want is int else 'strings'}"
             if k in ("ids", "authors", "#e", "#p") and not all(HEX64.fullmatch(x) for x in v):
                 return f"{k} holds 64 lowercase hex characters each"
+            if k == "kinds" and not all(0 <= x <= 65535 for x in v):
+                return "kinds holds 0 to 65535 each"
+        elif k.startswith("#"):
+            return "a tag is asked for by # and one letter, a to z or A to Z"
         elif k in ("since", "until", "limit"):
             if type(v) is not int or v < 0:
                 return f"{k} is a whole number"
@@ -167,8 +186,8 @@ def matches(e, f):
     if "until" in f and e["created_at"] > f["until"]:
         return False
     for k, values in f.items():
-        if k.startswith("#") and len(k) == 2 and not any(
-                t[0] == k[1] and len(t) > 1 and t[1] in values for t in e["tags"]):
+        if (name := letter(k)) and not any(
+                t[0] == name and len(t) > 1 and t[1] in values for t in e["tags"]):
             return False
     return True
 
@@ -252,6 +271,8 @@ def decode(text):
         raise ValueError(f"not a name Vouch reads: {hrp}")
     found = {"type": hrp, "relays": []}
     while data:
+        if len(data) < 2 or len(data) < 2 + data[1]:
+            raise ValueError(f"a name cut short: {text[:20]}")
         t, v, data = data[0], data[2:2 + data[1]], data[2 + data[1]:]
         if t == 0:
             found["identifier" if hrp == "naddr" else "id"] = \

@@ -26,7 +26,7 @@ KINDS = {GRANT: "grant", STAKE: "stake", UNSTAKE: "unstake", BUY: "buy", SELL: "
 TIMELY_S = nostr.FUTURE_S  # the relay takes a money event dated at most this far from now
 NO_CHAIN = "Vouch reads no chain yet, so nothing is withdrawn or owed"
 CITED = re.compile(r"nostr:((?:note|nevent)1[02-9ac-hj-np-z]+)")
-PAYEE = re.compile(r"ethereum:(\d+):address:(0x[0-9a-f]{40})")  # NIP-73's EVM address, an i tag
+PAYEE = re.compile(r"ethereum:([0-9]+):address:(0x[0-9a-f]{40})")  # NIP-73's EVM address, an i tag
 
 
 @dataclass(frozen=True)
@@ -58,8 +58,9 @@ def as_vouch(micro):
 
 
 def amount(text):
-    """micro-VOUCH from a decimal string of VOUCH (at most 6 places); None when not one."""
-    if not isinstance(text, str) or not re.fullmatch(r"\d{1,15}(\.\d{1,6})?", text):
+    """micro-VOUCH from a decimal string of VOUCH (ASCII digits, at most 15 and 6 places); None
+    when not one."""
+    if not isinstance(text, str) or not re.fullmatch(r"[0-9]{1,15}(\.[0-9]{1,6})?", text):
         return None
     whole, _, part = text.partition(".")
     return int(whole) * UNIT + int(part.ljust(6, "0") or 0)
@@ -464,10 +465,11 @@ def apply(led, w, e, day):
         led.balance[who] += n
         led.staked[who] -= n
     elif kind in (BUY, SELL):
-        d, n = nostr.tag(e, "d"), nostr.tag(e, "shares")
-        if not d or not n or not n.isdigit() or int(n) <= 0:
-            return "a d tag names the topic, a shares tag how many, a whole number"
-        n, supply = int(n), led.supply(d)
+        d, n = nostr.tag(e, "d"), nostr.whole(nostr.tag(e, "shares"), 15)
+        if not d or not n:
+            return "a d tag names the topic, a shares tag how many, a whole number of at most" \
+                   " 15 digits"
+        supply = led.supply(d)
         if not any(v["created_at"] <= t for v in w.topics.get(d, [])):
             return f"no topic {d!r} yet"
         if kind == BUY:
@@ -522,7 +524,7 @@ def apply(led, w, e, day):
         if not led.chain:
             return NO_CHAIN
         to = PAYEE.fullmatch(nostr.tag(e, "i") or "")
-        if not to or int(to[1]) != led.chain.id:
+        if not to or to[1] != str(led.chain.id):
             return f"a withdraw names its address by an i tag, ethereum:{led.chain.id}:address:" \
                    "<hex, lowercase> (NIP-73)"
         if why := short("a withdraw", n, led.balance[who]):

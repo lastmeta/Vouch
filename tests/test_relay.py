@@ -4,13 +4,14 @@ import asyncio
 import json
 import socket
 import sqlite3
+import string
 import time
 import urllib.request
 
 import pytest
-from websockets.exceptions import InvalidStatus
+from websockets.exceptions import ConnectionClosed, InvalidStatus
 
-from vouch import relay
+from vouch import ledger, nostr, relay
 from conftest import VOUCH, Served
 
 
@@ -23,12 +24,18 @@ def tight(monkeypatch):
 
 
 @pytest.fixture
-def behind(monkeypatch):
-    """A connection kept 300 KB of new events, three of the tests' here, and an address writing
-    and calling freely; named before vouch, so set before the relay starts."""
-    monkeypatch.setattr(relay, "UNSENT", 300_000)
+def freely(monkeypatch):
+    """An address writing and calling freely; named before vouch, so set before the relay
+    starts."""
     monkeypatch.setattr(relay, "WRITES", (1000, 60))
     monkeypatch.setattr(relay, "CALLS", (1000, 1))
+
+
+@pytest.fixture
+def behind(freely, monkeypatch):
+    """A connection kept 300 KB of new events, three of the tests' here, its address writing and
+    calling freely."""
+    monkeypatch.setattr(relay, "UNSENT", 300_000)
 
 
 def big(who, n):
@@ -248,6 +255,91 @@ def test_json_utf8_cannot_write_is_refused_and_the_connection_goes_on(client, an
     client.ws.send("EVENT")
     assert client.read()[1].startswith("invalid: not JSON the relay reads: Expecting value")
     assert client.publish(e)[2] is True and client.req("after", {}) == [e]
+
+
+def said(client, *message):
+    """What a message (a frame's bytes sent as they are) is answered; the relay dropping its
+    connection on it fails the test, naming it."""
+    try:
+        client.ws.send(message[0]) if isinstance(message[0], bytes) else client.send(*message)
+        return client.read()
+    except ConnectionClosed:
+        pytest.fail(f"the relay dropped its connection on {str(message)[:200]}")
+
+
+def test_a_number_the_relay_cannot_read_or_keep_is_answered_and_the_connection_goes_on(
+        freely, client, ann):
+    """Where the relay reads a number of a stranger's: an integer SQLite cannot hold, digits int
+    does not read (str.isdigit passes a superscript, and it and \\d every script's, which are a
+    number to no other reader of the event), a filter's key that names no tag. Each is answered
+    in its own frame, none by the connection dropped, and what is odd and well formed is
+    taken."""
+    page = ann.topic("x", "a page")
+    assert client.publish(page)[2] is True
+    now = page["created_at"]
+    for at in (-2**63 - 1, -2**63, -1):
+        e = ann.sign(1, "before 1970", at=at)
+        assert said(client, "EVENT", e) == ["OK", e["id"], False, (
+            "invalid: created_at and kind are whole numbers, kind at most 65535")]
+    shares = ("a d tag names the topic, a shares tag how many, a whole number of at most 15"
+              " digits")
+    amount = "amount is a positive number of VOUCH, at most 6 decimal places"
+    for kind, tags, why in [
+            (ledger.BUY, [["d", "x"], ["shares", "\u00b2"]], shares),  # superscript 2: isdigit
+            (ledger.SELL, [["d", "x"], ["shares", "\u2460"]], shares),  # circled 1: isdigit
+            (ledger.BUY, [["d", "x"], ["shares", "\u0663"]], shares),  # Arabic 3: int reads it
+            (ledger.BUY, [["d", "x"], ["shares", "\uff11"]], shares),  # fullwidth 1: int too
+            (ledger.BUY, [["d", "x"], ["shares", "1" * 16]], shares),
+            (ledger.BUY, [["d", "x"], ["shares", "1" * 5000]], shares),  # past int's 4,300
+            (ledger.BUY, [["d", "x"], ["shares", "1\n"]], shares),
+            (ledger.BUY, [["d", "x"], ["shares", "0"]], shares),
+            (ledger.BUY, [["d", "x"]], shares),
+            (ledger.STAKE, [["amount", "\u0663"]], amount),  # \d reads it, as int does
+            (ledger.STAKE, [["amount", "\u00b2"]], amount),
+            (ledger.STAKE, [["amount", "1\n"]], amount),
+            (ledger.STAKE, [], amount)]:
+        e = ann.sign(kind, "", tags, at=now)
+        assert said(client, "EVENT", e) == ["OK", e["id"], False, f"invalid: {why}"], tags
+    odd = [ann.sign(5, "", [["a", f"{kind}:{ann.pubkey}:x"]]) for kind in (
+        "\u00b2", "9" * 30, "9" * 5000, "\u0663\u0660\u0668\u0661\u0668", "-30818", "")]
+    odd += [ann.sign(5, "", [["a", ""], ["a", ":::"], ["e", ""], ["e", "not an id"]]),
+            ann.sign(1, "a tag of its name alone, and one of no name",
+                     [["e"], ["a"], ["d"], ["t"], ["", "x"]]),
+            ann.sign(1, "nul \x00 here", [["t", "a\x00b"]]),
+            ann.sign(0, "not JSON"),
+            ann.sign(7, "+"),
+            ann.sign(7, "+", [["e", ""]]),
+            ann.sign(1111, "a comment on no address", [["A", "30818"], ["A", ""], ["A", ":::"]]),
+            ann.sign(30818, "see nostr:" + nostr.bech32("nevent", b"\x00"),
+                     [["d", "y"], ["e", "", "", "fork"], ["e", "no id", "", "defer"]])]
+    ask = ann.ask('NEAR( " * : ^ AND OR NOT ) (')
+    for e in (*odd, ask):
+        assert said(client, "EVENT", e) == ["OK", e["id"], True, ""], e["tags"]
+    assert said(client, b'["REQ","s",{}]') == ["NOTICE", "invalid: a message is a text frame"]
+    kinds, key = "kinds holds 0 to 65535 each", "a tag is asked for by # and one letter, a to z" \
+        " or A to Z"
+    letters = [chr(n) for n in range(0x100, 0x3000) if chr(n).isalpha()][:2000]
+    for f, why in [({"kinds": [10**30]}, kinds), ({"kinds": [1, 2**63]}, kinds),
+                   ({"kinds": [-1]}, kinds), ({"kinds": [65536]}, kinds),
+                   ({"kinds": [-2**63 - 1]}, kinds),
+                   ({"#1": 5}, key), ({"#1": [[1]]}, key), ({"#1": None}, key),
+                   ({"#_": 5, "limit": 0}, key), ({"#\u00e9": ["x"]}, key), ({"#": ["x"]}, key),
+                   ({"#ab": ["x"]}, key), ({"#\x00": ["x"]}, key),
+                   ({"#" + x: ["x"] for x in letters}, key),  # deeper than SQLite's expressions
+                   ({"#t": 5}, "#t is a list of strings"),
+                   ({"since": -1}, "since is a whole number"),
+                   ({"until": 1.5}, "until is a whole number")]:
+        assert said(client, "REQ", "s", f) == ["CLOSED", "s", f"invalid: {why}"], str(f)[:200]
+    mine = sorted([page, *odd, ask], key=lambda e: (-e["created_at"], e["id"]))  # none hidden
+    for f in ({"until": 2**63 - 1}, {"until": 2**63}, {"until": 10**30}, {"since": 0},
+              {"limit": 10**30}, {"kinds": [0, 1, 5, 7, 1111, 30818] * 4000},
+              {"foo": {"a": [1]}}, {"authors": [ann.pubkey] * 1500}):
+        assert client.req("s", {"authors": [ann.pubkey], **f}) == mine, str(f)[:200]
+    for f, held in [({"since": 2**63 - 1}, []), ({"since": 2**63}, []), ({"since": 10**30}, []),
+                    ({"kinds": [0, 65535]}, [odd[9]]), ({"#t": ["a\x00b", ""]}, [odd[8]]),
+                    ({"ids": ["ab" * 32] * 1900}, []), ({"search": ask["content"]}, [ask]),
+                    ({"#" + x: [""] for x in string.ascii_letters if x not in "ep"}, [])]:
+        assert client.req("s", f) == held, str(f)[:200]
 
 
 def test_a_subscriber_that_does_not_read_is_let_go_past_its_unsent_bytes(behind, tmp_path, ann):

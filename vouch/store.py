@@ -8,6 +8,7 @@ import re
 from vouch import nostr
 
 MAX_LIMIT = 500  # events a filter returns at most
+LATEST = 2**63 - 1  # the last second SQLite's integers hold: no event is dated past it
 WIKI = 30818  # NIP-54's article: the knowledge base's topics, searched apart too (kb.match)
 # NLTK's English stop words (nltk_data, corpora/stopwords/english), the ones \w+ can yield: an
 # ask's question words (which, what, how, should) tell no topic apart
@@ -74,10 +75,10 @@ def hide(c, request):
                   " and hidden_by is null", (request["id"], t[1], request["pubkey"]))
     for t in nostr.tags(request, "a"):
         kind, pubkey, d = (t[1].split(":", 2) + ["", ""])[:3]
-        if pubkey == request["pubkey"] and kind.isdigit():
+        if pubkey == request["pubkey"] and (kind := nostr.whole(kind, 5)) is not None:
             c.execute("update events set hidden_by = ? where kind = ? and pubkey = ? and"
                       " coalesce(d, '') = ? and created_at <= ? and hidden_by is null",
-                      (request["id"], int(kind), pubkey, d, request["created_at"]))
+                      (request["id"], kind, pubkey, d, request["created_at"]))
 
 
 def event(row):
@@ -104,7 +105,7 @@ def query(c, f):
     """The events a filter holds, as NIP-01 says: newest first, at most its limit (MAX_LIMIT);
     with search, best match first (NIP-50). Hidden events never, superseded versions only when
     asked for by id."""
-    if f.get("limit") == 0 or any(f[k] == [] for k in f if k in nostr.LISTS or k.startswith("#")):
+    if f.get("limit") == 0 or any(f[k] == [] for k in f if k in nostr.LISTS or nostr.letter(k)):
         return []
     where, args = ["e.hidden_by is null"], []
     if "ids" not in f:
@@ -114,16 +115,14 @@ def query(c, f):
             where.append(f"{col} in ({','.join('?' * len(f[k]))})")
             args += f[k]
     for k, values in f.items():
-        if k.startswith("#") and len(k) == 2:
+        if name := nostr.letter(k):
             where.append("exists (select 1 from tags t where t.event = e.id and t.name = ? and"
                          f" t.value in ({','.join('?' * len(values))}))")
-            args += [k[1], *values]
-    if "since" in f:
-        where.append("e.created_at >= ?")
-        args.append(f["since"])
-    if "until" in f:
-        where.append("e.created_at <= ?")
-        args.append(f["until"])
+            args += [name, *values]
+    for k, than in (("since", ">="), ("until", "<=")):
+        if k in f:
+            where.append(f"e.created_at {than} ?")
+            args.append(min(f[k], LATEST))
     limit = min(f.get("limit", MAX_LIMIT), MAX_LIMIT)
     if "search" in f:
         if not (said := words(f["search"])):

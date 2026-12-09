@@ -56,6 +56,8 @@ def test_a_signed_event_checks_and_any_change_to_it_does_not():
         == "sig is not the pubkey's signature of the id"
     assert "64 lowercase hex" in nostr.problem({**e, "id": e["id"].upper()})
     assert "tags a list of lists" in nostr.problem({**e, "tags": [["t", 1]]})
+    for at in (-1, -2**63 - 1, 1.0, True):
+        assert "created_at and kind are whole numbers" in nostr.problem({**e, "created_at": at})
     assert "too far in the future" in nostr.problem(
         nostr.sign(secret, 1, "later", created_at=1700000000 + 3600), now=1700000000)
     assert "has id, pubkey" in nostr.problem({"id": e["id"]})
@@ -90,9 +92,44 @@ def test_filters_match_as_nip01_says():
                {"until": 99}, {"ids": []}, {"#p": ["aa" * 32]}]:
         assert not nostr.matches(e, no), no
     assert nostr.filter_problem({"kinds": ["1"]}) == "kinds is a list of integers"
+    assert nostr.filter_problem({"kinds": [65536]}) == "kinds holds 0 to 65535 each"
     assert nostr.filter_problem({"#e": ["short"]}) == "#e holds 64 lowercase hex characters each"
     assert nostr.filter_problem({"limit": -1}) == "limit is a whole number"
     assert nostr.filter_problem({"search": "x", "#t": ["a"], "until": 5}) is None
+    assert nostr.filter_problem({"since": 10**30, "kinds": [0, 65535], "#Z": []}) is None
+    assert not nostr.matches(e, {"since": 10**30}) and nostr.matches(e, {"until": 10**30})
+
+
+def test_a_filter_asks_for_a_tag_by_one_letter_alone():
+    """NIP-01's #<single-letter (a-zA-Z)>: any other key that opens with # is refused, where
+    the store and a live match read one the filter's check had passed over unread."""
+    assert [nostr.letter(k) for k in ("#t", "#Z", "#1", "#\u00e9", "#", "#ab", "t", "kinds")] \
+        == ["t", "Z", None, None, None, None, None, None]
+    for k in ("#1", "#\u00e9", "#", "#ab", "#_"):
+        assert nostr.filter_problem({k: ["x"]}) == "a tag is asked for by # and one letter, a" \
+            " to z or A to Z", k
+    e = nostr.sign("11" * 32, 1, "x", [["1", "x"]], 100)
+    assert nostr.matches(e, {"#1": 5})  # a key no filter gets past its check with: not read
+
+
+def test_a_tags_number_is_ascii_digits_alone():
+    """str.isdigit passes superscripts, which int refuses, and both read every script's digits:
+    a number to no other reader of the event."""
+    assert [nostr.whole(text, 5) for text in ("0", "007", "30818", "99999")] == [0, 7, 30818,
+                                                                                99999]
+    for text in ("", "100000", "\u00b2", "\u2460", "\u0663", "\uff11", "-1", "+1", "1\n", " 1",
+                 "1_0", "1.0", "1e3", None, 5):
+        assert nostr.whole(text, 5) is None, text
+
+
+def test_a_name_cut_short_is_not_one():
+    """A NIP-19 name's TLV that ends before its length, or before what its length says."""
+    for cut in (b"\x00", b"\x00\x20" + b"x" * 31, b"\x00\x01x\x02"):
+        for hrp in ("nevent", "naddr"):
+            with pytest.raises(ValueError, match="cut short"):
+                nostr.decode(nostr.bech32(hrp, cut))
+    assert nostr.decode(nostr.bech32("nevent", b"\x00\x20" + b"\xab" * 32)) == {
+        "type": "nevent", "relays": [], "id": "ab" * 32}
 
 
 def test_one_key_is_both_a_nostr_identity_and_a_base_address(keyfile):
