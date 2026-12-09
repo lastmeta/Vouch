@@ -8,6 +8,7 @@ connection, the WebSocket's and the JSON API's, and bounds what one address take
 import asyncio
 import collections
 import contextvars
+import functools
 import ipaddress
 import json
 import math
@@ -91,6 +92,9 @@ class Relay:
         if isinstance(e, dict) and type(kind := e.get("kind")) is int and kind not in KINDS:
             return False, ("blocked: Vouch keeps its own conversation's kinds alone:"
                            f" {', '.join(map(str, sorted(KINDS)))}"), []
+        if isinstance(e, dict) and e.get("kind") == 1 and not nostr.problem(e) and kb.is_ask(e) \
+                and (why := store.too_many(e["content"], "an ask")):
+            return False, f"invalid: {why}", []
         params, on = self.onchain()  # before the store is written: the reader keeps its deposits
         with self.lock, db.connect(self.path) as c:
             if isinstance(e, dict) and e.get("kind") in ledger.KINDS and not nostr.problem(e) \
@@ -109,10 +113,9 @@ class Relay:
         if wait := self.writes.take(client.get()):
             return False, self.writes.why(wait)
         ok, why, made = await run_in_threadpool(self._accept, e)
-        for m in made:
-            data = json.dumps(m, ensure_ascii=False).encode()  # one copy, whoever waits to read it
+        for new in map(New, made):
             for listener in list(self.listeners):
-                listener.offer(m, data)
+                listener.offer(new)
         return ok, why
 
     async def read(self, fn, *args):
@@ -150,10 +153,21 @@ class Relay:
                 del self.open[who]  # an address with none open is forgotten
 
 
+class New:
+    """A new event as each subscription is offered it: data its JSON, one copy whoever waits to
+    read it, and its words, read once, by the first live search it is weighed against."""
+    def __init__(self, e):
+        self.e, self.data = e, json.dumps(e, ensure_ascii=False).encode()
+
+    @functools.cached_property
+    def words(self):
+        return store.heard(self.e)
+
+
 class Connection:
     def __init__(self, relay, ws):
         self.relay, self.ws = relay, ws
-        self.subs = {}
+        self.subs = {}  # each subscription's filters, each with its search's words, None with none
         self.queue = asyncio.Queue()  # what cannot wait on its reader, each message in parts,
         self.unsent = 0  # and their bytes
 
@@ -174,15 +188,15 @@ class Connection:
             self.unsent -= sum(map(len, parts))
             await self.ws.send_text(b"".join(parts).decode())
 
-    def offer(self, e, data):
-        """A new event, data its JSON, queued for each of this connection's subscriptions it
-        matches: whoever published it does not wait on its readers, and every queue it waits in
-        holds the one copy. A connection UNSENT bytes behind is let go: what waits is dropped and
-        its subscriptions ended, as it is told when it reads on."""
+    def offer(self, new):
+        """A new event queued for each of this connection's subscriptions it matches: whoever
+        published it does not wait on its readers, and every queue it waits in holds the one
+        copy. A connection UNSENT bytes behind is let go: what waits is dropped and its
+        subscriptions ended, as it is told when it reads on."""
         for sub, filters in list(self.subs.items()):
-            if any(nostr.matches(e, f) and ("search" not in f or store.found(e, f["search"]))
-                   for f in filters):
-                self.queue_up(f'["EVENT",{json.dumps(sub)},'.encode(), data, b"]")
+            if any(nostr.matches(new.e, f) and (said is None or not said.isdisjoint(new.words))
+                   for f, said in filters):
+                self.queue_up(f'["EVENT",{json.dumps(sub)},'.encode(), new.data, b"]")
         if self.unsent > UNSENT:
             while not self.queue.empty():
                 self.queue.get_nowait()
@@ -224,12 +238,13 @@ class Connection:
             if len(filters) > MAX_FILTERS:
                 return await self.say("CLOSED", sub,
                                       f"invalid: a REQ holds at most {MAX_FILTERS} filters")
-            if why := next(filter(None, map(nostr.filter_problem, filters)), None):
+            if why := next(filter(None, map(store.refusal, filters)), None):
                 return await self.say("CLOSED", sub, f"invalid: {why}")
             if sub not in self.subs and len(self.subs) >= MAX_SUBS:
                 return await self.say("CLOSED", sub,
                                       f"error: at most {MAX_SUBS} subscriptions open")
-            self.subs[sub] = filters  # first, so nothing new is missed while stored ones load
+            self.subs[sub] = [  # first, so nothing new is missed while stored ones load
+                (f, set(store.words(f["search"])) if "search" in f else None) for f in filters]
             sent = set()
             for f in filters:
                 for e in await self.relay.read(store.query, f):

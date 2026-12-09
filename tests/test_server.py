@@ -143,6 +143,22 @@ def test_a_number_the_relay_cannot_read_or_keep_is_refused_not_a_500(api, ann):
             assert status in (400, 404) and said["error"].startswith(f"no {what} {cut}: "), said
 
 
+def test_a_search_or_an_ask_of_more_words_than_are_matched_is_refused_both_ways(api, ann):
+    """As a REQ's search and an EVENT's ask are over the WebSocket (tests/test_relay.py)."""
+    many = " ".join(f"w{n}" for n in range(1025))
+    search, ask = (f"invalid: {what} holds at most 1024 different words"
+                   for what in ("a search", "an ask"))
+    assert api.api("search", {"query": many}) == (400, {"error": search})
+    assert api.tool("search", query=many) == (search, True)
+    assert api.api("ask", {"text": many}) == (400, {"error": ask})
+    assert api.tool("ask", text=many) == (ask, True)
+    signed = ann.ask(many)
+    assert api.api("ask", {"event": signed}) == (400, {"error": ask})
+    assert api.tool("publish", event=signed) == (ask, True)
+    assert api.ok("search", query=many[:-6])["events"] == []  # 1,024: matched, and none kept
+    assert api.ok("ask", text=many[:-6])["topics"] == []
+
+
 def test_the_ledger_read_by_balance_day_and_shares(api, ann, bob):
     """Test VOUCH granted, staked, shares bought and a version backed, each a signed event; the
     day's awards from a bounty on an ask its answer named the topic for; each call the same over

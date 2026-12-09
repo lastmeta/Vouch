@@ -52,6 +52,8 @@ def calls(relay):
         if event is None:
             if not text.strip():
                 raise Refused("ask: text, or event, your signed ask")
+            if why := store.too_many(text, "an ask"):
+                raise Refused(f"invalid: {why}")
             topics = await relay.read(lambda c: kb.match(c, text, relay.held(c), relay.near))
             return {"ask": None, "answer": None, "text": kb.answer_text(topics), "topics": topics}
         if why := nostr.problem(event):
@@ -66,7 +68,7 @@ def calls(relay):
         """Events whose words match a query, best match first (NIP-50: BM25 over their content,
         and an article's title and summary); kinds narrows it, 30818 the topics' versions."""
         f = {"search": query, "limit": limit, **({} if kinds is None else {"kinds": kinds})}
-        if why := nostr.filter_problem(f):
+        if why := store.refusal(f):
             raise Refused(f"invalid: {why}")
         return {"events": await relay.read(store.query, f)}
 

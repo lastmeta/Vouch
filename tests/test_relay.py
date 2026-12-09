@@ -1,7 +1,10 @@
 """The relay over a real WebSocket, as any Nostr client speaks to it (NIP-01, 09, 11, 50), and
 what it takes of one address (OVERVIEW.md, "What the relay takes")."""
 import asyncio
+import itertools
 import json
+import random
+import re
 import socket
 import sqlite3
 import string
@@ -11,7 +14,7 @@ import urllib.request
 import pytest
 from websockets.exceptions import ConnectionClosed, InvalidStatus
 
-from vouch import ledger, nostr, relay
+from vouch import ledger, nostr, relay, store
 from conftest import VOUCH, Served
 
 
@@ -155,6 +158,89 @@ def test_a_live_search_subscription_gets_new_matches(vouch, client, ann):
     assert client.read() == ["EVENT", "s", hit]
     assert client.quiet()
     other.close()
+
+
+def test_a_live_searchs_words_are_read_as_its_req_comes_and_a_new_events_once(
+        vouch, client, ann, monkeypatch):
+    """Whoever searches: a new event's words are read once for every subscription, and none of
+    their searches' again."""
+    for n in range(5):
+        assert client.req(f"s{n}", {"search": "transcribe calls"}, {"search": "or this"}) == []
+    read = []
+    monkeypatch.setattr(store, "words", lambda text, words=store.words: (read.append(text),
+                                                                        words(text))[1])
+    other, hit = vouch.ws(), ann.sign(1, "how do I transcribe phone calls?")
+    assert other.publish(hit)[2] is True
+    assert [client.read() for _ in range(5)] == [["EVENT", f"s{n}", hit] for n in range(5)]
+    assert read == [hit["content"]]
+    other.close()
+
+
+def test_text_made_to_be_slow_to_read_is_answered_at_once(freely, vouch, client, ann):
+    """One unbroken word of 100 KB held the relay's interpreter about a minute wherever its
+    words were read: a search's (store.query), an ask's (kb.match), a new event's offered to a
+    live search; and 60,000 links no ) closes held it 40 s as their event was kept
+    (store.accept). Each is read in one pass now: all are answered, and another connection
+    meanwhile, within the 5 s a client here waits."""
+    word = "x" * 100_000
+    assert client.req("live", {"search": "needle"}) == []
+    assert client.req("stored", {"search": word}) == []
+    client.send("CLOSE", "stored")
+    made = [ann.ask(word), ann.sign(1, f"needle {word}"), ann.sign(1, "](" * 60_000)]
+    other = vouch.ws()
+    for e in made:
+        client.send("EVENT", e)
+    assert other.req("meanwhile", {"kinds": [0]}) == []
+    said = [client.read() for _ in range(4)]  # each one's OK, and the note to the live search
+    assert ["EVENT", "live", made[1]] in said
+    assert sorted(m[1:] for m in said if m[0] == "OK") == sorted([e["id"], True, ""] for e in made)
+    assert {e["id"] for e in other.req("kept", {"search": word})} == {made[0]["id"], made[1]["id"]}
+    other.close()
+
+
+def test_a_search_or_an_ask_of_more_words_than_are_matched_is_refused(freely, client, ann):
+    """Each word is a seek of the index, so their number is bounded as Lucene bounds a query's
+    clauses: one more is refused, saying so, and the ask is not kept. Stop words, repeats and
+    NIP-50's key:value words are none of them, and a note that is no ask is matched on none."""
+    most = " ".join(f"w{n}" for n in range(store.MAX_WORDS))
+    assert store.MAX_WORDS == 1024
+    client.send("REQ", "s", {"kinds": [1]}, {"search": most + " extra"})
+    assert client.read() == ["CLOSED", "s", "invalid: a search holds at most 1024 different words"]
+    ask = ann.ask(most + " extra")
+    assert client.publish(ask) == ["OK", ask["id"], False,
+                                   "invalid: an ask holds at most 1024 different words"]
+    assert client.req("kept", {"ids": [ask["id"]]}) == []
+    note = ann.sign(1, most + " extra")
+    assert client.publish(note)[2] is True
+    within = most + " w1 the of W2 site:example.com"
+    assert client.req("q", {"search": within}) == [note]
+    client.send("CLOSE", "q")
+    assert client.publish(ann.ask(within))[2] is True
+
+
+def test_words_and_link_targets_are_read_as_the_regexes_read_them():
+    """store.words left NIP-50's key:value words out by one regex and store.accept a link's
+    target by another, each quadratic in text made for it. Read in one pass now, they give what
+    those gave: on every text of up to 6 (5 for links) of the characters each turns on, and on
+    20,000 longer ones."""
+    def words(text):
+        text = re.sub(r"\S+:\S+", " ", text.lower())
+        return list(dict.fromkeys(w for w in re.findall(r"\w+", text) if w not in store.STOP))
+    linked = re.compile(r"\]\([^)\s]*\)|^\[[^\]\n]+\]:[ \t]*\S+[ \t]*$", re.M)
+    rng = random.Random(0)
+    for was, now, few, most, many in (
+            (words, store.words, "aB: .", 6, "ab:: \n\t.-_A\u00a0\x1c\u00e9"),
+            (lambda text: linked.sub("]", text), store.unlinked, "[]():a \n", 5,
+             "[[]](()):a \n\t")):
+        short = ("".join(t) for n in range(most + 1) for t in itertools.product(few, repeat=n))
+        longer = ("".join(rng.choices(many, k=rng.randrange(60))) for _ in range(20_000))
+        for text in itertools.chain(short, longer):
+            assert now(text) == was(text), repr(text)
+    assert store.words("Which is best: site:example.com FRED's API, http://x.y/z or :rates: at"
+                       " 12:30?") == ["best", "fred", "api", "rates"]
+    assert store.unlinked("see [FRED](https://fred.stlouisfed.org/docs) and [x][1] (a](b c)\n"
+                          "[1]: https://x.example/y  \nend") \
+        == "see [FRED] and [x][1] (a](b c)\n]\nend"
 
 
 def test_nip11_names_the_relay_its_key_and_nips(vouch):
@@ -390,7 +476,7 @@ def test_a_new_event_waits_in_one_copy_whoever_is_behind(tmp_path, ann):
     served = relay.Relay(tmp_path / "events.db", VOUCH.secret)
     behind = [relay.Connection(served, None) for _ in range(2)]
     for c in behind:
-        c.subs["s"] = [{"kinds": [1]}]
+        c.subs["s"] = [({"kinds": [1]}, None)]
         served.listeners.add(c)
     e = ann.sign(1, "new")
     assert asyncio.run(served.publish(e)) == (True, "")

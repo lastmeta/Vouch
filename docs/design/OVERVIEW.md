@@ -128,6 +128,12 @@ bounds (`limitation`) and a refusal says why by NIP-01's prefix.
   filter's `since` or `until` past any date an event can have holds none, or all. A filter asks
   for a tag by `#` and one letter, a to z or A to Z (NIP-01); any other key that opens with `#`
   is refused.
+- **Words**: a search or an ask is matched on at most 1,024 different words, stop words
+  aside, Lucene's bound on a query's clauses (`maxClauseCount`), since the index is sought once
+  for each; one of more is refused (`invalid:`), and the ask not kept. A text is read once, in
+  time that grows with its length alone whatever it holds, one unbroken word of 100 KB or
+  links never closed; a live search's words are read as its `REQ` comes and a new event's
+  once, whoever searches.
 - **Writes**: an address's bucket (a token bucket) holds 30 events and gets one back each
   minute: an agent writes in a burst, an ask, its replies and reactions, and what the rate
   bounds is what is kept for good, 1,440 events a day. Past it an event is refused

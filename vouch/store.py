@@ -8,6 +8,8 @@ import re
 from vouch import nostr
 
 MAX_LIMIT = 500  # events a filter returns at most
+MAX_WORDS = 1024  # words a search or an ask is matched on at most, each a seek of the index in
+# each of its segments: Lucene's bound on a query's clauses (IndexSearcher.maxClauseCount)
 LATEST = 2**63 - 1  # the last second SQLite's integers hold: no event is dated past it
 WIKI = 30818  # NIP-54's article: the knowledge base's topics, searched apart too (kb.match)
 # NLTK's English stop words (nltk_data, corpora/stopwords/english), the ones \w+ can yield: an
@@ -21,7 +23,8 @@ STOP = set("""a about above after again against ain all am an and any are aren a
     there these they this those through to too under until up ve very was wasn we were weren what
     when where which while who whom why will with won wouldn y you your yours yourself
     yourselves""".split())
-LINKED = re.compile(r"\]\([^)\s]*\)|^\[[^\]\n]+\]:[ \t]*\S+[ \t]*$", re.M)  # a link's target
+LINKED = re.compile(r"\]\([^)\s]*(\)?)|^\[[^\]\n]+\]:[ \t]*\S+[ \t]*$", re.M)  # a link's target,
+# and one no ) closes, so each is read once however many open (unlinked)
 
 
 def accept(c, e):
@@ -58,7 +61,7 @@ def accept(c, e):
                   [(e["id"], t[0], t[1]) for t in e["tags"] if len(t[0]) == 1 and len(t) > 1])
     title = " ".join([(d or "").replace("-", " ")] + [
         t[1] for t in e["tags"] if t[0] in ("title", "summary") and len(t) > 1])
-    text = LINKED.sub("]", e["content"])  # a link's words, not its target's
+    text = unlinked(e["content"])
     for table in ("words", "topic_words") if e["kind"] == WIKI else ("words",):
         c.execute(f"insert into {table} (rowid, title, content) values (?, ?, ?)",
                   (cur.lastrowid, title, text))
@@ -94,11 +97,31 @@ def get(c, id):
     return row and event(row)
 
 
+def unlinked(text):
+    """A text as its words are searched: a link's own, its target left out; one no ) closes
+    stays as it is."""
+    return LINKED.sub(lambda m: m[0] if m[1] == "" else "]", text)
+
+
 def words(text):
     """The words a search matches on: lowercase, no stop words, NIP-50's key:value extensions
-    left out (none is supported)."""
-    text = re.sub(r"\S+:\S+", " ", text.lower())
+    left out (none is supported): what stands between whitespace with a colon inside it. Read
+    in one pass, whatever the text holds."""
+    text = " ".join(w for w in text.lower().split() if ":" not in w[1:-1])
     return list(dict.fromkeys(w for w in re.findall(r"\w+", text) if w not in STOP))
+
+
+def too_many(text, what):
+    """Why a text is refused as what it is, a search or an ask; None when it is matched: it
+    holds more words than MAX_WORDS."""
+    return f"{what} holds at most {MAX_WORDS} different words" \
+        if len(words(text)) > MAX_WORDS else None
+
+
+def refusal(f):
+    """Why a filter is refused, as a CLOSED message's reason after `invalid:`; None when it is
+    answered: NIP-01's reasons (nostr.filter_problem), or its search too many words."""
+    return nostr.filter_problem(f) or too_many(f.get("search", ""), "a search")
 
 
 def query(c, f):
@@ -142,8 +165,9 @@ def match(said):
     return " OR ".join(f'"{w}"' for w in said)
 
 
-def found(e, search):
-    """Whether a new event matches a live subscription's search: any of its words, unstemmed."""
+def heard(e):
+    """A new event's words as a live subscription's search is matched on them, any of the
+    search's, unstemmed."""
     text = " ".join([e["content"]] + [t[1] for t in e["tags"]
                                      if t[0] in ("d", "title", "summary") and len(t) > 1])
-    return bool(set(words(search)) & set(words(text.replace("-", " "))))
+    return set(words(text.replace("-", " ")))
