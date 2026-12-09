@@ -313,7 +313,7 @@ def test_the_version_shown_is_the_one_backed_by_the_most_shares_then_the_most_pl
         assert store.accept(c, e)[0]
 
     def now(at):
-        return kb.shown(c, "fred", ledger.state(c, VOUCH.pubkey, at))["id"]
+        return kb.shown(c, "fred", ledger.state(c, VOUCH.pubkey, at))
     assert now(T + 30) == a["id"]  # no shares: the most + (carl's)
     for e in (buy(dave, "fred", 2, T + 40), back(dave, b, T + 41)):
         store.accept(c, e)

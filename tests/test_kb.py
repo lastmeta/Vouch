@@ -29,16 +29,16 @@ def test_the_version_shown_has_the_most_distinct_plus_reactions_ties_to_the_newe
     a = ann.topic("fred-api", "ann's", at=T)
     b = bob.topic("fred-api", "bob's", at=T + 10)
     kept(c, a, b)
-    assert kb.shown(c, "fred-api") == b  # none backed: the newest
+    assert kb.shown(c, "fred-api") == b["id"]  # none backed: the newest
     kept(c, carl.react(a, at=T + 20), carl.react(a, at=T + 21))  # one identity counts once
-    assert kb.shown(c, "fred-api") == a
+    assert kb.shown(c, "fred-api") == a["id"]
     kept(c, ann.react(b, at=T + 22), bob.react(b, "-", at=T + 23))
-    assert kb.shown(c, "fred-api") == b  # one + each, the newest
+    assert kb.shown(c, "fred-api") == b["id"]  # one + each, the newest
     kept(c, carl.react(a, "-", at=T + 30))  # carl's newest reaction to a is no longer +
     assert kb.backing(c, [a["id"], b["id"]]) == {a["id"]: 0, b["id"]: 1}
     a2 = ann.topic("fred-api", "ann's again", at=T + 40)
     kept(c, a2, carl.react(a2, at=T + 41), bob.react(a2, at=T + 42))
-    assert kb.shown(c, "fred-api") == a2
+    assert kb.shown(c, "fred-api") == a2["id"]
 
 
 def test_a_version_that_defers_yields_and_a_fork_is_named(c, ann, bob):
@@ -46,11 +46,11 @@ def test_a_version_that_defers_yields_and_a_fork_is_named(c, ann, bob):
     forked = bob.topic("sec-edgar", "bob's fork", at=T + 10, more=[
         ["a", f"30818:{ann.pubkey}:sec-edgar", "", "fork"], ["e", a["id"], "", "fork"]])
     kept(c, a, forked)
-    assert kb.shown(c, "sec-edgar") == forked
+    assert kb.shown(c, "sec-edgar") == forked["id"]
     defers = bob.topic("sec-edgar", "bob's, yielding", at=T + 20, more=[
         ["a", f"30818:{ann.pubkey}:sec-edgar", "", "defer"], ["e", a["id"], "", "defer"]])
     kept(c, defers)
-    assert kb.shown(c, "sec-edgar") == a
+    assert kb.shown(c, "sec-edgar") == a["id"]
     view = kb.topic(c, "SEC EDGAR")
     assert view["topic"] == "sec-edgar" and view["shown"]["version"] == a["id"]
     assert [(v["id"], v["current"], v["fork"], v["defer"]) for v in view["versions"]] == [
@@ -58,6 +58,15 @@ def test_a_version_that_defers_yields_and_a_fork_is_named(c, ann, bob):
         (defers["id"], True, None, a["id"])]
     assert view["authors"] == 2
     assert kb.topic(c, "no such thing") is None
+
+
+def test_a_topic_whose_current_version_its_author_deleted_shows_none(c, ann):
+    """A deletion request by e hides that version alone (NIP-09): the one it replaced stays kept
+    and is no one's current version."""
+    a, a2 = ann.topic("fred-api", "macro rates", at=T), ann.topic("fred-api", "rates", at=T + 1)
+    kept(c, a, a2, ann.sign(5, "", [["e", a2["id"]]], T + 2))
+    assert kb.shown(c, "fred-api") is None and kb.match(c, "macro rates") == []
+    assert kb.topic(c, "fred-api") is None
 
 
 def test_a_topic_gathers_the_comments_on_any_of_its_versions(c, ann, bob):
@@ -104,6 +113,49 @@ def test_an_ask_is_answered_at_once_by_vouchs_key_with_the_topics_that_match(cli
     assert f"nostr:{nostr.naddr(30818, ann.pubkey, 'fred-api')}" in answer["content"]
     assert ["a", f"30818:{ann.pubkey}:fred-api"] in answer["tags"]
     assert client.req("thread", {"#e": [ask["id"]]}) == [answer]
+
+
+def test_an_ask_reads_a_topics_versions_once_and_whole_only_the_one_it_names(
+        tmp_path, monkeypatch, ann, bob, carl, dave, erin):
+    """OVERVIEW.md, "What the relay takes" (Versions): however many versions a topic holds, one
+    identity's and several's, an ask its words match names the version shown by as many reads
+    of the events as from few, and reads whole the one it names alone; and what another topic
+    shows is found without reading these."""
+    whole = []
+    event = store.event
+    monkeypatch.setattr(store, "event", lambda row: whole.append(row["kind"]) or event(row))
+
+    def asked(n):
+        """(the version named, reads of the events, versions read whole, steps of the store to
+        find what another topic shows) in a store whose topic has n versions of ann's."""
+        path = tmp_path / f"{n}.db"
+        db.init(path)
+        bobs = bob.topic("fred-api", "FRED macro rates, daily series", at=T + 1000)
+        yields = carl.topic("fred-api", "macro rates daily, yielding", at=T + 1001, more=[
+            ["a", f"30818:{bob.pubkey}:fred-api", "", "defer"], ["e", bobs["id"], "", "defer"]])
+        daves = dave.topic("fred-api", "daily macro rates as dave has them", at=T + 1002)
+        with db.connect(path) as c:
+            kept(c, *(ann.topic("fred-api", f"macro rates daily series, take {i}", at=T + i)
+                      for i in range(n)), bobs, yields, daves,
+                 ann.topic("sec-edgar", "company filings, daily", at=T),
+                 erin.react(bobs, at=T + 2000), carl.react(bobs, at=T + 2001),
+                 ann.react(daves, at=T + 2002), erin.react(yields, at=T + 2003),
+                 dave.react(yields, at=T + 2004), ann.react(yields, at=T + 2005))
+            assert kb.shown(c, "fred-api") == bobs["id"]  # carl's has the most + and defers
+            reads, steps = [], []
+            c.set_progress_handler(lambda: steps.append(1), 1)
+            assert kb.shown(c, "sec-edgar")
+            c.set_progress_handler(None, 1)
+            del whole[:]
+            c.set_trace_callback(reads.append)
+            named = kb.match(c, "daily macro rates series")
+            c.set_trace_callback(None)
+        assert [(t["topic"], t["version"]) for t in named] == [("fred-api", bobs["id"])]
+        return (named[0]["version"], sum("from events" in sql.lower() for sql in reads),
+                whole.count(kb.WIKI), len(steps))
+
+    few, many = asked(2), asked(40)
+    assert many == few and many[2] == 1
 
 
 def test_an_answer_names_each_topic_at_least_half_the_bests_score_best_first(c, ann):

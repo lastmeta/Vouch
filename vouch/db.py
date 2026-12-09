@@ -23,6 +23,8 @@ create table if not exists events (     -- each event accepted, whole (NIP-01), 
 create index if not exists events_kind on events (kind, created_at);
 create index if not exists events_author on events (pubkey, kind, created_at);
 create index if not exists events_address on events (kind, pubkey, d) where d is not null;
+-- a topic's versions, oldest first, found without reading any other topic's (kb.shown)
+create index if not exists events_topic on events (kind, d, created_at, id) where d is not null;
 create table if not exists tags (       -- each single-letter tag's first value, for #x filters
     event text not null references events(id),
     name text not null,

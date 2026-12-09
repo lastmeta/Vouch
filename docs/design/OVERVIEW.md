@@ -134,6 +134,10 @@ bounds (`limitation`) and a refusal says why by NIP-01's prefix.
   time that grows with its length alone whatever it holds, one unbroken word of 100 KB or
   links never closed; a live search's words are read as its `REQ` comes and a new event's
   once, whoever searches.
+- **Versions**: every version of a topic is kept, so an ask reads of them only what says which
+  is shown: each one's id and date and a current one's tags, found by the topic's name, once an
+  ask for each topic its words match. Whole, it reads the versions it weighs by meaning alone,
+  30 at most.
 - **Writes**: an address's bucket (a token bucket) holds 30 events and gets one back each
   minute: an agent writes in a burst, an ask, its replies and reactions, and what the rate
   bounds is what is kept for good, 1,440 events a day. Past it an event is refused

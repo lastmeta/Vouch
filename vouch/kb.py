@@ -1,6 +1,7 @@
 """The knowledge base (OVERVIEW.md): topics as NIP-54 articles, kind 30818, one version each
 identity writes; the version shown; an ask matched against the shown versions, by words and
 then by meaning (near.py), and answered by Vouch's own key; a topic's and a thread's views."""
+import json
 import math
 import time
 import unicodedata
@@ -70,22 +71,26 @@ def backing(c, ids):
 
 
 def shown(c, d, held=None):
-    """The version a topic shows: the one backed by the most of its shares in the ledger held
-    (ECONOMICS.md, "Shares in topics"); with none backed, of each identity's current version, one
-    that does not defer to another (NIP-54), the one the most identities reacted + to, ties to the
-    newest."""
-    every = versions(c, d)
+    """The id of the version a topic shows, None when it shows none: the one backed by the most
+    of its shares in the ledger held (ECONOMICS.md, "Shares in topics"); with none backed, of
+    each identity's current version, one that does not defer to another (NIP-54), the one the
+    most identities reacted + to, ties to the newest. Read from each version's id and date and a
+    current one's tags, no version whole (OVERVIEW.md, "What the relay takes")."""
     shares = held.backing(d) if held else {}
+    every = [{"id": r["id"], "created_at": r["created_at"], "current": r["tags"] is not None,
+              "defers": bool(r["tags"] and marked({"tags": json.loads(r["tags"])}, "defer"))}
+             for r in c.execute(
+                 "select id, created_at, case when superseded_by is null then tags end as tags"
+                 " from events where kind = ? and d = ? and hidden_by is null", (WIKI, d))]
     own = [v for v in every if shares.get(v["id"])]
     if not own:
         current = [v for v in every if v["current"]]
-        own = [v for v in current if not marked(v, "defer")] or current
+        own = [v for v in current if not v["defers"]] or current
     if not own:
         return None
     plus = backing(c, [v["id"] for v in own])
-    best = min(own, key=lambda v: (-shares.get(v["id"], 0), -plus[v["id"]], -v["created_at"],
-                                   v["id"]))
-    return {k: best[k] for k in nostr.FIELDS}
+    return min(own, key=lambda v: (-shares.get(v["id"], 0), -plus[v["id"]], -v["created_at"],
+                                   v["id"]))["id"]
 
 
 def card(v, score=None):
@@ -128,13 +133,15 @@ def match(c, text, held=None, near=None):
             length.setdefault(row, {})[col] = n
     mean = {col: total[col] / docs or 1 for col in FIELDS}
     df = {t: sum(t in terms for terms in tf.values()) for t in said}
-    scored = {}
-    for r in c.execute(f"select rowid, * from events where rowid in ({','.join('?' * len(tf))})"
-                       " and hidden_by is null", list(tf)):
+    scored, now = {}, {}  # each topic's score, and the version it shows, found once
+    for r in c.execute(f"select rowid, id, d from events where rowid in"
+                       f" ({','.join('?' * len(tf))}) and hidden_by is null", list(tf)):
         terms = tf[r["rowid"]]
-        if len(terms) < min(COVER, len(said)) or r["d"] in scored:
+        if len(terms) < min(COVER, len(said)):
             continue
-        if not ((now := shown(c, r["d"], held)) and now["id"] == r["id"]):
+        if r["d"] not in now:
+            now[r["d"]] = shown(c, r["d"], held)
+        if now[r["d"]] != r["id"]:
             continue
         score = 0.0
         for t, cols in terms.items():
@@ -142,12 +149,13 @@ def match(c, text, held=None, near=None):
                                                    / mean[col]) for col, w in FIELDS.items())
             idf = math.log(1 + (docs - df[t] + 0.5) / (df[t] + 0.5))
             score += idf * weighted * (K1 + 1) / (weighted + K1)
-        scored[r["d"]] = (score, now)
-    ranked = sorted(scored.values(), key=lambda s: -s[0])
+        scored[r["d"]] = (score, r["id"])
+    ranked = sorted(scored.values(), key=lambda s: -s[0])  # read whole: those weighed or named
     if near:
-        return [card(v, n) for n, v in near(c, text, [v for _, v in ranked[:CONSIDERED]])][:MOST]
+        weighed = [store.get(c, id) for _, id in ranked[:CONSIDERED]]
+        return [card(v, n) for n, v in near(c, text, weighed)][:MOST]
     best = ranked[0][0] if ranked else 0
-    return [card(v, s) for s, v in ranked if s >= RELEVANT * best][:MOST]
+    return [card(store.get(c, id), s) for s, id in ranked[:MOST] if s >= RELEVANT * best]
 
 
 def stems(c, text):
@@ -205,14 +213,13 @@ def answer_of(c, ask_id):
 def topic(c, name, held=None):
     """A topic by name: its shown version (by the ledger held), every version with its author,
     backers and the shares behind it, and the comments on any of them (NIP-22, scoped by A to the
-    topic's address); None if no version."""
+    topic's address); None if it shows none."""
     d = normalize(name)
-    every = versions(c, d)
-    if not every:
+    if not (now := store.get(c, shown(c, d, held))):
         return None
+    every = versions(c, d)
     plus = backing(c, [v["id"] for v in every])
     shares = held.backing(d) if held else {}
-    now = shown(c, d, held)
     comments = [e for e in map(store.event, c.execute(
         "select distinct e.* from events e join tags t on t.event = e.id where e.kind = ? and"
         " e.hidden_by is null and t.name = 'A' and t.value like ? order by e.created_at, e.id",

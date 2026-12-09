@@ -171,8 +171,8 @@ class World:
         return ledger.state(self.c, self.vouch.pubkey, self.t)
 
     def shown(self, d, held):
-        e = kb.shown(self.c, d, held)
-        return next((v for v in self.versions[d] if v.event["id"] == e["id"]), None) if e else None
+        now = kb.shown(self.c, d, held)
+        return next((v for v in self.versions[d] if v.event["id"] == now), None)
 
     def best(self, d):
         return max(self.versions[d], key=lambda v: (v.quality, v.facts, v.event["created_at"]))
