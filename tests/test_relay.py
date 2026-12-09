@@ -16,7 +16,7 @@ import pytest
 from websockets.exceptions import ConnectionClosed, InvalidStatus
 
 from vouch import db, kb, ledger, nostr, relay, server, store
-from conftest import VOUCH, Served
+from conftest import VOUCH, Served, Who
 
 
 @pytest.fixture
@@ -314,6 +314,38 @@ def test_an_addresss_bucket_of_events_then_rate_limited(tight, vouch, client, an
                                    " are taken, one comes back each 60 s: again in 60 s"]
     assert client.req("s", {"ids": [late["id"]]}) == []
     other.close()
+
+
+def test_a_big_event_takes_one_of_its_addresss_events_for_each_4_kb_of_it(
+        tight, vouch, client, ann):
+    """An address's bucket counted events, whatever each held, so what an address had kept was
+    30 of a message's 128 KB at once and 1,440 a day, 184 MB, each byte of a version about ten
+    of the store's. An event now takes one for each EVENT bytes of it as its id hashes it, 4 KB
+    (OVERVIEW.md, "What the relay takes"): one that takes more than its address has left is
+    refused, told how many it takes, and not kept, and a smaller one is kept after it."""
+    assert relay.EVENT == 4096
+    two, one = ann.sign(1, "x" * 6000, at=1_700_000_000), ann.sign(1, "y" * 3000, at=1_700_000_001)
+    assert client.publish(two)[2] is True  # leaves one of the address's 3
+    late = ann.sign(1, "z" * 6000)
+    assert client.publish(late) == ["OK", late["id"], False, (
+        "rate-limited: this takes 2 of an address's 3 events, one for each 4096 bytes of it, and"
+        " fewer are left, one comes back each 60 s: again in 60 s")]
+    assert client.publish(one)[2] is True
+    assert client.publish(late)[3].endswith("fewer are left, one comes back each 60 s: again in"
+                                            " 120 s")
+    assert client.req("s", {"authors": [ann.pubkey]}) == [one, two]
+
+
+def test_an_event_takes_at_most_all_its_addresss_bucket_holds():
+    """The biggest event, a message's 128 KB, is 32 times EVENT and a bucket holds 30: it
+    takes them all, so it is kept once its address's bucket is full."""
+    b, a = relay.Buckets("events", 3, 60), "203.0.113.9"
+    assert b.take(a, now=0, n=32) == 0 and b.take(a, now=0) == 60
+    assert b.take(a, now=60, n=2) == 60 and b.take(a, now=120, n=2) == 0
+    assert b.take(a, now=120, n=32) == 180 and b.take(a, now=300, n=32) == 0
+    assert relay.events({"no": "event"}) == relay.events("x" * 9000) == 1
+    assert [relay.events(Who("w").sign(1, "x" * n)) for n in (0, 3900, 4096, 122_000)] == [
+        1, 1, 2, 30]
 
 
 def test_an_addresss_bucket_of_requests_then_rate_limited(tight, client, ann):

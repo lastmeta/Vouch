@@ -35,6 +35,9 @@ MAX_VALUES = 2000  # values a connection's subscriptions hold together, each of 
 REQS = MAX_MESSAGE  # and the bytes of the REQs they came in, one message's, so no more of text
 KINDS = {0, 1, 5, 7, kb.COMMENT, kb.WIKI, *ledger.KINDS}  # Vouch's conversation: all it keeps
 WRITES = (30, 60)  # an address's bucket of events: how many it holds, the seconds till one is back
+EVENT = 4096  # bytes of an event that take one of them, as its id hashes it (nostr.serialized): a
+# bigger one takes one for each, at most all the bucket holds. What a money event holds at most
+# (ledger.MAX_EVENT), so each event of the conversation takes one but a long note or a page
 CALLS = (60, 1)  # and of requests: each WebSocket message, each HTTP call
 CONNECTIONS = 10  # WebSockets an address holds at once, and HTTP calls it has answered at once
 ANSWERED = 100  # HTTP calls the relay has answered at once, every address's together, as nginx's
@@ -61,6 +64,15 @@ def address(host):
     return str(ipaddress.ip_network((ip, 64), strict=False)) if ip.version == 6 else host
 
 
+def events(e):
+    """How many of its address's events an event takes: one for each EVENT bytes of it, and one
+    when it is no event, which is refused as it is read."""
+    try:
+        return max(1, math.ceil(len(nostr.serialized(e)) / EVENT))
+    except (KeyError, TypeError):
+        return 1
+
+
 class Buckets:
     """A token bucket an address, the textbook rate limit: each holds size takes of what (events,
     requests) and gets one back every `every` seconds. Kept as when each address's is full again,
@@ -69,25 +81,28 @@ class Buckets:
         self.what, self.size, self.every = what, size, every
         self.full, self.swept = {}, 0.0
 
-    def take(self, address, now=None):
-        """One taken for the address: 0 when it had one, or address is None; else the seconds
-        till it has, none taken."""
+    def take(self, address, now=None, n=1):
+        """n taken for the address, all it holds when n is more: 0 when it had them, or address
+        is None; else the seconds till it has, none taken."""
         if address is None:
             return 0
         now = time.monotonic() if now is None else now
         if now - self.swept > self.size * self.every:  # each bucket left alone that long is full
             self.full = {a: t for a, t in self.full.items() if t > now}
             self.swept = now
-        full = max(self.full.get(address, now), now) + self.every
+        full = max(self.full.get(address, now), now) + min(n, self.size) * self.every
         if (wait := full - now - self.size * self.every) > 0:
             return wait
         self.full[address] = full
         return 0
 
-    def why(self, wait):
-        """A refusal's reason, by NIP-01's prefix."""
-        return (f"rate-limited: an address's {self.size} {self.what} are taken, one comes back"
-                f" each {self.every} s: again in {math.ceil(wait)} s")
+    def why(self, wait, n=1, each=None):
+        """A refusal's reason, by NIP-01's prefix: of what takes n, one for each `each` of it."""
+        short = (f"an address's {self.size} {self.what} are taken" if n == 1 else
+                 f"this takes {min(n, self.size)} of an address's {self.size} {self.what}, one"
+                 f" for each {each} of it, and fewer are left")
+        return (f"rate-limited: {short}, one comes back each {self.every} s: again in"
+                f" {math.ceil(wait)} s")
 
 
 class Held:
@@ -211,10 +226,11 @@ class Relay:
 
     async def publish(self, e):
         """(ok, message) for an event, as its OK says; a new one pushed to each subscription it
-        matches, and an ask's answer after it. Each takes one of its address's events. An ask
-        is matched, then kept with its answer, in its turn."""
-        if wait := self.writes.take(client.get()):
-            return False, self.writes.why(wait)
+        matches, and an ask's answer after it. Each takes of its address's events by its
+        size (events). An ask is matched, then kept with its answer, in its turn."""
+        n = events(e)
+        if wait := self.writes.take(client.get(), n=n):
+            return False, self.writes.why(wait, n, f"{EVENT} bytes")
         ask = isinstance(e, dict) and e.get("kind") == 1 and not nostr.problem(e) and kb.is_ask(e)
         try:
             ok, why, made = await (self.turn(self._accept, e, True) if ask else

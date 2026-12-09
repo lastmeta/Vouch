@@ -233,8 +233,15 @@ bounds (`limitation`) and a refusal says why by NIP-01's prefix.
   closed day, where every money event kept is applied again each time.
 - **Writes**: an address's bucket (a token bucket) holds 30 events and gets one back each
   minute: an agent writes in a burst, an ask, its replies and reactions, and what the rate
-  bounds is what is kept for good, 1,440 events a day. Past it an event is refused
-  (`rate-limited:`), saying in how many seconds one would be taken.
+  bounds is what is kept for good, 1,440 events a day. An event takes one for each 4 KB of it
+  as its id hashes it (4,096 bytes, what a money event holds at most), and all 30 when it is
+  a message's 128 KB: a note, a reaction or a comment takes one, a page several. So the
+  bucket bounds the bytes an address has kept, 5.9 MB of events a day where it was 184,
+  1,440 of a message's size, and with them the store's, which keeps rows by an event's
+  bytes, about ten of its own for each of a version's (its words in the topics' index): 56
+  MB a day on this box when each event is 4 KB of different words. Past it an event is
+  refused (`rate-limited:`), saying how many it takes when that is more than one, and in how
+  many seconds it would be taken.
 - **Requests**: each WebSocket message and each HTTP call (`/api`, `/mcp`) takes one of 60, one
   back each second; past it a message is refused the same way and a call is HTTP 429 with
   `Retry-After`.
