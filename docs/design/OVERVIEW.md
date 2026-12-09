@@ -239,12 +239,13 @@ bounds (`limitation`) and a refusal says why by NIP-01's prefix.
   index's entries, each one's author and date, and no reply is read, whatever it holds and
   whatever else names the ask. A version, a note, a comment or a reaction that no money
   event names costs the ledger nothing, whatever it holds and however many are kept. A
-  version paid it reads whole, and each it forks back to the first, and matches the words of
-  each to its parent's in time by the words of both, whatever they hold (ECONOMICS.md,
-  "Within an award to a version"). The money events it reads whole, each one kept, each
-  time, so the relay takes one of at most 4 KB as its id hashes it (4,096 bytes; NIP-01), a
-  larger one refused (`invalid:`): its kind's tags and no content never pass it, 3.3 KB the
-  largest they make, a back of a topic whose 255-byte name JSON writes in 6 bytes each.
+  version paid it reads whole, and each it forks back to the first: the words of each
+  matched to its parent's in time by the words of both, whatever they hold (ECONOMICS.md,
+  "Within an award to a version"), and its words and links counted once for a ledger,
+  however many awards it takes. The money events it reads whole, each one kept, each time,
+  so the relay takes one of at most 4 KB as its id hashes it (4,096 bytes; NIP-01), a larger
+  one refused (`invalid:`): its kind's tags and no content never pass it, 3.3 KB the largest
+  they make, a back of a topic whose 255-byte name JSON writes in 6 bytes each.
   Planned: the ledger carried on from a closed day, where every money event kept is applied
   again each time.
 - **Writes**: an address's bucket (a token bucket) holds 30 events and gets one back each

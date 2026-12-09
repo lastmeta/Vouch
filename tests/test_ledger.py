@@ -257,6 +257,25 @@ def test_a_forks_words_are_matched_in_time_by_the_words_of_both_whatever_they_ho
         assert looks(*shape(600)) <= 2.2 * looks(*shape(300)), shape.__name__
 
 
+def test_a_version_awarded_twice_is_weighed_once_a_ledger(monkeypatch, ann, bob, dave):
+    """OVERVIEW.md, "What the relay takes" (Ledger): a version's words and its links are
+    counted once for a ledger, so an award costs nothing by what its version holds."""
+    said = bob.sign(1, "I measured 40,000 a second", at=T)
+    v = ann.topic("fred", f"a b nostr:{nostr.note(said['id'])}", at=T)
+    ask, granted = asked(dave)
+    b = bounty(dave, ask, 100 * UNIT, T + 30)
+    c = stored([said, v, ask, granted, b, award(dave, b, v, 60 * UNIT, T + 40),
+                award(dave, b, v, 40 * UNIT, T + 50)], [(ask, v)])
+    decoded, attributed = [], []
+    decode, authors = nostr.decode, ledger.World.authors
+    monkeypatch.setattr(nostr, "decode", lambda name: decoded.append(name) or decode(name))
+    monkeypatch.setattr(ledger.World, "authors",
+                        lambda w, v: attributed.append(v["id"]) or authors(w, v))
+    t = ledger.state(c, VOUCH.pubkey, T + DAY).days[0]["topics"][0]
+    assert (t["editors"], t["talkers"]) == ({ann.pubkey: 84 * UNIT}, {bob.pubkey: 21 * UNIT})
+    assert (len(decoded), attributed) == (1, [v["id"]])
+
+
 def test_talkers_earn_by_the_links_the_version_awarded_makes_to_their_events(ann, bob, carl,
                                                                              dave):
     said = bob.sign(1, "I measured 40,000 a second with 2 KB requests", at=T)

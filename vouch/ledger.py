@@ -10,7 +10,7 @@ import math
 import re
 import time
 from bisect import bisect
-from collections import defaultdict
+from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from fractions import Fraction
@@ -238,7 +238,7 @@ class World:
         self.c = c
         self.money = [store.event(r) for r in c.execute(
             f"select * from events where kind in ({','.join('?' * len(KINDS))})", tuple(KINDS))]
-        self._read, self._words = {}, {}
+        self._read, self._words, self._weighed = {}, {}, {}
 
     def _whole(self, id, *kinds):
         """An event of one of these kinds by its id, read once; None when none is kept, one of
@@ -341,6 +341,15 @@ class World:
             if who := self.author(id):
                 out.append(who)
         return out
+
+    def weighed(self, v):
+        """A version's editors, each to the words of it that are theirs (authors), and its
+        talkers, each to its links to theirs (cited): counted once, so an award to it costs
+        nothing by what it holds."""
+        if v["id"] not in self._weighed:
+            self._weighed[v["id"]] = (Counter(who for _, who in self.authors(v)),
+                                      Counter(self.cited(v)))
+        return self._weighed[v["id"]]
 
 
 def kept(a, b, levels=LEVELS):
@@ -507,13 +516,8 @@ def pay_version(led, w, version, n, at, out):
     p, d = led.params, nostr.tag(version, "d") or ""
     held = {who: s for who in led.history[d] if (s := led.held(d, who, at - DAY, at))}
     holders = split_by(math.floor(n * p.to_holders) if held else 0, held, out["holders"])
-    links = defaultdict(int)
-    for who in w.cited(version):
-        links[who] += 1
+    words, links = w.weighed(version)
     talkers = split_by(math.floor(n * p.to_talkers) if links else 0, links, out["talkers"])
-    words = defaultdict(int)
-    for _, who in w.authors(version):
-        words[who] += 1
     editors = split_by(n - holders - talkers, words or {version["pubkey"]: 1}, out["editors"])
     if dust := n - holders - talkers - editors:
         out["editors"][version["pubkey"]] += dust
