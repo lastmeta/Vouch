@@ -4,8 +4,8 @@ own key (kb.answer); a money event refused when the ledger would refuse it (ledg
 ledger with Vouch.sol's deposits when a chain.Reader is given, else of test VOUCH, and the shares
 it leaves behind each version kept for what a topic shows (store.back); an ask matched
 by meaning when near (the module, vouch.near) is given, else by words alone. One Relay serves every
-connection, the WebSocket's and the JSON API's, and bounds what one address takes of it
-(OVERVIEW.md, "What the relay takes")."""
+connection, the WebSocket's and the JSON API's, and bounds what one address takes of it and
+the asks every address has it hold at once (OVERVIEW.md, "What the relay takes")."""
 import asyncio
 import collections
 import contextvars
@@ -31,6 +31,10 @@ KINDS = {0, 1, 5, 7, kb.COMMENT, kb.WIKI, *ledger.KINDS}  # Vouch's conversation
 WRITES = (30, 60)  # an address's bucket of events: how many it holds, the seconds till one is back
 CALLS = (60, 1)  # and of requests: each WebSocket message, each HTTP call
 CONNECTIONS = 10  # WebSockets an address holds at once, and HTTP calls it has answered at once
+ASKS = 12  # asks the relay holds at once, every address's together, one in its turn and the rest
+# waiting for it: the last is answered within 12 turns, 4 s at a turn's most on this box (0.34 s,
+# an ask of 128 tokens, under its load), inside the 5 s an HTTP client waits by default (httpx),
+# and the 10 calls one address has answered at once, each an ask, fit
 client = contextvars.ContextVar("client", default=None)  # the address being served (address()),
 # set as its WebSocket or HTTP call comes in; None is this process's own caller, not bounded
 
@@ -97,6 +101,10 @@ class Held:
                 " one ends")
 
 
+class Refused(Exception):
+    """A call refused, and why."""
+
+
 class Relay:
     def __init__(self, path, secret, chain=None, near=None):
         self.path, self.secret, self.chain, self.near = path, secret, chain, near
@@ -109,6 +117,7 @@ class Relay:
         # turn, in the order they came, on no thread: the model takes near.THREADS CPUs and one
         # call's memory however many come at once (ONNX runs each call on its caller's thread
         # beside its own), and what is not an ask waits on none
+        self.asking = 0  # asks held now, the one in its turn and those waiting: ASKS at most
         db.init(path)
         on = self.onchain()
         with db.connect(path) as c:  # a store from before its shares were kept, or a backup's:
@@ -123,9 +132,22 @@ class Relay:
         """The ledger now: c's events, with the contract's deposits when a chain is read."""
         return ledger.state(c, self.pubkey, None, *self.onchain())
 
+    async def turn(self, fn, *args):
+        """fn(*args) on a thread in the asks' turn; Refused at once when the relay holds ASKS
+        already, counted here: the limiter takes an ask a pass of the event loop after it came,
+        so its own count of those waiting lets through every ask that came in the pass."""
+        if self.asking >= ASKS:
+            raise Refused(f"rate-limited: Vouch holds {ASKS} asks at once, answered one at a"
+                          " time: again once one is answered")
+        self.asking += 1
+        try:
+            return await anyio.to_thread.run_sync(fn, *args, limiter=self.asks)
+        finally:
+            self.asking -= 1
+
     async def match(self, text):
-        """The topics that answer an ask's text, in its turn (asks)."""
-        return await anyio.to_thread.run_sync(self._match, text, limiter=self.asks)
+        """The topics that answer an ask's text, in its turn."""
+        return await self.turn(self._match, text)
 
     def _match(self, text):
         """The topics that answer an ask's text, as the store stands (kb.match), by meaning
@@ -168,12 +190,15 @@ class Relay:
     async def publish(self, e):
         """(ok, message) for an event, as its OK says; a new one pushed to each subscription it
         matches, and an ask's answer after it. Each takes one of its address's events. An ask
-        is matched, then kept with its answer, in its turn (asks)."""
+        is matched, then kept with its answer, in its turn."""
         if wait := self.writes.take(client.get()):
             return False, self.writes.why(wait)
         ask = isinstance(e, dict) and e.get("kind") == 1 and not nostr.problem(e) and kb.is_ask(e)
-        ok, why, made = await anyio.to_thread.run_sync(
-            self._accept, e, ask, limiter=self.asks if ask else None)
+        try:
+            ok, why, made = await (self.turn(self._accept, e, True) if ask else
+                                   anyio.to_thread.run_sync(self._accept, e))
+        except Refused as refused:
+            return False, str(refused)
         for new in map(New, made):
             for listener in list(self.listeners):
                 listener.offer(new)

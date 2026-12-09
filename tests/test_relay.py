@@ -8,13 +8,14 @@ import re
 import socket
 import sqlite3
 import string
+import threading
 import time
 import urllib.request
 
 import pytest
 from websockets.exceptions import ConnectionClosed, InvalidStatus
 
-from vouch import ledger, nostr, relay, store
+from vouch import db, kb, ledger, nostr, relay, server, store
 from conftest import VOUCH, Served
 
 
@@ -355,6 +356,50 @@ def test_an_address_holds_so_many_connections(tight, vouch):
     assert len(held) == 2 and held[1].req("s", {}) == []
     for c in held:
         c.close()
+
+
+def test_so_many_asks_are_held_at_once_and_one_more_is_refused_at_once(
+        tmp_path, monkeypatch, ann, bob):
+    """Asks are matched one at a time, each waiting its turn, and nothing bounded how many
+    waited: a few addresses asking as fast as each may kept the turn taken, every ask behind
+    theirs waiting as long as they liked to make it, its coroutine and its body held. The
+    relay now holds ASKS at once, the one in its turn and those waiting for it, whoever sent
+    them: one more, by text alone or signed, is refused at once (rate-limited:) and not kept,
+    what is no ask is kept meanwhile, and each ask held is answered."""
+    monkeypatch.setattr(relay, "ASKS", 3)
+    served = relay.Relay(tmp_path / "events.db", VOUCH.secret)
+    ask, match = server.calls(served)["ask"], kb.match
+    reading, go = threading.Event(), threading.Event()
+
+    def model(*args):
+        """Its stand-in: an ask's turn lasts till go."""
+        reading.set()
+        assert go.wait(5)
+        return match(*args)
+    monkeypatch.setattr(kb, "match", model)
+    why = ("rate-limited: Vouch holds 3 asks at once, answered one at a time: again once one is"
+           " answered")
+    kept, late = ann.ask("what sends email?"), bob.ask("one more, signed")
+    note = bob.sign(1, "no ask")
+
+    async def at_once():
+        held = [asyncio.ensure_future(call) for call in (
+            ask(text="what sends email, by text alone?"), served.publish(kept),
+            ask(text="and what sends a text?"))]
+        while not reading.is_set():  # the first is in its turn, the others wait for it
+            await asyncio.sleep(0.01)
+        with pytest.raises(server.Refused) as refused:
+            await ask(text="one more")
+        assert str(refused.value) == why and await served.publish(late) == (False, why)
+        assert await served.publish(note) == (True, "") and not any(h.done() for h in held)
+        go.set()
+        first, signed, last = await asyncio.gather(*held)
+        assert first["topics"] == last["topics"] == [] and signed == (True, "")
+        assert (await ask(text="one more"))["topics"] == []  # its turn free again
+    asyncio.run(at_once())
+    with db.connect(served.path) as c:
+        assert [bool(store.get(c, e["id"])) for e in (kept, note, late)] == [True, True, False]
+        assert kb.answer_of(c, kept["id"])["answer"]["pubkey"] == VOUCH.pubkey
 
 
 def test_a_req_holds_so_many_filters(client):

@@ -168,12 +168,17 @@ bounds (`limitation`) and a refusal says why by NIP-01's prefix.
   longest of the 74 labeled asks is 29 tokens, 117 characters); by words the whole ask is
   matched. Asks are matched one at a time, in the order they came, signed or not, each waiting
   its turn on no thread of the relay's: the model takes two CPUs and one call's memory however
-  many come at once, and what is not an ask waits on none of them. An ask is matched on a read
-  of the store, a signed one before it is kept, so the model's time holds no write. A
-  version's vector is made once, by the first ask that weighs it, about a second for a page
-  of 512 tokens or more, and kept after the ask's read, in a write of its own; an ask weighs
-  30 versions at most, so an address's 30 events, each a version no ask weighed, hold the
-  asks' turn about half a minute, once.
+  many come at once, and what is not an ask waits on none of them. The relay holds 12 asks at
+  once, every address's together, the one in its turn and those waiting for it: one more is
+  refused at once (`rate-limited:`, HTTP 429 over `/api`), a signed one not kept. So the last
+  ask held is answered within 12 turns, however many addresses ask at once: 2.5 to 4 s on this
+  box when each holds the 128 tokens the model reads (0.21 to 0.34 s a turn, matched by words
+  too, under a load of 5 to 10), inside the 5 s an HTTP client waits by default (httpx). An
+  ask is matched on a read of the store, a signed one before it is kept, so the model's time
+  holds no write. A version's vector is made once, by the first ask that weighs it, about a
+  second for a page of 512 tokens or more, and kept after the ask's read, in a write of its
+  own; an ask weighs 30 versions at most, so an address's 30 events, each a version no ask
+  weighed, hold the asks' turn about half a minute, once.
 - **Versions**: every version of a topic is kept, and which one it shows is a row of the store,
   set again as the relay keeps an event that can change it: a version, a deletion request, a
   reaction by an identity with a stake, and a stake, an unstake, a buy, a sell or a back, by

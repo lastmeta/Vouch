@@ -18,7 +18,7 @@ from starlette.responses import JSONResponse, PlainTextResponse
 from starlette.routing import Route, WebSocketRoute
 
 from vouch import chain, db, kb, keys, ledger, nostr, port, store
-from vouch.relay import MAX_MESSAGE, MAX_SUBS, UNSENT, Relay, address, client
+from vouch.relay import MAX_MESSAGE, MAX_SUBS, UNSENT, Refused, Relay, address, client
 
 NIPS = [1, 9, 10, 11, 22, 25, 50, 54]
 READS = ("search", "topic", "thread", "balance", "day", "shares", "owed")
@@ -37,10 +37,6 @@ def instructions(reader):
     return INSTRUCTIONS.format(money=f"VOUCH, held by Vouch.sol at {reader.contract} and"
                                " recomputable from the events and its deposits" if reader else
                                "test VOUCH, recomputable from the events")
-
-
-class Refused(Exception):
-    """A call refused, and why."""
 
 
 def calls(relay):
