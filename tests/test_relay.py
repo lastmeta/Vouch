@@ -24,7 +24,6 @@ def tight(monkeypatch):
     """The relay's bounds made small; named before vouch, so set before the relay starts."""
     monkeypatch.setattr(relay, "WRITES", (3, 60))
     monkeypatch.setattr(relay, "CALLS", (6, 30))
-    monkeypatch.setattr(relay, "CONNECTIONS", 2)
 
 
 @pytest.fixture
@@ -342,20 +341,60 @@ def test_a_bucket_is_one_addresss_and_fills_again():
         != relay.address("2001:db8:1:3::1")
 
 
-def test_an_address_holds_so_many_connections(tight, vouch):
-    held = [vouch.ws(), vouch.ws()]
-    with pytest.raises(InvalidStatus):
-        vouch.ws()
-    held.pop().close()
-    for _ in range(100):  # once the relay has seen it close
-        try:
-            held.append(vouch.ws())
-            break
-        except InvalidStatus:
-            time.sleep(0.05)
-    assert len(held) == 2 and held[1].req("s", {}) == []
-    for c in held:
-        c.close()
+def test_the_relay_holds_so_many_websockets_at_once_whoever_opened_them(
+        tmp_path, monkeypatch, ann):
+    """An address holds CONNECTIONS WebSockets at once and nothing bounded them all together:
+    each holds of the relay's memory, about 30 KB idle and a page of stored events read by no
+    one, and of every kept event's time, which is looked up in its filters, so both grew with
+    the addresses that opened one. The relay now holds OPEN at once, every address's together
+    (OVERVIEW.md, "What the relay takes"): one more is refused as its upgrade comes, HTTP 429
+    (rate-limited:), from an address that holds fewer than its own or none, and an address
+    that holds its own is told that, where it was HTTP 403 and no word of why. None held is
+    ended for it: each is served on, a call waits on none of them, and a place is free once
+    one closes."""
+    monkeypatch.setattr(relay, "CONNECTIONS", 2)
+    monkeypatch.setattr(relay, "OPEN", 3)
+    vouch, held = Served(tmp_path / "events.db"), []
+
+    def opened(source):
+        """A WebSocket from the address source."""
+        s = socket.socket()
+        s.bind((source, 0))
+        s.connect(("127.0.0.1", vouch.port))
+        held.append(vouch.ws(sock=s))
+
+    def refused(source):
+        """Why a WebSocket from the address source is refused: HTTP 429, again in a second."""
+        with pytest.raises(InvalidStatus) as e:
+            opened(source)
+        said = e.value.response
+        assert (said.status_code, said.headers["retry-after"]) == (429, "1")
+        return json.loads(said.body)["error"]
+    try:
+        for source in ("127.0.0.2", "127.0.0.2", "127.0.0.3"):
+            opened(source)
+        full = ("rate-limited: Vouch has 3 WebSockets at once, every address's together: again"
+                " once one ends")
+        assert refused("127.0.0.3") == refused("127.0.0.4") == refused("127.0.0.1") == full
+        assert refused("127.0.0.2") == ("rate-limited: an address has 2 WebSockets at once:"
+                                        " again once one ends")
+        e = ann.sign(1, "kept with every WebSocket held")
+        assert held[0].publish(e)[2] is True and held[2].req("s", {}) == [e]
+        asked = urllib.request.Request(f"{vouch.url}/api/search", b'{"query": "held"}')
+        assert json.load(urllib.request.urlopen(asked))["events"] == [e]
+        held.pop().close()
+        for _ in range(100):  # once the relay has seen it close
+            try:
+                opened("127.0.0.4")
+                break
+            except InvalidStatus:
+                time.sleep(0.05)
+        assert len(held) == 3 and held[2].req("s", {}) == [e]
+        assert refused("127.0.0.3") == full
+    finally:
+        for c in held:
+            c.close()
+        vouch.stop()
 
 
 def test_so_many_asks_are_held_at_once_and_one_more_is_refused_at_once(

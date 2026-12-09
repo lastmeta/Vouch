@@ -6,7 +6,6 @@ import asyncio
 import functools
 import inspect
 import json
-import math
 import re
 from pathlib import Path
 
@@ -20,7 +19,7 @@ from starlette.responses import JSONResponse, PlainTextResponse
 from starlette.routing import Route, WebSocketRoute
 
 from vouch import chain, db, kb, keys, ledger, nostr, port, store
-from vouch.relay import MAX_MESSAGE, MAX_SUBS, UNSENT, Refused, Relay, address, client
+from vouch.relay import MAX_MESSAGE, MAX_SUBS, UNSENT, Refused, Relay, address, again, client
 
 NIPS = [1, 9, 10, 11, 22, 25, 50, 54]
 READS = ("search", "topic", "thread", "balance", "day", "shares", "owed")
@@ -327,8 +326,7 @@ class Bounded:
             wait = 1
         else:
             return await self.answer(Call(who), scope, receive, send)
-        refused = JSONResponse({"error": why}, 429, {"retry-after": str(math.ceil(wait))})
-        await refused(scope, receive, send)
+        await again(why, wait)(scope, receive, send)
 
     def give_way(self):
         """The call that has held its place longest, of those waiting on their client, gives

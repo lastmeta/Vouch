@@ -239,12 +239,23 @@ bounds (`limitation`) and a refusal says why by NIP-01's prefix.
   back each second; past it a message is refused the same way and a call is HTTP 429 with
   `Retry-After`.
 - **Connections**: an address holds 10 WebSockets at once and has 10 HTTP calls answered at
-  once, one more HTTP 429 (`rate-limited:`). The relay has 100 calls answered at once, every address's together, as nginx's example bounds a
-  server beside an address's 10 (`limit_conn`, `perserver 100`), and counts as it does, a
-  request being answered. A call holds its place from its header till its reader has taken its
-  answer, so with the 100 held the call that comes takes the place of the one that has held its
-  own longest of those waiting on their client, as a full backlog recycles its oldest half-open
-  connection (RFC 4987, 3.4): one whose body has not all come is answered HTTP 408
+  once, and the relay 100 of each, every address's together, as nginx's example bounds a server
+  beside an address's 10 (`limit_conn`, `perserver 100`): one more is HTTP 429
+  (`rate-limited:`, with `Retry-After`), a WebSocket's as its upgrade comes. The two counts are
+  apart, so with every WebSocket held `/api` and `/mcp` answer on, and an agent asks, reads and
+  publishes without one. A WebSocket holds its place while it is open. An idle one holds about
+  30 KB of the relay's memory. Read by no one it waits with a page of stored events (Unsent),
+  173 MB the 100 on this box, and its subscriptions at their most are 320 KB more
+  (Subscriptions). Each is a kept event's time, looked up in its filters on the relay's one
+  event loop: 55 to 66 ms on this box for the 100 at their 200 filters. With the 100 held the
+  one that comes is refused, whoever opens it, and none held is ended for it: an open WebSocket
+  that says nothing is a subscriber waiting on new events, which nothing a free key sends tells
+  from one held to keep others out, and were the oldest ended for each that came, honest
+  subscribers would reconnect in turn, each ending the next. A call is counted as nginx counts
+  one, a request being answered: it holds its place from its header till its reader has taken
+  its answer, so with the 100 held the call that comes takes the place of the one that has held
+  its own longest of those waiting on their client, as a full backlog recycles its oldest
+  half-open connection (RFC 4987, 3.4): one whose body has not all come is answered HTTP 408
   (`rate-limited:`, send it again) and its connection closed, and one whose answer is not all
   taken has its connection closed. So calls whose body never comes and answers never read
   refuse no one, and a call is ended only as another comes with the 100 held and none of them
