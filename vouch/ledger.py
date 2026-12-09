@@ -25,6 +25,8 @@ GRANT, STAKE, UNSTAKE, BUY, SELL, BACK, BOUNTY, AWARD, WITHDRAW = range(3870, 38
 KINDS = {GRANT: "grant", STAKE: "stake", UNSTAKE: "unstake", BUY: "buy", SELL: "sell",
          BACK: "back", BOUNTY: "bounty", AWARD: "award", WITHDRAW: "withdraw"}
 TIMELY_S = nostr.FUTURE_S  # the relay takes a money event dated at most this far from now
+MAX_EVENT = 4096  # and of at most so many bytes as its id hashes it (nostr.serialized): its
+# kind's tags make it 3.3 KB at most, a back of a topic whose 255-byte name JSON writes in 6 each
 NO_CHAIN = "Vouch reads no chain yet, so nothing is withdrawn or owed"
 CITED = re.compile(r"nostr:((?:note|nevent)1[02-9ac-hj-np-z]+)")
 PAYEE = re.compile(r"ethereum:([0-9]+):address:(0x[0-9a-f]{40})")  # NIP-73's EVM address, an i tag
@@ -601,12 +603,16 @@ def state(c, vouch, until=None, params=PARAMS, chain=None):
 def refusal(c, e, vouch, now=None, params=PARAMS, chain=None):
     """(why the relay refuses a money event new to the store, None when it takes it; the ledger
     with it then, of every event kept: at TIMELY_S past now, the furthest ahead one is dated).
-    It is dated within TIMELY_S of now, and the ledger (with chain's deposits) recomputed with
-    it in its place (by time, then id) takes it and refuses nothing it took without it. One the
-    store keeps would count twice here: the relay answers it a duplicate."""
+    It is dated within TIMELY_S of now and of at most MAX_EVENT bytes, since every ledger reads
+    each one kept, whole, and the ledger (with chain's deposits) recomputed with it in its place
+    (by time, then id) takes it and refuses nothing it took without it. One the store keeps
+    would count twice here: the relay answers it a duplicate."""
     now = int(time.time()) if now is None else now
     if abs(e["created_at"] - now) > TIMELY_S:
         return f"a money event is dated within {TIMELY_S // 60} minutes of now", None
+    if len(nostr.serialized(e)) > MAX_EVENT:
+        return (f"a money event is at most {MAX_EVENT} bytes as its id hashes it (NIP-01): its"
+                " kind's tags, its content empty"), None
     w = World(c)
     before = compute(w, vouch, now + TIMELY_S, params, chain)
     w.money.append(e)  # what either names is read once

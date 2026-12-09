@@ -408,13 +408,15 @@ def test_a_number_the_relay_cannot_read_or_keep_is_answered_and_the_connection_g
     shares = ("a d tag names the topic, a shares tag how many, a whole number of at most 15"
               " digits")
     amount = "amount is a positive number of VOUCH, at most 6 decimal places"
+    size = (f"a money event is at most {ledger.MAX_EVENT} bytes as its id hashes it (NIP-01): its"
+            " kind's tags, its content empty")
     for kind, tags, why in [
             (ledger.BUY, [["d", "x"], ["shares", "\u00b2"]], shares),  # superscript 2: isdigit
             (ledger.SELL, [["d", "x"], ["shares", "\u2460"]], shares),  # circled 1: isdigit
             (ledger.BUY, [["d", "x"], ["shares", "\u0663"]], shares),  # Arabic 3: int reads it
             (ledger.BUY, [["d", "x"], ["shares", "\uff11"]], shares),  # fullwidth 1: int too
             (ledger.BUY, [["d", "x"], ["shares", "1" * 16]], shares),
-            (ledger.BUY, [["d", "x"], ["shares", "1" * 5000]], shares),  # past int's 4,300
+            (ledger.BUY, [["d", "x"], ["shares", "1" * 5000]], size),  # past int's 4,300 digits
             (ledger.BUY, [["d", "x"], ["shares", "1\n"]], shares),
             (ledger.BUY, [["d", "x"], ["shares", "0"]], shares),
             (ledger.BUY, [["d", "x"]], shares),

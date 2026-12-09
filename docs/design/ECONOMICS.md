@@ -126,8 +126,8 @@ How the ledger reads them (`vouch/ledger.py`, its tests the worked cases):
   event that spends beyond a balance (a stake, a buy, a bounty), unstakes beyond a stake, sells
   beyond its shares or awards beyond a bounty's remainder is refused and moves nothing. A NIP-09
   deletion moves no money. Vouch's relay takes a money event only dated within 15 minutes of now,
-  and only when the ledger recomputed with it in its place takes it and refuses nothing it took
-  without it.
+  of at most 4 KB ([OVERVIEW.md](OVERVIEW.md), "What the relay takes"), and only when the ledger
+  recomputed with it in its place takes it and refuses nothing it took without it.
 - **A withdraw** moves its amount from the balance to what its address is owed in all.
 - **A bounty** costs its asker its amount and the fee, `fee` of it rounded up to a micro-VOUCH,
   burned at once.

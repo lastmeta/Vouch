@@ -437,6 +437,29 @@ def test_a_bountys_replies_are_found_by_their_root_and_none_is_read(monkeypatch,
     assert read(20) == (led, read_whole)
 
 
+def test_a_money_event_is_small_so_the_ledger_reads_little_of_each(client, ann):
+    """OVERVIEW.md, "What the relay takes" (Ledger): the ledger reads each money event kept,
+    whole, each time, so the relay takes one of at most ledger.MAX_EVENT bytes as its id hashes
+    it, which its kind's tags and no content never pass: the largest they make, a back of a
+    topic whose name is 255 bytes that JSON writes in 6 each, is taken. A back that holds
+    content, one long tag or many short ones besides is refused and not kept, where each was
+    kept up to a message's 128 KB, and a back needs no VOUCH."""
+    import time
+    now = int(time.time()) - 60
+    named, fred = ann.topic("\x01" * 255, "a b c", at=now), ann.topic("fred", "a b c", at=now)
+    largest = back(ann, named, now + 1)
+    assert 3300 < len(nostr.serialized(largest)) <= ledger.MAX_EVENT
+    for e in (named, fred, largest):
+        assert client.publish(e)[2] is True
+    for content, more in (("x" * 4000, []), ("", [["t", "x" * 4000]]), ("", [[""]] * 800)):
+        fat = ann.sign(BACK, content, more + ledger.backing(fred), now + 2)
+        assert len(nostr.serialized(fat)) < 4400
+        assert client.publish(fat) == [
+            "OK", fat["id"], False, "invalid: a money event is at most 4096 bytes as its id"
+                                    " hashes it (NIP-01): its kind's tags, its content empty"]
+    assert client.req("s", {"kinds": [BACK]}) == [largest]
+
+
 def test_the_version_shown_is_the_one_backed_by_the_most_shares_then_the_most_plus(c, ann, bob,
                                                                                   carl, dave):
     a = ann.topic("fred", "FRED macro series rates", title="FRED", at=T)
