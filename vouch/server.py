@@ -286,8 +286,9 @@ class Bounded:
     """Each HTTP call takes one of its address's requests (OVERVIEW.md, "What the relay takes"):
     none left, HTTP 429 with Retry-After. The address is then the one served (relay.client), so
     an event the call publishes takes one of its events. It is one of the CONNECTIONS its
-    address has answered at once, one more HTTP 429, till its reader has taken its answer, sent
-    in pieces: one never read waits in the relay as one of those, where each waited whole."""
+    address has answered at once, and of the ANSWERED the relay has, every address's together,
+    one more HTTP 429, till its reader has taken its answer, sent in pieces: one never read
+    waits in the relay as one of those, where each waited whole."""
     def __init__(self, app, relay):
         self.app, self.relay = app, relay
 
@@ -299,8 +300,8 @@ class Bounded:
         calls, answered = self.relay.calls, self.relay.answered
         if wait := calls.take(who):
             why = calls.why(wait)
-        elif not answered.take(who):
-            why, wait = answered.why(), 1
+        elif why := answered.take(who):
+            wait = 1
         else:
             try:
                 return await self.app(scope, receive, functools.partial(pieces, send))

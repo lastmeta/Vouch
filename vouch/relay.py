@@ -4,8 +4,9 @@ own key (kb.answer); a money event refused when the ledger would refuse it (ledg
 ledger with Vouch.sol's deposits when a chain.Reader is given, else of test VOUCH, and the shares
 it leaves behind each version kept for what a topic shows (store.back); an ask matched
 by meaning when near (the module, vouch.near) is given, else by words alone. One Relay serves every
-connection, the WebSocket's and the JSON API's, and bounds what one address takes of it and
-the asks every address has it hold at once (OVERVIEW.md, "What the relay takes")."""
+connection, the WebSocket's and the JSON API's, and bounds what one address takes of it, and
+the asks it holds and the HTTP calls it has answered at once, every address's together
+(OVERVIEW.md, "What the relay takes")."""
 import asyncio
 import collections
 import contextvars
@@ -31,6 +32,9 @@ KINDS = {0, 1, 5, 7, kb.COMMENT, kb.WIKI, *ledger.KINDS}  # Vouch's conversation
 WRITES = (30, 60)  # an address's bucket of events: how many it holds, the seconds till one is back
 CALLS = (60, 1)  # and of requests: each WebSocket message, each HTTP call
 CONNECTIONS = 10  # WebSockets an address holds at once, and HTTP calls it has answered at once
+ANSWERED = 100  # HTTP calls the relay has answered at once, every address's together, as nginx's
+# example bounds a server beside an address's 10 (limit_conn perserver 100): an answer waits in
+# the relay whole till its reader has taken it, 1.9 MB of its memory each a page of 1 MiB here
 ASKS = 12  # asks the relay holds at once, every address's together, one in its turn and the rest
 # waiting for it: the last is answered within 12 turns, 4 s at a turn's most on this box (0.34 s,
 # an ask of 128 tokens, under its load), inside the 5 s an HTTP client waits by default (httpx),
@@ -79,26 +83,28 @@ class Buckets:
 
 class Held:
     """How many of what (WebSockets, HTTP calls being answered) each address holds at once,
-    CONNECTIONS at most. An address holding none is forgotten."""
-    def __init__(self, what):
-        self.what, self.now = what, collections.Counter()
+    CONNECTIONS at most, and every address's together, most when one is given. An address
+    holding none is forgotten."""
+    def __init__(self, what, most=None):
+        self.what, self.most, self.now = what, most, collections.Counter()
 
     def take(self, address):
-        """Whether the address holds one more from now, till give; False past CONNECTIONS."""
+        """One more held for the address from now, till give: None. Past its CONNECTIONS, or
+        the most of every address's, none is taken: why, a refusal's reason by NIP-01's
+        prefix."""
         if address and self.now[address] >= CONNECTIONS:
-            return False
-        self.now[address] += 1
-        return True
+            why = f"an address has {CONNECTIONS} {self.what} at once"
+        elif address and self.most is not None and self.now.total() >= self.most:
+            why = f"Vouch has {self.most} {self.what} at once, every address's together"
+        else:
+            self.now[address] += 1
+            return None
+        return f"rate-limited: {why}: again once one ends"
 
     def give(self, address):
         self.now[address] -= 1
         if not self.now[address]:
             del self.now[address]
-
-    def why(self):
-        """A refusal's reason, by NIP-01's prefix."""
-        return (f"rate-limited: an address has {CONNECTIONS} {self.what} at once: again once"
-                " one ends")
 
 
 class Refused(Exception):
@@ -111,7 +117,7 @@ class Relay:
         self.pubkey = nostr.pubkey(secret)
         self.listeners = set()
         self.writes, self.calls = Buckets("events", *WRITES), Buckets("requests", *CALLS)
-        self.open, self.answered = Held("WebSockets"), Held("calls answered")
+        self.open, self.answered = Held("WebSockets"), Held("calls answered", ANSWERED)
         self.lock = threading.Lock()  # one write at a time: a version's supersession is atomic
         self.asks = anyio.CapacityLimiter(1)  # one ask matched at a time, the rest waiting their
         # turn, in the order they came, on no thread: the model takes near.THREADS CPUs and one
@@ -215,7 +221,7 @@ class Relay:
         """One client's WebSocket, till it closes; refused (HTTP 403) past its address's
         CONNECTIONS."""
         who = ws.client and address(ws.client.host)
-        if not self.open.take(who):
+        if self.open.take(who):
             return await ws.close(1008)
         client.set(who)
         conn = Connection(self, ws)

@@ -320,65 +320,112 @@ def test_past_an_addresss_buckets_a_write_is_refused_and_a_call_429(tmp_path, mo
                                      " comes back each 30 s: again in 30 s"}
 
 
-def test_an_address_has_so_many_calls_answered_at_once_and_one_not_read_is_one(
-        tmp_path, monkeypatch, ann):
+class Searched:
+    """A relay whose sockets hold little, so an answer not read waits in it, and a search of
+    it whose answer is over 500 KB, sent from an address, this box's when none."""
+    def __init__(self, path, who):
+        listening = socket.socket()
+        listening.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 4096)  # each it accepts, as small
+        listening.bind(("127.0.0.1", 0))
+        self.vouch, self.sent = conftest.Served(path, sockets=[listening]), []
+        with db.connect(path) as c:
+            for n in range(5):
+                assert store.accept(c, who.sign(1, f"needle {n} " + "x" * 100_000))[2]
+
+    def never_read(self, source="127.0.0.1"):
+        """The search sent on a socket that holds little: the socket, its answer not read."""
+        s = socket.socket()
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4096)
+        s.settimeout(5)
+        s.bind((source, 0))
+        s.connect(("127.0.0.1", self.vouch.port))
+        s.sendall(b"POST /api/search HTTP/1.1\r\nhost: vouch\r\ncontent-length: 18\r\n\r\n"
+                  b'{"query":"needle"}')
+        self.sent.append(s)
+        return s
+
+    @staticmethod
+    def answer(s):
+        """An answer read to its end: (its status, its Retry-After, its body)."""
+        head, _, body = s.recv(65536).partition(b"\r\n\r\n")
+        while len(body) < int(re.search(rb"content-length: (\d+)", head)[1]):
+            body += s.recv(65536)
+        wait = re.search(rb"retry-after: (\d+)", head)
+        return int(head.split()[1]), wait and int(wait[1]), body
+
+    def search(self, source="127.0.0.1"):
+        """The search sent and its answer read."""
+        return self.answer(self.never_read(source))
+
+    def stop(self):
+        for s in self.sent:
+            s.close()
+        self.vouch.stop()
+
+
+@pytest.fixture
+def searched(tmp_path, monkeypatch, ann):
+    """An address has 2 calls answered at once and the relay 3, each calling freely."""
+    monkeypatch.setattr(relay, "CONNECTIONS", 2)
+    monkeypatch.setattr(relay, "ANSWERED", 3)
+    monkeypatch.setattr(relay, "CALLS", (1000, 1))
+    s = Searched(tmp_path / "events.db", ann)
+    yield s
+    s.stop()
+
+
+def refusal(why):
+    """A call refused as one too many at once: HTTP 429, again in a second, and why."""
+    return 429, 1, json.dumps({"error": f"rate-limited: {why}: again once one ends"},
+                              separators=(",", ":")).encode()
+
+
+def test_an_address_has_so_many_calls_answered_at_once_and_one_not_read_is_one(searched):
     """A call's answer is handed to its reader a piece at a time, the next once the one before
     is taken (uvicorn's flow control), so the call is being answered till its reader has taken
     it, and an address has CONNECTIONS answered at once, one more HTTP 429 (OVERVIEW.md, "What
     the relay takes"), where each answer waited whole in the relay for a reader that did not
     read, as many as its address had requests, 60 and one more each second."""
-    monkeypatch.setattr(relay, "CONNECTIONS", 2)
-    monkeypatch.setattr(relay, "CALLS", (1000, 1))
-    listening = socket.socket()
-    listening.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 4096)  # each it accepts, as small
-    listening.bind(("127.0.0.1", 0))
-    vouch, unread = conftest.Served(tmp_path / "events.db", sockets=[listening]), []
-    with db.connect(vouch.path) as c:
-        for n in range(5):
-            assert store.accept(c, ann.sign(1, f"needle {n} " + "x" * 100_000))[2]
+    search, never_read = searched.search, searched.never_read
+    one_more = refusal("an address has 2 calls answered at once")
+    status, _, whole = search()
+    assert status == 200 and len(whole) > 500_000
+    unread = [never_read(), never_read()]
+    assert [s.recv(12, socket.MSG_PEEK) for s in unread] == [b"HTTP/1.1 200"] * 2
+    assert search() == one_more
+    time.sleep(0.3)  # and, read by no one, they stay
+    assert search() == one_more
+    assert searched.answer(unread[0]) == (200, None, whole)
+    for _ in range(100):  # once the relay has seen it read
+        if (got := search())[0] == 200:
+            break
+        time.sleep(0.05)
+    assert got == (200, None, whole)
+    never_read().recv(12, socket.MSG_PEEK)
+    assert search() == one_more
 
-    def never_read():
-        """A search sent on a socket that holds little, its answer begun and not read."""
-        s = socket.socket()
-        s.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4096)
-        s.settimeout(5)
-        s.connect(("127.0.0.1", vouch.port))
-        s.sendall(b"POST /api/search HTTP/1.1\r\nhost: vouch\r\ncontent-length: 18\r\n\r\n"
-                  b'{"query":"needle"}')
-        unread.append(s)
-        assert s.recv(12, socket.MSG_PEEK) == b"HTTP/1.1 200"
 
-    def answer(s):
-        """An answer's body, read to its end."""
-        head, _, body = s.recv(65536).partition(b"\r\n\r\n")
-        while len(body) < int(re.search(rb"content-length: (\d+)", head)[1]):
-            body += s.recv(65536)
-        return body
-    try:
-        with httpx2.Client(base_url=vouch.url) as http:
-            def search():
-                return http.post("/api/search", json={"query": "needle"})
-            whole = search()
-            assert whole.status_code == 200 and len(whole.content) > 500_000
-            never_read(), never_read()
-            r = search()
-            assert r.status_code == 429 and r.headers["retry-after"] == "1" and r.json() == {
-                "error": "rate-limited: an address has 2 calls answered at once: again once"
-                         " one ends"}
-            time.sleep(0.3)  # and, read by no one, they stay
-            assert search().status_code == 429
-            assert answer(unread[0]) == whole.content
-            for _ in range(100):  # once the relay has seen it read
-                if (r := search()).status_code == 200:
-                    break
-                time.sleep(0.05)
-            assert r.status_code == 200 and r.content == whole.content
-            never_read()
-            assert search().status_code == 429
-    finally:
-        for s in unread:
-            s.close()
-        vouch.stop()
+def test_the_relay_has_so_many_calls_answered_at_once_whoever_sent_them(searched):
+    """An address has CONNECTIONS calls answered at once and nothing bounded them all together:
+    an answer its reader has not taken is held whole, so the relay's memory grew with the
+    addresses that sent a call and never read it, 1.6 MB each for a page of 1.08 MB. The relay
+    now has ANSWERED of them answered at once, every address's together, as nginx bounds a
+    server beside an address (limit_conn): one more is HTTP 429 (rate-limited:), from an address
+    that holds fewer than its own or none, till one of them is taken; an address that holds its
+    own is told that."""
+    search, never_read = searched.search, searched.never_read
+    one_more = refusal("Vouch has 3 calls answered at once, every address's together")
+    unread = [never_read("127.0.0.2"), never_read("127.0.0.2"), never_read("127.0.0.3")]
+    assert [s.recv(12, socket.MSG_PEEK) for s in unread] == [b"HTTP/1.1 200"] * 3
+    assert search("127.0.0.3") == search("127.0.0.4") == search() == one_more
+    assert search("127.0.0.2") == refusal("an address has 2 calls answered at once")
+    status, _, whole = searched.answer(unread[2])
+    assert status == 200 and len(whole) > 500_000
+    for _ in range(100):  # once the relay has seen it read
+        if (got := search("127.0.0.4"))[0] == 200:
+            break
+        time.sleep(0.05)
+    assert got == (200, None, whole)
 
 
 def test_mcp_offers_no_stream_at_get(vouch):

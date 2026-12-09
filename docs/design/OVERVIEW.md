@@ -239,9 +239,12 @@ bounds (`limitation`) and a refusal says why by NIP-01's prefix.
   back each second; past it a message is refused the same way and a call is HTTP 429 with
   `Retry-After`.
 - **Connections**: an address holds 10 WebSockets at once, each 20 subscriptions, a `REQ` 10
-  filters, and has 10 HTTP calls answered at once, one more HTTP 429 (`rate-limited:`). None
-  is held open with nothing to say: `GET /mcp`, where MCP lets a client hold a stream for what
-  a server sends unasked, is HTTP 405, as MCP has a server that offers none say. Vouch's is
+  filters, and has 10 HTTP calls answered at once, one more HTTP 429 (`rate-limited:`). The
+  relay has 100 calls answered at once, every address's together, as nginx's example bounds a
+  server beside an address's 10 (`limit_conn`, `perserver 100`), and counts as it does, a
+  request being answered: one more is HTTP 429 the same way, whoever sends it. None is held
+  open with nothing to say: `GET /mcp`, where MCP lets a client hold a stream for what a
+  server sends unasked, is HTTP 405, as MCP has a server that offers none say. Vouch's is
   stateless and sends nothing but answers.
 - **Unsent**: a connection is answered as fast as it reads: each answer to a message it sent, a
   `REQ`'s stored events among them, waits on the one before, so a slow reader gets them all and
@@ -258,9 +261,12 @@ bounds (`limitation`) and a refusal says why by NIP-01's prefix.
   the next piece once the one before is taken, and the call is one of its address's 10
   answered at once till the last has gone. So answers never read wait in the relay 10 an
   address, where each waited whole, as many as its address had requests, 60 and one more each
-  second. What is left once a call is answered, its last two pieces at most and its
-  connection, uvicorn holds as long as the client does, as it has no write timeout: the
-  reverse proxy's to end (planned, with the Live goal).
+  second, and 100 in all, 190 MB of its memory on this box when each is a page of 1 MiB,
+  where they were as many as the addresses that sent one. Planned: who gives way once the
+  100 are held, since 100 answers never read then have every other call refused. What is
+  left once a call is answered, its last two pieces at most and its connection, uvicorn
+  holds as long as the client does, as it has no write timeout: the reverse proxy's to end
+  (planned, with the Live goal).
 - **Answers**: a call over `/api` or `/mcp` is answered in one body, so the body holds a page
   of what the call lists, as a `REQ`'s reader is sent one: at most 500 events, a search's
   `limit` when that is fewer (20 when it gives none), read till they hold 1 MiB and the event
