@@ -223,7 +223,9 @@ def app(path=None, secret=None, reader=None, near=None):
     relay = Relay(Path(path or db.path()), secret or keys.secret("vouch"),
                   reader or chain.configured(), near)
     served_calls = calls(relay)
-    mcp = MCPServer(name="vouch", title="Vouch", instructions=instructions(relay.chain))
+    mcp = MCPServer(name="vouch", title="Vouch", instructions=instructions(relay.chain),
+                    subscriptions=False)  # no subscriptions/listen, the stream no_stream refuses
+    # at GET as MCP's 2026-07-28 has a client POST for it: the SDK serves it unless told not to
     for name, fn in served_calls.items():
         mcp.add_tool(_tool(fn), name=name, description=inspect.getdoc(fn),
                      annotations=ToolAnnotations(readOnlyHint=name in READS),

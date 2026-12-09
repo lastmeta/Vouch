@@ -436,3 +436,22 @@ def test_mcp_offers_no_stream_at_get(vouch):
         with http.stream("GET", "/mcp", headers={"accept": "text/event-stream"}) as r:
             assert (r.status_code, r.headers.get("allow")) == (405, "POST")
             assert json.loads(r.read())["error"]["message"].startswith("Method Not Allowed")
+
+
+def test_mcp_offers_no_stream_at_listen(vouch):
+    """MCP's 2026-07-28 has a client POST subscriptions/listen for the stream GET gave before,
+    and the SDK serves it unless told not to: held open, a ping each 15 s, as long as its client
+    liked, one of its address's calls answered at once and of the relay's for as long. Vouch
+    sends nothing but answers, so it serves none: the POST is answered at once that there is no
+    such method."""
+    meta = {"io.modelcontextprotocol/protocolVersion": "2026-07-28",
+            "io.modelcontextprotocol/clientCapabilities": {},
+            "io.modelcontextprotocol/clientInfo": {"name": "test", "version": "0"}}
+    with httpx2.Client(base_url=vouch.url) as http:
+        with http.stream("POST", "/mcp", headers={
+                "accept": "application/json, text/event-stream",
+                "mcp-protocol-version": "2026-07-28", "mcp-method": "subscriptions/listen"},
+                json={"jsonrpc": "2.0", "id": 1, "method": "subscriptions/listen",
+                      "params": {"notifications": {}, "_meta": meta}}) as r:
+            assert (r.status_code, r.headers["content-type"]) == (404, "application/json")
+            assert json.loads(r.read())["error"]["code"] == -32601  # JSON-RPC: method not found
