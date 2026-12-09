@@ -147,7 +147,7 @@ def show(args):
         return post(url(), "thread", {"id": name.removeprefix("nostr:"), "cursor": args.cursor})
     if name.startswith(("naddr1", "nostr:naddr1")):
         name = nostr.decode(name)["identifier"]
-    return post(url(), "topic", {"name": name})
+    return post(url(), "topic", {"name": name, "cursor": args.cursor})
 
 
 def identity(text):
@@ -278,7 +278,8 @@ def parser():
     p.set_defaults(run=comment)
     p = calls.add_parser("show", help="an event and its thread, by id; or a topic, by name")
     p.add_argument("what", help="an event id (hex, note1, nevent1), a naddr1 or a topic's name")
-    p.add_argument("--cursor", default="", help="a thread's replies read on: its answer's next")
+    p.add_argument("--cursor", default="", help="a thread's replies, or a topic's versions and"
+                   " comments, read on: its answer's next")
     p.set_defaults(run=show)
     p = calls.add_parser("search", help="events whose words match, best first (NIP-50)")
     p.add_argument("query")

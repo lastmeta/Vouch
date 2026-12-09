@@ -433,6 +433,26 @@ def query(c, f, skip=0, most=math.inf):
     return events, skip + taken if 0 < taken < len(left) else None
 
 
+def after(c, index, column, value, cursor, most):
+    """(events, last, more): a list an index keeps oldest first by what a column says (a
+    thread's replies by their root, a topic's comments by their topic; db.py), read on from the
+    event cursor names as an answer in one body holds it (cut): its events, the id of the last
+    one read, cursor when none was, and whether more are left."""
+    ids = [r["id"] for r in c.execute(
+        f"select id from events indexed by {index} where {column} = ? and"
+        " (created_at, id) > (?, ?) order by created_at, id limit ?",
+        (value, *position(c, cursor), MAX_LIMIT + 1))]
+    events, taken = cut(c, ids, MAX_LIMIT, most)
+    return events, ids[taken - 1] if taken else cursor, taken < len(ids)
+
+
+def head(c, id):
+    """(pubkey, tags, the tags' bytes) of an event by its id: its row's head, its content not
+    read, for a line that says no more of it (kb.versions)."""
+    pubkey, tags = c.execute("select pubkey, tags from events where id = ?", (id,)).fetchone()
+    return pubkey, json.loads(tags), len(tags.encode())
+
+
 def position(c, cursor):
     """Where a list kept oldest first is read on from: the (created_at, id) of the event a
     cursor names, the last one an answer held, or what comes before every event with none."""

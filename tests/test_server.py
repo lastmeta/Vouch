@@ -12,7 +12,7 @@ import time
 
 from vouch import db, ledger, nostr, relay, server, store
 from vouch.ledger import AWARD, BACK, BOUNTY, BUY, GRANT, STAKE, UNIT
-from conftest import VOUCH
+from conftest import VOUCH, Who
 
 URL = "http://vouch.example"  # any host: Vouch guards nothing by it
 
@@ -141,6 +141,47 @@ def test_a_search_and_a_thread_are_answered_a_page_at_a_time(api, tmp_path, ann,
     for cursor in ("x", "-1", "1000", "\u0663"):
         assert api.api("search", {"query": "thimble", "cursor": cursor}) == (400, {
             "error": "invalid: a search's cursor is an answer's next"})
+
+
+def test_a_topic_is_answered_a_page_of_its_versions_and_one_of_its_comments(
+        api, tmp_path, bob, carl):
+    """A topic's read is one body too (OVERVIEW.md, "What the relay takes"): a page of its
+    versions' lines, at most 500 and 1 MiB of the tags they are read of, and one of its comments,
+    at most 500 and 1 MiB of them, each cut on its own, with how many versions it holds in all;
+    next, the cursor that reads both on, where a read answered every comment on it whole and
+    read its every version whole."""
+    at, long = 1_700_000_000, "steel " * 20_000
+    fat = [Who(f"writer {n}").topic("hinge-pins", "a page", summary=long, at=at + n)
+           for n in range(12)]
+    small = [bob.topic("hinge-pins", f"bob's {n}", at=at + 100 + n) for n in range(505)]
+    said = [carl.sign(1111, text, [["A", nostr.address(small[0])]], at + 1000 + n)
+            for n, text in enumerate(["x" * 120_000] * 12 + ["one", "two", "three"])]
+    with db.connect(tmp_path / "events.db") as c:
+        for e in (*fat, *small, *said):
+            assert store.accept(c, e)[2]
+    v, m = [e["id"] for e in (*fat, *small)], [e["id"] for e in said]
+
+    got, cursor = [], ""
+    while cursor is not None:
+        r = api.http.post("/api/topic", json={"name": "Hinge pins", "cursor": cursor})
+        assert r.status_code == 200 and len(r.content) < 1.3 * 2**20, r.text[:300]
+        read = r.json()
+        assert (read["shown"]["version"], read["versions_count"], read["authors"]) == (
+            v[-1], 517, 13)
+        cursor = read.get("next")
+        got.append(([x["id"] for x in read["versions"]], [e["id"] for e in read["comments"]],
+                    cursor))
+    assert got == [  # 9 of 120 KB pass 1 MiB, of tags and of comments; then 500 lines
+        (v[:9], m[:9], f"{v[8]}:{m[8]}"), (v[9:509], m[9:], f"{v[508]}:{m[14]}"),
+        (v[509:], [], None)]
+    first = api.ok("topic", name="hinge-pins")
+    assert first == api.api("topic", {"name": "hinge-pins"})[1] and first["next"] == got[0][2]
+    assert first["versions"][0] == {
+        "id": v[0], "author": fat[0]["pubkey"], "npub": nostr.npub(fat[0]["pubkey"]),
+        "created_at": at, "title": "hinge-pins", "summary": long[:192] + "...", "current": True,
+        "plus": 0, "shares": 0, "fork": None, "defer": None}
+    assert api.api("topic", {"name": "hinge-pins", "cursor": "ab" * 32}) == (404, {
+        "error": f"no event {'ab' * 32}: a cursor is an answer's next"})
 
 
 def test_a_refusal_says_why_both_ways(api, ann):

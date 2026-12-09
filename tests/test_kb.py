@@ -133,12 +133,68 @@ def test_a_topics_comments_are_found_by_their_topic_and_none_on_another_is_read(
         c.set_trace_callback(None)
         (found,) = [sql for sql in reads if "topic = " in sql]
         plan = [r["detail"] for r in c.execute(f"explain query plan {found}")]
-        assert len(plan) == 1 and "USING INDEX events_comments" in plan[0], plan
+        assert len(plan) == 1 and "USING COVERING INDEX events_comments" in plan[0], plan
         return got, set(whole)
 
     got, read_whole = read(0)
-    assert got["comments"] == on and read_whole == {e["id"] for e in (a, b, *on)}
+    assert got["comments"] == on and read_whole == {e["id"] for e in (b, *on)}
     assert read(20) == (got, read_whole)
+
+
+def test_a_topics_read_answers_a_page_of_its_versions_and_one_of_its_comments(
+        monkeypatch, ann, bob, carl):
+    """OVERVIEW.md, "What the relay takes" (Answers): a topic's read answers the version it
+    shows, how many versions it holds by how many authors, a page of its versions, each a
+    line, and a page of its comments, each oldest first and cut on its own, at most 500 and
+    most bytes, of the versions' tags and of the comments, so a flood of one hides nothing of
+    the other; next holds both places, and the same read with it as its cursor reads both on.
+    A line's date and whether it is current are read of the index of a topic's versions, its
+    author, title and summary of its row's head: no version but the one shown is read whole."""
+    whole = []
+    event = store.event
+    monkeypatch.setattr(store, "event", lambda row: whole.append(row["id"]) or event(row))
+    long = "steel pins " * 2_000  # 22 KB of a version's tags
+    a, b = ann.topic("hinge-pins", "ann's", at=T), bob.topic("hinge-pins", "bob's", at=T + 1)
+    free = [Who(f"free key {n}").topic("hinge-pins", "x" * 50_000, summary=long, at=T + 2 + n)
+            for n in range(4)]
+    gone = carl.topic("hinge-pins", "carl's, taken back", at=T + 6)
+    a2 = ann.topic("hinge-pins", "ann's again", title="Hinge pins", at=T + 7)
+    said = [comment(bob, a, "y" * 30_000, T + 10 + n) for n in range(5)]
+    unsaid = comment(carl, a, "taken back", T + 10)
+    c = stored([a, b, *free, gone, a2, *said, unsaid,
+                carl.sign(5, "", [["e", gone["id"]], ["e", unsaid["id"]]], T + 20)])
+
+    def read(cursor):
+        """(the versions a read's lines name, its comments, its next, the events it read whole)."""
+        del whole[:]
+        got = kb.topic(c, "Hinge pins", cursor, 50_000)
+        assert (got["shown"]["version"], got["versions_count"], got["authors"]) == (
+            a2["id"], 7, 6)
+        return ([v["id"] for v in got["versions"]], got["comments"], got.get("next"),
+                set(whole) - {a2["id"]})
+    v = [e["id"] for e in (a, b, *free, a2)]
+    first = f"{v[4]}:{said[1]['id']}"  # three of 22 KB of tags pass most, as two comments of 30 KB
+    assert read("") == (v[:5], said[:2], first, {e["id"] for e in said[:2]})
+    then = f"{v[6]}:{said[3]['id']}"  # the versions end; the comments go on
+    assert read(first) == (v[5:], said[2:4], then, {e["id"] for e in said[2:4]})
+    assert read(then) == ([], said[4:], None, {said[4]["id"]})
+    assert read(f":{said[3]['id']}")[:3] == (v[:5], said[4:], f"{v[4]}:{said[4]['id']}")
+    with pytest.raises(LookupError, match="a cursor is an answer's next"):
+        kb.topic(c, "hinge-pins", "ab" * 32)
+
+    reads = []
+    c.set_trace_callback(reads.append)
+    lines = kb.topic(c, "hinge-pins")["versions"]
+    c.set_trace_callback(None)
+    (found,) = [sql for sql in reads if "events_topic" in sql and "limit" in sql]
+    plan = [r["detail"] for r in c.execute(f"explain query plan {found}")]
+    assert len(plan) == 1 and "USING COVERING INDEX events_topic" in plan[0], plan
+    assert lines[0] == {
+        "id": a["id"], "author": ann.pubkey, "npub": nostr.npub(ann.pubkey), "created_at": T,
+        "title": "hinge-pins", "summary": "", "current": False, "plus": 0, "shares": 0,
+        "fork": None, "defer": None}
+    assert [(x["current"], x["summary"]) for x in lines[1:]] == [
+        (True, ""), *[(True, long[:192] + "...")] * 4, (True, "")]
 
 
 def test_an_ask_is_answered_at_once_by_vouchs_key_with_the_topics_that_match(client, ann, bob,

@@ -228,9 +228,14 @@ bounds (`limitation`) and a refusal says why by NIP-01's prefix.
   reply is read but those an answer holds. A topic's comments are found the same way: the
   topic a comment is on, the name its first `A` tag's address holds, is read of it once, as
   it is kept, so a topic's read finds its own in their index, oldest first, and reads none on
-  another topic, however many are kept and whatever they hold. Planned: a topic's versions
-  and comments each a page, where its read answers every comment on it whole and reads its
-  every version whole.
+  another topic, however many are kept and whatever they hold. A topic's read lists its
+  versions and its comments, each a page cut on its own, so a flood of one hides nothing of
+  the other, and its `next` holds both places, the last version's id and the last comment's.
+  A version is listed as a line: its date and whether it is its identity's current one, read
+  of the index of a topic's versions, and its author, title and summary, read of its row's
+  head, so no version but the one shown is read whole; a page is at most 500 lines and 1 MiB
+  of the tags they are read of. `versions_count` says how many the topic holds in all, and
+  `authors` how many identities wrote them.
 
 ## Where it runs
 

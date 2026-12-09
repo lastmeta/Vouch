@@ -69,8 +69,11 @@ def test_a_topic_written_asked_for_replied_to_reacted_to_and_commented_on(run, t
 
     code, said = run("--as", "carl", "comment", "FRED API", "Its API key is free.")
     assert code == 0
-    comment = run("show", "fred-api")[1]["comments"][0]
-    assert comment["id"] == said["id"] and comment["kind"] == 1111
+    code, topic = run("show", "fred-api")
+    comment, (first, last) = topic["comments"][0], topic["versions"]
+    assert comment["id"] == said["id"] and comment["kind"] == 1111 and "next" not in topic
+    on = run("show", "fred-api", "--cursor", f"{first['id']}:{comment['id']}")[1]
+    assert (on["versions"], on["comments"]) == ([last], [])  # read on: what comes after each
     assert ["A", f"30818:{ann['pubkey']}:fred-api"] in comment["tags"]
     assert ["K", "30818"] in comment["tags"] and ["e", wrote["id"], "", ann["pubkey"]] \
         in comment["tags"]

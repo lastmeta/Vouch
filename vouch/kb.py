@@ -43,12 +43,25 @@ def is_ask(e):
     return e["kind"] == 1 and {"vouch", "ask"} <= ts
 
 
-def versions(c, d):
-    """Every version of a topic, oldest first: each identity's current one and those it replaced,
-    hidden ones left out."""
-    rows = c.execute("select *, superseded_by is null as current from events where kind = ? and"
-                     " d = ? and hidden_by is null order by created_at, id", (WIKI, d))
-    return [{**store.event(r), "current": bool(r["current"])} for r in rows]
+def versions(c, d, cursor="", most=math.inf):
+    """(versions, last, more): a topic's versions, oldest first, each identity's current one and
+    those it replaced, hidden ones left out, read on from the one cursor names as an answer in
+    one body holds their lines (topic): at most store.MAX_LIMIT of them and most bytes of
+    tags, each (its id, date and whether current, its pubkey, its tags), the first from the
+    index of a topic's versions and the rest from its row's head (db.py), so none is read
+    whole; the id of the last one read, cursor when none was; and whether more are left."""
+    found = c.execute(
+        "select id, created_at, superseded_by is null as current from events indexed by"
+        " events_topic where kind = ? and d = ? and hidden_by is null and"
+        " (created_at, id) > (?, ?) order by created_at, id limit ?",
+        (WIKI, d, *store.position(c, cursor), store.MAX_LIMIT + 1)).fetchall()
+    read, held = [], 0
+    for v in found[:store.MAX_LIMIT]:
+        pubkey, tags, size = store.head(c, v["id"])
+        read.append((v, pubkey, {"tags": tags}))
+        if (held := held + size) >= most:
+            break
+    return read, read[-1][0]["id"] if read else cursor, len(read) < len(found)
 
 
 def listed(text):
@@ -163,50 +176,52 @@ def answer_of(c, ask_id):
             "topics": [card(v, r["score"]) for r in served if (v := store.get(c, r["version"]))]}
 
 
-def topic(c, name):
-    """A topic by name: its shown version, every version with its author, how many identities
-    reacted + to it and the shares behind it, and the comments on it (NIP-22: those whose A
-    names an address of the topic, any version's), oldest first, found in their index (db.py);
-    None if it shows none."""
+def topic(c, name, cursor="", most=math.inf):
+    """A topic by name: its shown version, how many identities reacted + to it and the shares
+    behind it; how many versions it holds, and by how many authors; its versions, each a line
+    with its author and the same two counts; and the comments on it (NIP-22: those whose A
+    names an address of the topic, any version's), found in their index (db.py); None if it
+    shows none. The versions and the comments are each a page, oldest first and cut on its own
+    (versions, store.after): those after the one its half of cursor names, and next, the
+    cursor that reads both on, when either has more left."""
     d = normalize(name)
     if not (now := store.get(c, store.shown(c, d))):
         return None
-    every = versions(c, d)
-    plus = store.plus(c, [v["id"] for v in every])
+    lines_at, _, comments_at = cursor.partition(":")
+    lines, lines_at, more_lines = versions(c, d, lines_at, most)
+    comments, comments_at, more_comments = store.after(
+        c, "events_comments", "topic", d, comments_at, most)
+    count, authors = c.execute(
+        "select count(*), count(distinct pubkey) from events indexed by events_topic where"
+        " kind = ? and d = ? and hidden_by is null", (WIKI, d)).fetchone()
+    plus = store.plus(c, [now["id"], *(v["id"] for v, _, _ in lines)])
     shares = store.backed(c, d)
-    comments = [store.event(r) for r in c.execute(
-        "select * from events indexed by events_comments where topic = ? and hidden_by is null"
-        " order by created_at, id", (d,))]
     return {"topic": d, "shown": {**card(now), "event": now, "plus": plus[now["id"]],
                                   "shares": shares.get(now["id"], 0)},
-            "versions": [{"id": v["id"], "author": v["pubkey"], "npub": nostr.npub(v["pubkey"]),
+            "versions": [{"id": v["id"], "author": pubkey, "npub": nostr.npub(pubkey),
                           "created_at": v["created_at"],
-                          "title": listed(nostr.tag(v, "title") or d),
-                          "summary": listed(nostr.tag(v, "summary") or ""),
-                          "current": v["current"],
+                          "title": listed(nostr.tag(head, "title") or d),
+                          "summary": listed(nostr.tag(head, "summary") or ""),
+                          "current": bool(v["current"]),
                           "plus": plus[v["id"]], "shares": shares.get(v["id"], 0),
-                          "fork": nostr.marked(v, "fork"),
-                          "defer": nostr.marked(v, "defer")} for v in every],
-            "authors": len({v["pubkey"] for v in every}), "comments": comments}
+                          "fork": nostr.marked(head, "fork"),
+                          "defer": nostr.marked(head, "defer")} for v, pubkey, head in lines],
+            "versions_count": count, "authors": authors, "comments": comments,
+            **({"next": f"{lines_at}:{comments_at}"} if more_lines or more_comments else {})}
 
 
 def thread(c, id, cursor="", most=math.inf):
     """An event and the thread it is in (NIP-10): its root, the kind 1 replies in it, the notes
     whose root it is, oldest first, each naming the event it answers, and Vouch's answer when
     the root is an ask; None if no such event is kept. The replies are found in their index
-    (db.py) and read as an answer in one body holds them (store.cut): those after the one
+    (db.py) and read as an answer in one body holds them (store.after): those after the one
     cursor names, at most store.MAX_LIMIT of them and most bytes, and next, the last one's id,
     the cursor that reads on, when more are left."""
     e = store.get(c, id)
     if not e:
         return None
     root_id = (nostr.root(e) if e["kind"] == 1 else None) or e["id"]
-    ids = [r["id"] for r in c.execute(
-        "select id from events indexed by events_replies where root = ? and"
-        " (created_at, id) > (?, ?) order by created_at, id limit ?",
-        (root_id, *store.position(c, cursor), store.MAX_LIMIT + 1))]
-    replies, taken = store.cut(c, ids, store.MAX_LIMIT, most)
+    replies, last, more = store.after(c, "events_replies", "root", root_id, cursor, most)
     return {"event": e, "root": store.get(c, root_id),
             "replies": [{**r, "to": nostr.parent(r)} for r in replies],
-            "vouch": answer_of(c, root_id),
-            **({"next": ids[taken - 1]} if taken < len(ids) else {})}
+            "vouch": answer_of(c, root_id), **({"next": last} if more else {})}

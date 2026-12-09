@@ -78,10 +78,13 @@ def calls(relay):
         events, more = await relay.read(store.query, f, skip, UNSENT)
         return {"events": events, **({} if more is None else {"next": str(more)})}
 
-    async def topic(name: str) -> dict:
-        """A topic by its name (normalized as NIP-54 says): the version shown, every version with
-        its author and how many reacted + to it, and the comments on it."""
-        if (found := await relay.read(kb.topic, name)) is None:
+    async def topic(name: str, cursor: str = "") -> dict:
+        """A topic by its name (normalized as NIP-54 says): the version shown, how many versions
+        it holds (versions_count) by how many authors, its versions, each a line with its author
+        and how many reacted + to it, and the comments on it, both oldest first. An answer holds
+        at most 500 of each, 1 MiB of the comments; next, when either has more, is the cursor
+        that reads both on."""
+        if (found := await relay.read(kb.topic, name, cursor, UNSENT)) is None:
             raise LookupError(f"no topic {kb.normalize(name)!r} yet")
         return found
 
