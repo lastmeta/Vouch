@@ -548,6 +548,48 @@ def test_an_address_takes_an_event_by_the_same_steps_however_many_versions_its_a
     assert many == few and few[1:] == (["rates, newer"] * 4 + ["bob's"] * 5, 1)
 
 
+def test_an_address_takes_a_version_by_the_same_steps_however_many_events_name_it(
+        tmp_path, ann, bob):
+    """OVERVIEW.md, "What the relay takes" (Versions): the date up to which an address's
+    author asked it hidden is a row of the store, set by its deletion request by address, the
+    later of two kept, so the store finds by a seek whether a version that comes is one its
+    author asked hidden, and reads no event naming the address. After another key's 300
+    events naming an identity's address of a topic by a, notes and its own deletion requests
+    of it, dated ahead, which hide nothing, the store takes each event of that identity's by
+    the same steps of SQLite's VM as after 2, and hides the same: its request by address,
+    one dated before it, kept after, which leaves the date, a version dated between the two
+    and one at the first's date, each hidden by the first as it is kept, one dated after,
+    in view, and a profile dated before its request by address, hidden."""
+    def taken(n):
+        path = tmp_path / f"{n}.db"
+        db.init(path)
+        topic = f"30818:{ann.pubkey}:fred-api"
+        asked = ann.sign(5, "", [["a", topic]], T + 5)
+        gone = ann.sign(5, "", [["a", f"0:{ann.pubkey}:"]], T + 5)
+        sent = [asked, ann.sign(5, "", [["a", topic]], T + 3),
+                ann.topic("fred-api", "rates, late", at=T + 4),
+                ann.topic("fred-api", "rates, at its date", at=T + 5),
+                ann.topic("fred-api", "rates, after", at=T + 6),
+                ann.sign(0, '{"name":"ann"}', at=T + 4)]
+        with db.connect(path) as c:
+            kept(c, ann.topic("fred-api", "rates", at=T + 1), gone,
+                 *(bob.sign((1, 5)[i % 2], str(i), [["a", topic]], T + 100) for i in range(n)))
+        with db.connect(path) as c:
+            steps = []
+            for e in sent:
+                took = []
+                c.set_progress_handler(lambda: took.append(1), 1)
+                kept(c, e)
+                c.set_progress_handler(None, 1)
+                steps.append(len(took))
+            hidden = [by for e in sent for (by,) in c.execute(
+                "select hidden_by from events where id = ?", (e["id"],))]
+        return steps, hidden == [None, None, asked["id"], asked["id"], None, gone["id"]]
+
+    few, many = taken(2), taken(300)
+    assert many == few and few[1]
+
+
 class Held:
     """What a store is told of a ledger (store.back): who has a stake and the shares behind
     each version, here as a test says them."""

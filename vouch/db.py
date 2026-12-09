@@ -73,6 +73,14 @@ create table if not exists tags (       -- each single-letter tag's first value,
     value text not null
 );
 create index if not exists tags_value on tags (name, value);
+create table if not exists hidden (     -- each address its author asked hidden by address
+    kind integer not null,              -- (NIP-09: a) and up to what date: a version of it that
+    pubkey text not null,               -- comes dated then or before is hidden as it is kept
+    d text not null,                    -- (store.accept) and no event naming it is read for it
+    until integer not null,             -- the latest date of its author's requests naming it
+    request text not null references events(id),  -- the one so dated (store.hide)
+    primary key (kind, pubkey, d)
+) without rowid;
 -- NIP-50's search: title (an article's d, title and summary tags) and content, stemmed, BM25
 create virtual table if not exists words using fts5 (
     title, content, content='', tokenize='porter unicode61');

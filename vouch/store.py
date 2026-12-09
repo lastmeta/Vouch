@@ -64,12 +64,12 @@ def accept(c, e):
         elif now:
             c.execute("update events set superseded_by = ?, first = null where id = ?",
                       (e["id"], now["id"]))
-    hidden = None if e["kind"] == 5 else c.execute(
+    hidden = None if e["kind"] == 5 else c.execute(  # its author's request, kept before it,
+        # that hides it: one naming it by e, or the one its address's row says, by its date
         "select r.id from events r join tags t on t.event = r.id where r.kind = 5 and"
-        " r.pubkey = ? and ((t.name = 'e' and t.value = ?) or (t.name = 'a' and t.value = ? and"
-        " r.created_at >= ?)) limit 1",
-        (e["pubkey"], e["id"], None if d is None else nostr.address(e),
-         e["created_at"])).fetchone()
+        " r.pubkey = ? and t.name = 'e' and t.value = ? union all select request from hidden"
+        " where kind = ? and pubkey = ? and d = ? and until >= ? limit 1",
+        (e["pubkey"], e["id"], e["kind"], e["pubkey"], d, e["created_at"])).fetchone()
     defers, target, vote, root, topic = derived(e)
     if e["kind"] == WIKI:  # a version's +: by the reactions to it kept before it
         vote = plus(c, [e["id"]])[e["id"]]
@@ -223,9 +223,11 @@ def unindex(c, version):
 def hide(c, request):
     """A deletion request's targets hidden, those by its own author (NIP-09): by e, the event;
     by a, every version of the address up to the request's time, those in view found by their
-    dates in an index (db.py), none read that it leaves. A request is never hidden. Each topic
-    that showed, or counted, one of them is shown again, its author's current version of it,
-    when one is left in view, first saying its first of those left (FIRST)."""
+    dates in an index (db.py), none read that it leaves, and that time kept as the address's
+    row, the later of two, for a version of it that comes after (accept). A request is never
+    hidden. Each topic that showed, or counted, one of them is shown again, its author's
+    current version of it, when one is left in view, first saying its first of those left
+    (FIRST)."""
     hidden, what = [], "returning kind, d, target"
     for t in nostr.tags(request, "e"):
         hidden += c.execute("update events set hidden_by = ?, first = null where id = ? and"
@@ -238,6 +240,10 @@ def hide(c, request):
                 "update events indexed by events_dated set hidden_by = ?, first = null where"
                 " kind = ? and pubkey = ? and d = ? and created_at <= ? and hidden_by is null"
                 f" {what}", (request["id"], kind, pubkey, d, request["created_at"])).fetchall()
+            c.execute("insert into hidden values (?, ?, ?, ?, ?) on conflict (kind, pubkey, d) do"
+                      " update set until = excluded.until, request = excluded.request where"
+                      " excluded.until > hidden.until",
+                      (kind, pubkey, d, request["created_at"], request["id"]))
     for d in {d for kind, d, _ in hidden if kind == WIKI}:  # by its own versions of the topic
         c.execute(f"update events indexed by events_current set first = ({FIRST}) where kind = ?"
                   " and pubkey = ? and d = ? and superseded_by is null and hidden_by is null",

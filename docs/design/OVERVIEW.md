@@ -192,11 +192,15 @@ bounds (`limitation`) and a refusal says why by NIP-01's prefix.
   little: the current one, which a newer supersedes, the first in view and those a deletion
   request by address hides, in view and dated up to its own date, are each an index's
   entries, found by a seek, so the relay takes one more by the same steps after 10,000 of
-  its author's as after two. Who has a stake is a row of the store too, set by that ledger
-  with the shares behind each version; a topic shares back shows the most backed of those
-  versions, read each, as many as shares were bought for. An ask computes no ledger and
-  reads no topic's row: the topics' index holds what each shows (Counts). Whole, it reads
-  the versions it weighs by meaning alone, 30 at most.
+  its author's as after two. The date up to which an address's author asked it hidden is a
+  row of the store, set by its deletion request by address, the later of two kept: a
+  version that comes dated then or before is hidden as it is kept, found by a seek, and no
+  event naming the address is read for it, a comment on the topic, a fork of it or any
+  key's note, which names it 1,500 times. Who has a stake is a row of the store too, set by
+  that ledger with the shares behind each version; a topic shares back shows the most
+  backed of those versions, read each, as many as shares were bought for. An ask computes
+  no ledger and reads no topic's row: the topics' index holds what each shows (Counts).
+  Whole, it reads the versions it weighs by meaning alone, 30 at most.
 - **Counts**: BM25 weighs a word by how many times a version holds it, and by the version's
   length against the mean of them all. The topics' index keeps each, as a search engine's
   does (Lucene's postings hold a term's frequency in each document), for the version each
