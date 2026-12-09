@@ -36,7 +36,7 @@ def accept(c, e):
     if why := nostr.problem(e):
         return False, f"invalid: {why}", False
     e = {k: e[k] for k in nostr.FIELDS}
-    if c.execute("select 1 from events where id = ?", (e["id"],)).fetchone():
+    if has(c, e["id"]):
         return True, "duplicate: already have this event", False
     d = (nostr.tag(e, "d") or "") if nostr.addressable(e["kind"]) else None
     if d is not None and len(d.encode()) > nostr.NAMED:  # no link could name it (kb.card)
@@ -74,6 +74,11 @@ def accept(c, e):
     else:
         changed(c, [(e["kind"], d, read[1])])
     return True, "", True
+
+
+def has(c, id):
+    """Whether the store keeps an event of this id, hidden or not."""
+    return bool(c.execute("select 1 from events where id = ?", (id,)).fetchone())
 
 
 def derived(e):

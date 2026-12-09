@@ -106,7 +106,7 @@ class Relay:
         on = self.onchain() if money else ()
         with self.lock, db.connect(self.path) as c:
             led = None
-            if money:
+            if money and not store.has(c, e["id"]):  # one kept is a duplicate, as any event
                 why, led = ledger.refusal(c, e, self.pubkey, None, *on)
                 if why:
                     return False, f"invalid: {why}", []

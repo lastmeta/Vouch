@@ -72,6 +72,27 @@ def test_an_event_is_kept_and_a_req_gives_it_then_eose(client, ann):
     assert client.req("s3", {"kinds": [7]}) == []
 
 
+def test_a_kept_money_event_sent_again_is_a_duplicate_as_any_other_is(client, monkeypatch, ann):
+    """A client that lost its OK sends its event again, and a broadcaster sends old ones: the
+    relay has it (NIP-01), a money event too, however long after, and computes no ledger for
+    it. It was put to the ledger first, which counted it with the one kept: a stake of the
+    whole balance was answered invalid:, more than the balance, and any, 15 minutes on, dated
+    too far from now."""
+    now = int(time.time()) - 60
+    grant = VOUCH.sign(ledger.GRANT, "", ledger.granting(ann.pubkey, ledger.UNIT), now)
+    stake = ann.sign(ledger.STAKE, "", ledger.staking(ledger.UNIT), now + 1)
+    for e in (grant, stake):
+        assert client.publish(e) == ["OK", e["id"], True, ""]
+    computed = []
+    compute = ledger.compute
+    monkeypatch.setattr(ledger, "compute", lambda *a, **k: computed.append(1) or compute(*a, **k))
+    assert client.publish(stake) == ["OK", stake["id"], True, "duplicate: already have this event"]
+    monkeypatch.setattr(ledger, "TIMELY_S", 0)  # as 15 minutes on: none is taken new
+    for e in (grant, stake):
+        assert client.publish(e) == ["OK", e["id"], True, "duplicate: already have this event"]
+    assert not computed
+
+
 def test_a_bad_signature_or_id_is_refused_and_not_kept(client, ann, bob):
     e = ann.sign(1, "mine")
     forged = {**e, "sig": bob.sign(1, "mine")["sig"]}

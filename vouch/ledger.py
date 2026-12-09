@@ -592,10 +592,11 @@ def state(c, vouch, until=None, params=PARAMS, chain=None):
 
 
 def refusal(c, e, vouch, now=None, params=PARAMS, chain=None):
-    """(why the relay refuses a money event, None when it takes it; the ledger with it then, of
-    every event kept: at TIMELY_S past now, the furthest ahead one is dated). It is dated within
-    TIMELY_S of now, and the ledger (with chain's deposits) recomputed with it in its place (by
-    time, then id) takes it and refuses nothing it took without it."""
+    """(why the relay refuses a money event new to the store, None when it takes it; the ledger
+    with it then, of every event kept: at TIMELY_S past now, the furthest ahead one is dated).
+    It is dated within TIMELY_S of now, and the ledger (with chain's deposits) recomputed with
+    it in its place (by time, then id) takes it and refuses nothing it took without it. One the
+    store keeps would count twice here: the relay answers it a duplicate."""
     now = int(time.time()) if now is None else now
     if abs(e["created_at"] - now) > TIMELY_S:
         return f"a money event is dated within {TIMELY_S // 60} minutes of now", None

@@ -157,7 +157,8 @@ bounds (`limitation`) and a refusal says why by NIP-01's prefix.
   and counts nothing, however many times a version holds a word and however many versions
   are kept: one superseded or hidden costs an ask nothing and weighs nothing in it.
 - **Ledger**: the relay computes the ledger ([ECONOMICS.md](ECONOMICS.md)) to take a money
-  event, with it and without, and for each `balance`, `day` or `shares` call. It reads the
+  event new to it, with it and without, and for each `balance`, `day` or `shares` call; one
+  it keeps, sent again, is a duplicate as any event (NIP-01) and computes none. It reads the
   store's money events and, of the rest, what they name, each found in the store's indexes
   as the ledger comes to it: the date of a back's version and of a buy's topic, a bounty's
   ask, the replies to it and the reactions to those, an award's reply or version, and of a
