@@ -41,9 +41,26 @@ def behind(freely, monkeypatch):
     monkeypatch.setattr(relay, "UNSENT", 300_000)
 
 
-def big(who, n):
-    """An event of 100 KB, the nth."""
-    return who.sign(1, f"{n} " + "x" * 100_000, at=1_700_000_000 + n)
+@pytest.fixture
+def unread(tmp_path):
+    """A connection to a relay, the sockets between them holding little, so what it does not
+    read waits in the relay, and another to the same relay; named after what sets the relay's
+    bounds."""
+    listening, reading = socket.socket(), socket.socket()
+    listening.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 4096)  # each it accepts, as small
+    listening.bind(("127.0.0.1", 0))
+    vouch = Served(tmp_path / "events.db", sockets=[listening])
+    reading.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4096)
+    reading.connect(("127.0.0.1", vouch.port))
+    slow, other = vouch.ws(sock=reading, max_queue=1, compression=None), vouch.ws()
+    yield slow, other
+    slow.close(), other.close()
+    vouch.stop()
+
+
+def big(who, n, words=""):
+    """An event of 100 KB, the nth, its words before the rest."""
+    return who.sign(1, f"{n} {words}" + "x" * 100_000, at=1_700_000_000 + n)
 
 
 def test_an_event_is_kept_and_a_req_gives_it_then_eose(client, ann):
@@ -428,38 +445,79 @@ def test_a_number_the_relay_cannot_read_or_keep_is_answered_and_the_connection_g
         assert client.req("s", f) == held, str(f)[:200]
 
 
-def test_a_subscriber_that_does_not_read_is_let_go_past_its_unsent_bytes(behind, tmp_path, ann):
+def test_a_subscriber_that_does_not_read_is_let_go_past_its_unsent_bytes(behind, unread, ann):
     """New events are kept for a subscriber till UNSENT bytes of them wait, then dropped and its
-    subscriptions ended, which it reads once it reads on; it stays connected and may REQ again.
-    The sockets between them hold little, so what it does not read waits in the relay."""
-    listening, reading = socket.socket(), socket.socket()
-    listening.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 4096)  # each it accepts, as small
-    listening.bind(("127.0.0.1", 0))
-    vouch = Served(tmp_path / "events.db", sockets=[listening])
-    reading.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4096)
-    reading.connect(("127.0.0.1", vouch.port))
-    slow, other = vouch.ws(sock=reading, max_queue=1, compression=None), vouch.ws()
-    try:
-        assert slow.req("live", {"kinds": [1]}) == []
-        made = [big(ann, n) for n in range(12)]
-        for e in made:
-            assert other.publish(e)[2] is True
-        got = []
-        while (said := slow.read())[0] == "EVENT":
-            got.append(said[2])
-        assert said == ["CLOSED", "live", "error: over 300000 bytes of new events waited unread"
-                        " on this connection: its subscriptions are ended, REQ again"]
-        assert 0 < len(got) < 10 and got == made[:len(got)]  # those sent before it was behind
-        other.publish(ann.sign(1, "to no subscription"))
-        assert slow.quiet()
-        assert slow.req("again", {"kinds": [1], "limit": 0}) == []
-        new = ann.sign(1, "to the new one")
-        other.publish(new)
-        assert slow.read() == ["EVENT", "again", new]
-    finally:
-        for c in (slow, other):
-            c.close()
-        vouch.stop()
+    subscriptions ended, which it reads once it reads on; it stays connected and may REQ again."""
+    slow, other = unread
+    assert slow.req("live", {"kinds": [1]}) == []
+    made = [big(ann, n) for n in range(12)]
+    for e in made:
+        assert other.publish(e)[2] is True
+    got = []
+    while (said := slow.read())[0] == "EVENT":
+        got.append(said[2])
+    assert said == ["CLOSED", "live", "error: over 300000 bytes of new events waited unread"
+                    " on this connection: its subscriptions are ended, REQ again"]
+    assert 0 < len(got) < 10 and got == made[:len(got)]  # those sent before it was behind
+    other.publish(ann.sign(1, "to no subscription"))
+    assert slow.quiet()
+    assert slow.req("again", {"kinds": [1], "limit": 0}) == []
+    new = ann.sign(1, "to the new one")
+    other.publish(new)
+    assert slow.read() == ["EVENT", "again", new]
+
+
+def test_a_reqs_stored_events_are_read_a_page_at_a_time_as_their_reader_takes_them(
+        freely, unread, ann, monkeypatch):
+    """A REQ's stored events wait on their reader, so the relay reads them from the store a page
+    at a time, UNSENT bytes and the event that passes them (11 of these), the next once the
+    reader has taken the one before: a connection that does not read holds one page, where it
+    held each filter's whole, 500 events of 128 KB. Each reaches it whole and in its filter's
+    order, a search's best first, none twice across the REQ's filters."""
+    slow, other = unread
+    made = [big(ann, n, "needle " * (n // 2 + 1) if n % 2 == 0 else "") for n in range(24)]
+    for e in made:
+        assert other.publish(e)[2] is True
+    found = made[-2::-2] + made[::-2]  # the search's, most needles first, then the rest, newest
+    pages, got = [], []  # each page read: how many it holds, and how many its reader had taken
+
+    def page(c, ids, most, page=store.page):
+        read = page(c, ids, most)
+        pages.append((len(read[0]), len(got)))
+        return read
+    monkeypatch.setattr(store, "page", page)
+    slow.send("REQ", "s", {"search": "needle"}, {"authors": [ann.pubkey]})
+    for _ in range(100):  # till the relay has read its first page
+        if pages:
+            break
+        time.sleep(0.05)
+    time.sleep(0.3)  # and, read by no one, no more
+    assert pages == [(11, 0)]
+    while (said := slow.read())[0] == "EVENT":
+        got.append(said[2])
+    assert said == ["EOSE", "s"] and got == found
+    assert [n for n, _ in pages] == [11, 1, 11, 1]
+    at = 0
+    for n, taken in pages:  # the sockets and the client hold a few of those sent, under a page
+        assert at - taken < 11, pages
+        at += n
+
+
+def test_a_page_is_the_first_of_its_ids_events_till_they_hold_its_bytes(c, ann):
+    """store.page reads by id, in the ids' order, and stops at the event that brings what it
+    holds to its bytes, UTF-8's, of content and tags; an id that names no event, or one hidden
+    since, is passed over."""
+    made = [ann.sign(1, "\u00e9" * 500, at=n) for n in range(5)]  # 1,002 bytes each
+    for e in made:
+        assert store.accept(c, e)[2]
+    ids = [e["id"] for e in made]
+    assert store.page(c, ids, 2004) == (made[:2], ids[2:])
+    assert store.page(c, ids, 2005) == (made[:3], ids[3:])
+    assert store.page(c, ids, 1) == (made[:1], ids[1:])
+    assert store.page(c, ids, 10**9) == (made, []) and store.page(c, [], 1) == ([], [])
+    assert store.accept(c, ann.sign(5, "", [["e", ids[0]]]))[2]
+    assert store.page(c, ["ab" * 32, *ids], 1) == (made[1:2], ids[2:])
+    assert store.page(c, ids[:1], 1) == ([], [])
 
 
 def test_a_req_of_more_than_the_unsent_bytes_reaches_its_reader_whole(behind, client, ann):

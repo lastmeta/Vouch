@@ -22,7 +22,8 @@ from vouch import db, kb, ledger, nostr, store
 
 MAX_SUBS = 20  # subscriptions a connection holds at once
 MAX_FILTERS = 10  # filters a REQ holds
-UNSENT = 1024 * 1024  # bytes of new events kept for a connection that is behind in reading
+UNSENT = 1024 * 1024  # bytes of new events kept for a connection that is behind in reading,
+# and of a REQ's stored events read for it at once
 MAX_MESSAGE = 128 * 1024  # bytes of one message from a client, so of an event: strfry's default
 KINDS = {0, 1, 5, 7, kb.COMMENT, kb.WIKI, *ledger.KINDS}  # Vouch's conversation: all it keeps
 WRITES = (30, 60)  # an address's bucket of events: how many it holds, the seconds till one is back
@@ -247,9 +248,11 @@ class Connection:
                 (f, set(store.words(f["search"])) if "search" in f else None) for f in filters]
             sent = set()
             for f in filters:
-                for e in await self.relay.read(store.query, f):
-                    if e["id"] not in sent:
-                        sent.add(e["id"])
+                left = [i for i in await self.relay.read(store.ids, f) if i not in sent]
+                sent.update(left)
+                while left:  # a page of them, read once its reader has taken the one before
+                    page, left = await self.relay.read(store.page, left, UNSENT)
+                    for e in page:
                         await self.say("EVENT", sub, e)
             return await self.say("EOSE", sub)
         return await self.say("NOTICE", limited

@@ -3,6 +3,7 @@ marked superseded by their newer version rather than dropped, NIP-09 deletion re
 their author's events from every view while the store keeps them; and queries by filter, NIP-50's
 search ranked by BM25 on FTS5."""
 import json
+import math
 import re
 
 from vouch import nostr
@@ -124,10 +125,10 @@ def refusal(f):
     return nostr.filter_problem(f) or too_many(f.get("search", ""), "a search")
 
 
-def query(c, f):
-    """The events a filter holds, as NIP-01 says: newest first, at most its limit (MAX_LIMIT);
-    with search, best match first (NIP-50). Hidden events never, superseded versions only when
-    asked for by id."""
+def ids(c, f):
+    """The ids of the events a filter holds, as NIP-01 says: newest first, at most its limit
+    (MAX_LIMIT); with search, best match first (NIP-50). Hidden events never, superseded
+    versions only when asked for by id."""
     if f.get("limit") == 0 or any(f[k] == [] for k in f if k in nostr.LISTS or nostr.letter(k)):
         return []
     where, args = ["e.hidden_by is null"], []
@@ -150,14 +151,36 @@ def query(c, f):
     if "search" in f:
         if not (said := words(f["search"])):
             return []
-        sql = ("select e.* from words w join events e on e.rowid = w.rowid where words match ?"
+        sql = ("select e.id from words w join events e on e.rowid = w.rowid where words match ?"
                f" and {' and '.join(where)} order by bm25(words) limit ?")
         args = [match(said), *args, limit]
     else:
-        sql = (f"select e.* from events e where {' and '.join(where)}"
+        sql = (f"select e.id from events e where {' and '.join(where)}"
                " order by e.created_at desc, e.id limit ?")
         args.append(limit)
-    return [event(r) for r in c.execute(sql, args)]
+    return [r["id"] for r in c.execute(sql, args)]
+
+
+def page(c, ids, most):
+    """(events, the ids left): the first of ids' events, in their order, read till they hold
+    most bytes of content and tags, the one that passes it the last: a filter's are read by its
+    ids as their reader takes them (relay.Connection.handle), never whole. One hidden since it
+    was found is left out."""
+    got, held, n = [], 0, 0
+    for n, id in enumerate(ids, 1):
+        if row := c.execute("select *, length(cast(content as blob)) + length(cast(tags as blob))"
+                            " as bytes from events where id = ? and hidden_by is null",
+                            (id,)).fetchone():
+            got.append(event(row))
+            held += row["bytes"]
+            if held >= most:
+                break
+    return got, ids[n:]
+
+
+def query(c, f):
+    """The events a filter holds, whole and in its order (ids)."""
+    return page(c, ids(c, f), math.inf)[0]
 
 
 def match(said):
