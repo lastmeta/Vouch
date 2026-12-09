@@ -31,6 +31,10 @@ STOP = set("""a about above after again against ain all am an and any are aren a
     yourselves""".split())
 LINKED = re.compile(r"\]\([^)\s]*(\)?)|^\[[^\]\n]+\]:[ \t]*\S+[ \t]*$", re.M)  # a link's target,
 # and one no ) closes, so each is read once however many open (unlinked)
+# the row of the first version in view of a row's author and topic: its place in a tie (show);
+# the author's versions of the topic come in the order kept, so it is the first not hidden
+FIRST = ("select f.rowid from events f where f.kind = events.kind and f.pubkey = events.pubkey"
+         " and f.d = events.d and f.hidden_by is null order by f.rowid limit 1")
 
 
 def accept(c, e):
@@ -55,7 +59,7 @@ def accept(c, e):
         if now and (now["created_at"], e["id"]) > (e["created_at"], now["id"]):
             newer = now["id"]  # it came late: kept, as a version, not current
         else:
-            c.execute(f"update events set superseded_by = ? where {same}",
+            c.execute(f"update events set superseded_by = ?, first = null where {same}",
                       (e["id"], e["kind"], e["pubkey"], d))
     versioned = d is not None or nostr.replaceable(e["kind"])
     hidden = None if e["kind"] == 5 else c.execute(
@@ -64,11 +68,13 @@ def accept(c, e):
         " r.created_at >= ?)) limit 1",
         (e["pubkey"], e["id"], nostr.address(e) if versioned else None,
          e["created_at"])).fetchone()
-    read = derived(e)
-    cur = c.execute("insert into events values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    defers, target, vote, root, topic = derived(e)
+    if e["kind"] == WIKI:  # a version's +: by the reactions to it kept before it
+        vote = plus(c, [e["id"]])[e["id"]]
+    cur = c.execute("insert into events values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (e["id"], e["pubkey"], e["created_at"], e["kind"],
                      json.dumps(e["tags"], ensure_ascii=False), e["content"], e["sig"], d, newer,
-                     hidden and hidden["id"], *read))
+                     hidden and hidden["id"], defers, target, vote, root, topic, None))
     c.executemany("insert into tags values (?, ?, ?)",
                   [(e["id"], t[0], t[1]) for t in e["tags"] if len(t[0]) == 1 and len(t) > 1])
     title, text = searched(e, d)
@@ -77,7 +83,9 @@ def accept(c, e):
     if e["kind"] == 5:
         hide(c, e)
     else:
-        changed(c, [(e["kind"], d, read[1])])
+        if e["kind"] == WIKI and newer is None and not hidden:  # its author's current, in view
+            c.execute(f"update events set first = ({FIRST}) where rowid = ?", (cur.lastrowid,))
+        changed(c, [(e["kind"], d, target)], e["pubkey"])
     return True, "", True
 
 
@@ -91,7 +99,7 @@ def derived(e):
     its kind has none: whether a topic's version yields to another's (NIP-54's defer marker);
     the event a reaction reacts to, its last e tag (NIP-25), when that is an id, and whether it
     is a + or empty, a like; the thread a note replies in (NIP-10, nostr.root), when that is an
-    id; the topic a comment is on (commented)."""
+    id; the topic a comment is on (commented). A version's + is not its own to say (recount)."""
     defers = target = plus = root = topic = None
     if e["kind"] == WIKI:
         defers = int(bool(nostr.marked(e, "defer")))
@@ -119,35 +127,39 @@ def commented(e):
         else None
 
 
-# db.SCHEMA's, in order
+# db.SCHEMA's, in order: what derived reads of an event, then what the store keeps in its row
+# of the events kept before it (FIRST)
 DERIVED = ("defers integer", "target text", "plus integer", "root text", "topic text")
+KEPT = ("first integer",)
 
 
 def upgrade(c):
-    """A store, or a backup put back, from before an event's row said all that derived reads of
-    it: the columns it lacks added and each version's, reaction's, note's and comment's filled,
-    all or none of it kept. One whose index of a topic's versions does not say each one's
-    author showed the newest of a tie (show): the index is dropped, for db.SCHEMA to make with
-    it, and, as of one from before the stakes were kept (staked), which counted any key's +
-    for what a topic shows, its topics' rows are dropped, for reshow to make again."""
+    """A store, or a backup put back, from before an event's row said all it now does: the
+    columns it lacks added, and what derived reads of each version, reaction, note and comment
+    filled where one of those lacked, all or none of it kept. One whose index of a topic's
+    versions does not say each one's author showed the newest of a tie (show): the index is
+    dropped, for db.SCHEMA to make with it. Of each, as of one from before the stakes were
+    kept (staked), which counted any key's + for what a topic shows, the topics' rows are
+    dropped, for reshow to make again with what the versions' rows keep for them."""
     columns = [r["name"] for r in c.execute("pragma table_info(events)")]
     index = [r["name"] for r in c.execute("pragma index_info(events_topic)")]
+    lacks = [column for column in DERIVED + KEPT if column.split()[0] not in columns]
     if index and "pubkey" not in index:
         c.execute("drop index events_topic")
-    if index and "pubkey" not in index or columns and not c.execute(
-            "pragma table_info(staked)").fetchall():
+    if index and "pubkey" not in index or columns and (lacks or not c.execute(
+            "pragma table_info(staked)").fetchall()):
         c.execute("drop table if exists topics")
-    lacks = [column for column in DERIVED if column.split()[0] not in columns]
     if not columns or not lacks:
         return
     c.execute("begin")
     for column in lacks:
         c.execute(f"alter table events add column {column}")
-    for (row,) in c.execute("select rowid from events where kind in (?, ?, 1, ?)",
-                            (WIKI, REACTION, COMMENT)).fetchall():
-        r = c.execute("select * from events where rowid = ?", (row,)).fetchone()
-        c.execute("update events set defers = ?, target = ?, plus = ?, root = ?, topic = ? where"
-                  " rowid = ?", (*derived(event(r)), row))
+    if set(lacks) & set(DERIVED):
+        for (row,) in c.execute("select rowid from events where kind in (?, ?, 1, ?)",
+                                (WIKI, REACTION, COMMENT)).fetchall():
+            r = c.execute("select * from events where rowid = ?", (row,)).fetchone()
+            c.execute("update events set defers = ?, target = ?, plus = ?, root = ?, topic = ?"
+                      " where rowid = ?", (*derived(event(r)), row))
     c.execute("commit")
 
 
@@ -206,32 +218,50 @@ def unindex(c, version):
 def hide(c, request):
     """A deletion request's targets hidden, those by its own author (NIP-09): by e, the event;
     by a, every version of the address up to the request's time. A request is never hidden.
-    Each topic that showed, or counted, one of them is shown again."""
+    Each topic that showed, or counted, one of them is shown again, its author's current
+    version of it, when one is left in view, first saying its first of those left (FIRST)."""
     hidden, what = [], "returning kind, d, target"
     for t in nostr.tags(request, "e"):
-        hidden += c.execute("update events set hidden_by = ? where id = ? and pubkey = ? and"
-                            f" kind != 5 and hidden_by is null {what}",
+        hidden += c.execute("update events set hidden_by = ?, first = null where id = ? and"
+                            f" pubkey = ? and kind != 5 and hidden_by is null {what}",
                             (request["id"], t[1], request["pubkey"])).fetchall()
     for t in nostr.tags(request, "a"):
         kind, pubkey, d = (t[1].split(":", 2) + ["", ""])[:3]
         if pubkey == request["pubkey"] and (kind := nostr.whole(kind, 5)) is not None:
             hidden += c.execute(
-                "update events set hidden_by = ? where kind = ? and pubkey = ? and"
+                "update events set hidden_by = ?, first = null where kind = ? and pubkey = ? and"
                 f" coalesce(d, '') = ? and created_at <= ? and hidden_by is null {what}",
                 (request["id"], kind, pubkey, d, request["created_at"])).fetchall()
-    changed(c, hidden)
+    for d in {d for kind, d, _ in hidden if kind == WIKI}:  # by its own versions of the topic
+        c.execute(f"update events indexed by events_address set first = ({FIRST}) where kind = ?"
+                  " and pubkey = ? and d = ? and superseded_by is null and hidden_by is null",
+                  (WIKI, request["pubkey"], d))
+    changed(c, hidden, request["pubkey"])
 
 
-def changed(c, events):
-    """Each topic shown again whose shown version one of these events, each its (kind, d,
-    target), kept or hidden, can change: a version's own, and that of the version a reaction
-    reacts to."""
+def changed(c, events, who):
+    """Each topic shown again whose shown version one of these events of an identity's, each
+    its (kind, d, target), kept or hidden, can change: a version's own, and that of the
+    version a reaction reacts to, its + counted again, when the identity has a stake. One
+    without counts for nothing (plus), so its reaction changes nothing and reads no more."""
     topics = {d for kind, d, _ in events if kind == WIKI}
-    for to in {to for kind, _, to in events if kind == REACTION and to}:
-        topics.update(d for (d,) in c.execute("select d from events where id = ? and kind = ?",
-                                              (to, WIKI)))
+    reacted = {to for kind, _, to in events if kind == REACTION and to}
+    if reacted and c.execute("select 1 from staked where pubkey = ?", (who,)).fetchone():
+        topics.update(filter(None, [recount(c, to) for to in reacted]))
     for d in topics:
         show(c, d)
+
+
+def recount(c, version):
+    """A version's + counted again (plus) and kept in its row, where show reads it, as an event
+    that can change it is kept: a reaction to it by an identity with a stake, hidden too, and
+    a stake come or gone (back); a version kept after reactions to it has them counted as it
+    is (accept). Its topic; None, and nothing kept, when the id is no version's kept."""
+    row = c.execute("select d from events where id = ? and kind = ?", (version, WIKI)).fetchone()
+    if row:
+        c.execute("update events set plus = ? where id = ?",
+                  (plus(c, [version])[version], version))
+    return row and row["d"]
 
 
 def plus(c, ids):
@@ -265,24 +295,24 @@ def show(c, d):
     identity whose version of the topic, of those in view, the relay kept first, then to the
     newest of its own: a version no share or stake weighs takes no topic from another
     identity's (OVERVIEW.md, "The knowledge base"). First is by the order kept, an event's
-    row, since its date is its author's to say. Found in the index of the topic's versions
-    and of the reactions to them, no event itself (OVERVIEW.md, "What the relay takes"). The
-    topics' index holds the version shown alone, so it moves here: when another comes to be
-    shown, the one before goes out and it is read, whole, and goes in."""
+    row, since its date is its author's to say. Each version's row keeps its + (recount) and,
+    while it is its author's current one and in view, that author's first (FIRST), so with
+    none backed the one shown is the first entry of the index that holds those in that order
+    (db.py, events_shown): one seek, however many identities wrote the topic and reacted to
+    it (OVERVIEW.md, "What the relay takes"); the backed are read each, as many as shares
+    were bought for. The topics' index holds the version shown alone, so it moves here: when
+    another comes to be shown, the one before goes out and it is read, whole, and goes in."""
     was, shares = shown(c, d), backed(c, d)
-    every = c.execute(
-        "select rowid, id, pubkey, created_at, superseded_by is null as current, defers from"
-        " events where kind = ? and d = ? and hidden_by is null", (WIKI, d)).fetchall()
-    first = {}  # each identity's first version of the topic in view, by its row
-    for v in every:
-        first[v["pubkey"]] = min(v["rowid"], first.get(v["pubkey"], v["rowid"]))
-    own = [v for v in every if shares.get(v["id"])]
-    if not own:
-        current = [v for v in every if v["current"]]
-        own = [v for v in current if not v["defers"]] or current
-    votes = plus(c, [v["id"] for v in own])
-    now = min(own, default=None, key=lambda v: (
-        -shares.get(v["id"], 0), -votes[v["id"]], first[v["pubkey"]], -v["created_at"], v["id"]))
+    own = [v for id, n in shares.items() if n and (v := c.execute(
+        f"select id, created_at, plus, ({FIRST}) as first from events where id = ? and kind = ?"
+        " and d = ? and hidden_by is null", (id, WIKI, d)).fetchone())]
+    if own:
+        now = min(own, key=lambda v: (
+            -shares[v["id"]], -v["plus"], v["first"], -v["created_at"], v["id"]))
+    else:
+        now = c.execute(
+            "select id from events indexed by events_shown where d = ? and first is not null"
+            " order by defers, plus desc, first limit 1", (d,)).fetchone()
     now = now and now["id"]
     c.execute("insert into topics values (?, ?) on conflict (d) do update set shown ="
               " excluded.shown", (d, now))
@@ -304,8 +334,10 @@ def reshow(c):
     """Each topic's row and the topics' index made again of the versions kept, where there is
     not a row for each topic or the index does not hold as many versions as the topics show: a
     store, or a backup put back, from before the rows, or from when the index held every
-    version kept or was FTS5's (topic_words, dropped), or from when any key's + counted
-    (upgrade). Its shares and its stakes are its relay's to set (back)."""
+    version kept or was FTS5's (topic_words, dropped), or from when any key's + counted or a
+    version's row did not keep what orders it (upgrade): each current version's author's
+    first (FIRST) and each version's + (recount) are set first. Its shares and its stakes are
+    its relay's to set (back)."""
     topics = [d for (d,) in c.execute(
         "select distinct d from events where kind = ? and d is not null", (WIKI,))]
     if tuple(c.execute("select count(*), count(shown) from topics").fetchone()) == (
@@ -315,6 +347,13 @@ def reshow(c):
     for table in ("topics", "topic_terms", "topic_lengths"):
         c.execute(f"delete from {table}")
     c.execute("update topic_totals set docs = 0, title = 0, content = 0")
+    c.execute("update events set plus = 0 where kind = ?", (WIKI,))
+    c.execute(f"update events set first = ({FIRST}) where kind = ? and superseded_by is null"
+              " and hidden_by is null", (WIKI,))
+    for (to,) in c.execute("select distinct target from events where target is not null and"
+                           " exists (select 1 from staked where staked.pubkey = events.pubkey)"
+                           ).fetchall():
+        recount(c, to)
     for d in topics:
         show(c, d)
 
@@ -323,9 +362,9 @@ def back(c, led):
     """The shares behind each version and the identities with a stake, as a ledger has them
     (ledger.Ledger.backing, staked), kept in place of the store's, and each topic shown again
     that they can change: one whose shares differ, and one an identity whose stake came or
-    went reacted to a version of. The relay's are its ledger's of every event kept, set as it
-    starts and as it keeps a money event; a test's or the simulation's, its ledger's at its
-    own clock."""
+    went reacted to a version of, that version's + counted again. The relay's are its
+    ledger's of every event kept, set as it starts and as it keeps a money event; a test's or
+    the simulation's, its ledger's at its own clock."""
     was, topics = {}, set()
     for d, version, shares in c.execute("select d, version, shares from backed"):
         was.setdefault(d, {})[version] = shares
@@ -341,9 +380,9 @@ def back(c, led):
     c.executemany("delete from staked where pubkey = ?", [(who,) for who in had - staked])
     c.executemany("insert into staked values (?)", [(who,) for who in staked - had])
     for who in had ^ staked:
-        topics.update(d for (d,) in c.execute(
-            "select distinct v.d from events r join events v on v.id = r.target where"
-            " r.pubkey = ? and r.kind = ? and v.kind = ?", (who, REACTION, WIKI)))
+        topics.update(filter(None, [recount(c, to) for (to,) in c.execute(
+            "select distinct target from events where pubkey = ? and kind = ? and target is not"
+            " null", (who, REACTION)).fetchall()]))
     for d in topics:
         show(c, d)
 

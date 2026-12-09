@@ -25,9 +25,14 @@ create table if not exists events (     -- each event accepted, whole (NIP-01), 
     -- SQLite fails to drop the last column and a test drops it to make a store from before)
     defers integer,                     -- a topic's version: 1 when it defers to another's
     target text,                        -- a reaction's: the event it reacts to
-    plus integer,                       -- a reaction's: 1 when it is a + or empty
+    plus integer,                       -- a reaction's: 1 when it is a + or empty; a topic's
+                                        -- version's: its + by identities with a stake (store.plus)
     root text,                          -- a note's: the thread it replies in (NIP-10)
-    topic text                          -- a comment's: the topic it is on (NIP-22)
+    topic text,                         -- a comment's: the topic it is on (NIP-22)
+    -- what the store keeps of the events kept before it
+    first integer                       -- a topic's version's while it is its author's current
+                                        -- one and in view: the row of that author's first
+                                        -- version of the topic in view (store.FIRST); else null
 );
 create index if not exists events_kind on events (kind, created_at);
 create index if not exists events_author on events (pubkey, kind, created_at);
@@ -36,6 +41,13 @@ create index if not exists events_address on events (kind, pubkey, d) where d is
 -- that says which is shown, its author with it, so none is read for it (store.show)
 create index if not exists events_topic on events (
     kind, d, created_at, id, superseded_by, hidden_by, defers, pubkey) where d is not null;
+-- each identity's current version of a topic in view, the rows that say a first, in the order
+-- one shows with no share behind any: those that do not defer, the most +, the author who
+-- wrote the topic first; the first entry is the one shown, however many identities wrote it
+-- (store.show). Its rows are named by that column alone: by `kind = 30818` SQLite would
+-- compile again, at each run, every statement that binds an event's kind
+create index if not exists events_shown on events (d, defers, plus desc, first)
+    where first is not null;
 -- the reactions to an event, each identity's oldest first, and each one's vote (store.plus)
 create index if not exists events_reactions on events (
     target, pubkey, created_at, id, plus, hidden_by) where target is not null;

@@ -175,16 +175,24 @@ bounds (`limitation`) and a refusal says why by NIP-01's prefix.
   30 versions at most, so an address's 30 events, each a version no ask weighed, hold the
   asks' turn about half a minute, once.
 - **Versions**: every version of a topic is kept, and which one it shows is a row of the store,
-  set again as the relay keeps an event that can change it: a version, a reaction, a deletion
-  request, and a stake, an unstake, a buy, a sell or a back, by the ledger the relay computes
-  to take one, so one dated ahead, 15 minutes at most, counts at once. The relay finds it then
-  in two indexes of the events, by the topic's name and by the version reacted to: each
-  version's author, whether it is its identity's current one and whether it defers, and each
-  reaction's vote, read of an event once, as it is kept, so no event is read for it, whatever
-  its tags and content hold. Who has a stake is a row of the store too, set by that ledger with
-  the shares behind each version. An ask computes no ledger and reads no topic's row: the
-  topics' index holds what each shows (Counts). Whole, it reads the versions it weighs by
-  meaning alone, 30 at most.
+  set again as the relay keeps an event that can change it: a version, a deletion request, a
+  reaction by an identity with a stake, and a stake, an unstake, a buy, a sell or a back, by
+  the ledger the relay computes to take one, so one dated ahead, 15 minutes at most, counts at
+  once. The relay finds it then by one seek of an index that holds each identity's current
+  version of the topic in the order one shows: those that do not defer, the most `+`, the
+  author who wrote the topic first. What orders a version is kept in its row: whether it
+  defers, read of it once, as it is kept; its `+`, counted again from the index of the
+  reactions to it as an identity with a stake reacts to it or takes a reaction back and as
+  such an identity's stake comes or goes; and the row of its author's first version of the
+  topic in view, set as it is kept and again as its author hides one. So a topic takes a
+  version or a deletion request by the same steps however many identities wrote it and
+  reacted to it, 100,000 as two; the reaction of a key without a stake, which counts for
+  nothing, has nothing counted, and one by an identity with a stake the reactions to its
+  version alone. Who has a stake is a row of the store too, set by that ledger with the
+  shares behind each version; a topic shares back shows the most backed of those versions,
+  read each, as many as shares were bought for. An ask computes no ledger and reads no
+  topic's row: the topics' index holds what each shows (Counts). Whole, it reads the
+  versions it weighs by meaning alone, 30 at most.
 - **Counts**: BM25 weighs a word by how many times a version holds it, and by the version's
   length against the mean of them all. The topics' index keeps each, as a search engine's
   does (Lucene's postings hold a term's frequency in each document), for the version each
