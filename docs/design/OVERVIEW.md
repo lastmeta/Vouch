@@ -131,6 +131,11 @@ bounds (`limitation`) and a refusal says why by NIP-01's prefix.
   `\ud800` without its pair, which JSON's escapes can write and UTF-8 cannot, is refused
   (`invalid:`), as is nesting deeper than Python reads; the MCP SDK's parser refuses both at
   `/mcp`. A binary frame is answered `NOTICE`.
+- **An event's tags** are at most 2,000, as strfry bounds an event (`maxNumTags`) and
+  nostr-rs-relay does (`max_event_tags`, NIP-11's name for it, which the relay's document
+  says); one of more is refused (`invalid:`). A tag named by one letter is what a filter asks
+  for by `#` (NIP-01), so the store keeps each as a row and an entry of an index beside its
+  event: 2,000 at most an event, their values within its message's 128 KB.
 - **A topic's name**, its `d` tag, is at most 255 bytes, what the link an answer gives it by
   holds (a NIP-19 `naddr` writes its length in one byte); a longer one is refused (`invalid:`).
 - **A title and a summary**: a version's are kept whole, as other relays keep them (strfry

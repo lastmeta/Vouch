@@ -417,7 +417,7 @@ def test_what_a_topic_shows_is_found_in_the_indexes_and_an_ask_reads_no_event_fo
         tmp_path, monkeypatch, ann, bob, carl, dave, erin):
     """OVERVIEW.md, "What the relay takes" (Versions): which version a topic shows is
     found in the events' indexes, no event read for it, and kept in the topic's row. A topic
-    whose versions and reactions each hold 2,000 more tags, a reaction 20 KB of content, shows
+    whose versions and reactions each hold 1,900 more tags, a reaction 20 KB of content, shows
     the same version as one whose events hold none, each of the two reads of the events that
     find it an index's entries alone, unsorted; an ask its words match finds it in the topics'
     index, which holds what each topic shows alone, and reads one event, whole, the version it
@@ -453,7 +453,7 @@ def test_what_a_topic_shows_is_found_in_the_indexes_and_an_ask_reads_no_event_fo
         assert [(t["topic"], t["version"]) for t in named] == [("fred-api", bobs["id"])]
         return whole
 
-    assert asked(0) == asked(2000) == [kb.WIKI]
+    assert asked(0) == asked(1900) == [kb.WIKI]
 
 
 TOPIC = "drop index events_comments; alter table events drop column topic;"

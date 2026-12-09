@@ -214,8 +214,9 @@ def info(relay):
             "pubkey": relay.pubkey, "software": "https://github.com/lastmeta/Vouch",
             "supported_nips": NIPS,
             "limitation": {"max_message_length": MAX_MESSAGE, "max_subscriptions": MAX_SUBS,
-                           "max_limit": store.MAX_LIMIT, "auth_required": False,
-                           "payment_required": False, "restricted_writes": True}}  # its kinds
+                           "max_limit": store.MAX_LIMIT, "max_event_tags": store.MAX_TAGS,
+                           "auth_required": False, "payment_required": False,
+                           "restricted_writes": True}}  # its kinds
 
 
 def app(path=None, secret=None, reader=None, near=None):

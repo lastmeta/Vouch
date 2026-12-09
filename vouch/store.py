@@ -10,6 +10,8 @@ import re
 from vouch import nostr
 
 MAX_LIMIT = 500  # events a filter returns at most
+MAX_TAGS = 2000  # tags an event holds at most, each one-letter one a row beside it (db.py,
+# tags): strfry's maxNumTags and nostr-rs-relay's max_event_tags
 MAX_WORDS = 1024  # words a search or an ask is matched on at most, each a seek of the index in
 # each of its segments: Lucene's bound on a query's clauses (IndexSearcher.maxClauseCount)
 LATEST = 2**63 - 1  # the last second SQLite's integers hold: no event is dated past it
@@ -36,6 +38,8 @@ def accept(c, e):
     when it is new and stored."""
     if why := nostr.problem(e):
         return False, f"invalid: {why}", False
+    if len(e["tags"]) > MAX_TAGS:
+        return False, f"invalid: an event holds at most {MAX_TAGS} tags", False
     e = {k: e[k] for k in nostr.FIELDS}
     if has(c, e["id"]):
         return True, "duplicate: already have this event", False

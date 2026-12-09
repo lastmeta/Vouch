@@ -292,7 +292,8 @@ def test_nip11_names_the_relay_its_key_and_nips(vouch):
     assert "a public ledger of test VOUCH" in doc["description"]  # it reads no chain
     assert doc["limitation"] == {
         "max_message_length": 128 * 1024, "max_subscriptions": 20, "max_limit": 500,
-        "auth_required": False, "payment_required": False, "restricted_writes": True}
+        "max_event_tags": 2000, "auth_required": False, "payment_required": False,
+        "restricted_writes": True}
     with urllib.request.urlopen(vouch.url + "/") as r:
         assert "Nostr relay" in r.read().decode()
 
@@ -483,6 +484,23 @@ def test_a_topic_named_by_more_bytes_than_its_link_holds_is_refused(client, ann,
     answer = client.req("answer", {"authors": [VOUCH.pubkey], "#e": [ask["id"]]})[0]
     link = answer["content"].rsplit("nostr:", 1)[1]
     assert nostr.decode(link)["identifier"] == "d" * 255
+
+
+def test_an_event_of_more_tags_than_the_relay_takes_is_refused(vouch, client, ann):
+    """A one-letter tag is a row of the store and an entry of its index beside the event, so a
+    message of 14,000 empty ones took eleven times its bytes of the store. An event holds at
+    most 2,000 tags, as strfry and nostr-rs-relay bound one, and the relay's NIP-11 document
+    says so: one of more is refused and not kept, one of 2,000 is kept and found by its last."""
+    more = ann.sign(1, "many", [["t", f"{n}"] for n in range(2001)])
+    assert said(client, "EVENT", more) == ["OK", more["id"], False, (
+        "invalid: an event holds at most 2000 tags")]
+    most = ann.sign(1, "many", [["t", f"{n}"] for n in range(2000)])
+    assert said(client, "EVENT", most) == ["OK", most["id"], True, ""]
+    assert client.req("kept", {"authors": [ann.pubkey]}) == [most]
+    assert client.req("last", {"#t": ["1999"]}) == [most]
+    asked = urllib.request.Request(vouch.url + "/", headers={"accept": "application/nostr+json"})
+    with urllib.request.urlopen(asked) as r:
+        assert json.load(r)["limitation"]["max_event_tags"] == 2000
 
 
 def test_what_a_topic_shows_is_kept_as_each_event_that_can_change_it_is_and_an_ask_reads_it(
