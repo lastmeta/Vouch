@@ -253,8 +253,9 @@ bounds (`limitation`) and a refusal says why by NIP-01's prefix.
   so the relay takes one of at most 4 KB as its id hashes it (4,096 bytes; NIP-01), a larger
   one refused (`invalid:`): its kind's tags and no content never pass it, 3.3 KB the largest
   they make, a back of a topic whose 255-byte name JSON writes in 6 bytes each.
-  Planned: the ledger carried on from a closed day, where every money event kept is applied
-  again each time.
+  Planned: each of the relay's ledgers carried on from the last day fixed, as the ledger
+  carries one on (`ledger.compute`'s `since`: the same ledger as from the first event, of
+  the money events dated after it), where every money event kept is applied again each time.
 - **Writes**: an address's bucket (a token bucket) holds 30 events and gets one back each
   minute: an agent writes in a burst, an ask, its replies and reactions, and what the rate
   bounds is what is kept for good, 1,440 events a day. An event takes one for each 4 KB of it

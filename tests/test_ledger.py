@@ -2,6 +2,9 @@
 curve, the version shown by shares, bounties and their fee, each day's awards paid with their
 top-up and withdrawals to addresses, from the events, the versions Vouch's answers named and the
 contract's deposits alone."""
+import json
+from dataclasses import asdict, replace
+
 from vouch import kb, ledger, nostr, store
 from vouch.ledger import (AWARD, BACK, BOUNTY, BUY, DAY, GRANT, PARAMS, SELL, STAKE, UNIT, UNSTAKE,
                           WITHDRAW, Params)
@@ -445,6 +448,90 @@ def test_a_days_pay_is_spent_only_once_nothing_kept_can_move_it(ann, bob, carl, 
         assert not led.refused, f"{now - end} s past the day's end"
         assert took == (now >= end + ledger.TIMELY_S) and led.staked[bob.pubkey] == half * took
         assert led.days[7]["replies"] == {(carl if rc in kept else bob).pubkey: half}
+
+
+def test_a_ledger_carried_on_from_a_days_end_is_the_ledger_from_the_first_event(
+        monkeypatch, ann, bob, carl, dave, erin):
+    """ECONOMICS.md, "A day closed": a closed day's ledger is the same whenever it is computed,
+    so the ledger at a day's last second is carried on: the money events and the deposits dated
+    after it applied to its own copy, and none before it read again. It is the ledger from the
+    first event, every field and the order of each, from each day's end of 11 days of grants
+    or deposits, stakes, shares bought, backed, backed again and sold, a bounty awarded to a
+    version and a reply and its rest left to expire, another left whole, a withdraw and a
+    spend the ledger refuses: at that second, at the next, as the day's pay is credited, at
+    each later day's end and at the last. The one carried stays as it was, and the relay's
+    check of a money event new to it (ledger.refusal) answers the same from it."""
+    def day(n, s=0):
+        return T + n * DAY + s
+
+    def whole(led):  # every field, each dict in its order
+        return led and json.dumps(asdict(led), default=str)
+    v1 = ann.topic("fred", "a b c", at=T)
+    said = erin.sign(1, "I measured 40,000 a second", at=T)
+    v2 = bob.topic("fred", f"a b X nostr:{nostr.note(said['id'])}", at=T + 1,
+                   more=[["e", v1["id"], "", "fork"]])
+    edgar = carl.topic("edgar", "filings", at=T)
+    ask, ask2 = dave.ask("which macro data?", T + 10), ann.ask("and for filings?", day(2, 10))
+    r1 = erin.sign(1, "use FRED", [["e", ask["id"], "", "root", dave.pubkey]], T + 20)
+    r2 = bob.sign(1, "EDGAR", [["e", ask2["id"], "", "root", ann.pubkey]], day(2, 20))
+    b1, b2 = bounty(dave, ask, 100 * UNIT, T + 30), bounty(ann, ask2, 10 * UNIT, day(2, 40))
+    funds = [(dave, 120 * UNIT, T), (carl, 6 * UNIT, T), (erin, UNIT, T + 5),
+             (ann, 11 * UNIT, day(2)), (bob, UNIT, day(3))]
+    money = [*(grant(*f) for f in funds),  # with a chain each is refused: a deposit funds
+             stake(carl, 5 * UNIT, T + 12), buy(dave, "fred", 3, T + 20), back(dave, v2, T + 21),
+             b1, award(dave, b1, v2, 30 * UNIT, T + 40), buy(erin, "fred", 2, day(0, DAY // 2)),
+             back(erin, v1, day(0, DAY // 2 + 1)), award(dave, b1, r1, 20 * UNIT, day(1, 100)),
+             buy(dave, "fred", 1, day(1, 200), SELL), buy(carl, "edgar", 1, day(1, 300)),
+             back(carl, edgar, day(1, 301)), stake(carl, UNIT, day(1, 400), UNSTAKE), b2,
+             award(dave, b1, v2, 10 * UNIT, day(2, 50)), buy(bob, "fred", 1, day(3, 5)),
+             withdraw(erin, UNIT, "0x" + "ab" * 20, day(3, 50)),  # with no chain, refused
+             back(dave, v1, day(4, 7)),
+             stake(bob, 900 * UNIT, day(5))]  # beyond bob's balance: kept, and refused
+    c = stored([v1, said, v2, edgar, ask, ask2, r1, r2, carl.react(r1, at=day(1, 500)),
+                carl.react(r2, at=day(2, 60)), *money], [(ask, v2)])
+    for chain in (None, on_chain(*funds, first=D0 - 1)):
+        def state(until, since=None, chain=chain):
+            return ledger.state(c, VOUCH.pubkey, until, PARAMS, chain, since)
+        last = state(day(11, ledger.PAID_S))
+        assert len(last.refused) == (6 if chain else 2) and last.owed == (
+            {"0x" + "ab" * 20: UNIT} if chain else {})
+        assert [d["awarded"] // UNIT for d in last.days[-12:]] == [30, 20, 10, 0, 0, 0, 0, 20,
+                                                                   0, 5, 0, 0]
+        for n in range(12):
+            end = day(n)  # of day n - 1, carried as the chain was read by then
+            since = state(end - 1, chain=chain and replace(chain, deposits=tuple(
+                m for m in chain.deposits if m.at < end)))
+            if not since.days:  # before the first money event: nothing to carry on
+                assert n == 0 and not chain
+                continue
+            was = whole(since)
+            for until in (end - 1, end, end + ledger.PAID_S - 1, end + ledger.PAID_S,
+                          end + DAY // 2, *(day(m) - 1 for m in range(n + 1, 12)),
+                          last.until):
+                assert whole(state(until, since)) == whole(state(until)), (n, until - end)
+            assert whole(since) == was
+        now = day(11)  # the relay's clock: day 9 is fixed, and carried
+        have = last.balance[dave.pubkey]
+        for e, why in ((stake(dave, have, now + 5), None),
+                       (stake(dave, have + 1, now + 6), "a stake"),
+                       (stake(dave, 1, now + 1), "it would leave a money event already taken")):
+            took = ledger.refusal(c, e, VOUCH.pubkey, now, PARAMS, chain, state(day(10) - 1))
+            assert (took[0] or "").startswith(why or "") and bool(took[0]) == bool(why)
+            assert [took[0], whole(took[1])] == [
+                (same := ledger.refusal(c, e, VOUCH.pubkey, now, PARAMS, chain))[0],
+                whole(same[1])]
+            if not why:
+                c.execute("savepoint kept")
+                assert store.accept(c, e)[0]
+        c.execute("rollback to kept")
+    read, event = [], store.event
+    monkeypatch.setattr(store, "event", lambda row: read.append(row["id"]) or event(row))
+    since = ledger.state(c, VOUCH.pubkey, day(3) - 1)
+    assert {v1["id"], v2["id"], ask["id"], ask2["id"]} < set(read) and len(read) == 27
+    del read[:]
+    assert ledger.state(c, VOUCH.pubkey, last.until, since=since).days[9]["replies"] == {
+        bob.pubkey: 5_250_000}
+    assert sorted(read) == sorted(e["id"] for e in money if e["created_at"] >= day(3))
 
 
 def test_a_days_split_sums_to_its_awards_and_their_top_up(ann, bob, carl, dave):

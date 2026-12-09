@@ -11,7 +11,7 @@ import re
 import time
 from bisect import bisect
 from collections import Counter, defaultdict
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from fractions import Fraction
 
@@ -233,17 +233,37 @@ class Ledger:
         """A day's split, d a day number; None before the ledger's first day or after until."""
         return next((s for s in self.days if s["day"] == d), None)
 
+    def carried(self, until, chain):
+        """This ledger, at a day's last second, as the one compute carries on to until with
+        chain's deposits: its own copy of all a move writes, so this one stays as it is. The
+        splits of the days paid, never written again, are shared; the last day's, not yet
+        paid, is its own."""
+        return replace(
+            self, until=until, chain=chain,
+            **{k: defaultdict(int, getattr(self, k))
+               for k in ("balance", "staked", "reserve", "earned", "owed")},
+            shares=defaultdict(self.shares.default_factory, {
+                d: defaultdict(int, held) for d, held in self.shares.items()}),
+            history=defaultdict(self.history.default_factory, {
+                d: defaultdict(list, {who: list(h) for who, h in held.items()})
+                for d, held in self.history.items()}),
+            backs=defaultdict(dict, {d: dict(backs) for d, backs in self.backs.items()}),
+            bounties={id: replace(b) for id, b in self.bounties.items()},
+            days=[*self.days[:-1], dict(self.days[-1])], refused=dict(self.refused))
+
 
 class World:
-    """What the ledger reads of a store: its money events, whole, and of the rest (the versions,
-    the conversation's notes and comments, reactions, the versions an ask's answer named) what
-    a money event names, each found in the store's indexes as the ledger comes to it, so an
-    event no money names is never read (OVERVIEW.md, "What the relay takes"). An event counts
-    hidden or not: a deletion request moves no money."""
-    def __init__(self, c):
+    """What the ledger reads of a store: its money events, whole (those dated after since, a
+    ledger carried on, when given: compute), and of the rest (the versions, the conversation's
+    notes and comments, reactions, the versions an ask's answer named) what a money event
+    names, each found in the store's indexes as the ledger comes to it, so an event no money
+    names is never read (OVERVIEW.md, "What the relay takes"). An event counts hidden or not:
+    a deletion request moves no money."""
+    def __init__(self, c, since=None):
         self.c = c
         self.money = [store.event(r) for r in c.execute(
-            f"select * from events where kind in ({','.join('?' * len(KINDS))})", tuple(KINDS))]
+            f"select * from events where kind in ({','.join('?' * len(KINDS))}) and"
+            " created_at > ?", (*KINDS, since.until if since else -1))]
         self._read, self._words, self._weighed = {}, {}, {}
 
     def _whole(self, id, *kinds):
@@ -411,19 +431,26 @@ def kept(a, b, levels=LEVELS):
     return out
 
 
-def compute(w, vouch, until, params=PARAMS, chain=None):
+def compute(w, vouch, until, params=PARAMS, chain=None, since=None):
     """The ledger of a World, a store's events as the ledger reads them, and Vouch.sol's deposits
     (chain), at time until: each day from the contract's first (with no chain, the first money
     event's) split at its end, the last day so far; and in time order each day's split paid
     PAID_S past its end, each deposit credited and each money event applied or refused (a
-    second's in that order, its events by id)."""
-    led = Ledger(params, vouch, until, chain)
+    second's in that order, its events by id). Given since, this ledger as it was at the
+    last second of a day before until, that day's split in it, it is carried on from the next
+    day (Ledger.carried): w's money events are those dated after since, as the deposits read
+    here are, and the ledger is the same, every field, as from the first event (ECONOMICS.md,
+    "A day closed": once a day is fixed, what is kept is dated after it)."""
+    led = since.carried(until, chain) if since else Ledger(params, vouch, until, chain)
     moves = [(e["created_at"], 2, e["id"], e) for e in w.money] + [
-        (m.at, 1, i, m) for i, m in enumerate(chain.deposits if chain else ())]
-    first = chain.first_day if chain else min((day_of(m[0]) for m in moves), default=None)
+        (m.at, 1, i, m) for i, m in enumerate(chain.deposits if chain else ())
+        if not since or m.at > since.until]
+    first = day_of(since.until) + 1 if since else chain.first_day if chain else min(
+        (day_of(m[0]) for m in moves), default=None)
     if first is None or first * DAY > until:
         return led
-    moves += [(d * DAY + PAID_S, 0, d, None) for d in range(first + 1, day_of(until) + 1)]
+    moves += [(d * DAY + PAID_S, 0, d, None)  # of the day before d: since's last, from it
+              for d in range(first + (not since), day_of(until) + 1)]
     moves = iter(sorted(m for m in moves if m[0] <= until))
     pending = next(moves, None)
     for d in range(first, day_of(until) + 1):
@@ -667,9 +694,11 @@ def shown_split(split):
                        for t in split["topics"]]}
 
 
-def state(c, vouch, until=None, params=PARAMS, chain=None):
-    """The ledger of a store's events (and chain's deposits) at until (now when none)."""
-    return compute(World(c), vouch, int(time.time()) if until is None else until, params, chain)
+def state(c, vouch, until=None, params=PARAMS, chain=None, since=None):
+    """The ledger of a store's events (and chain's deposits) at until (now when none), carried
+    on from since when given (compute)."""
+    return compute(World(c, since), vouch, int(time.time()) if until is None else until, params,
+                   chain, since)
 
 
 def late(e, now=None):
@@ -681,9 +710,11 @@ def late(e, now=None):
     return None
 
 
-def refusal(c, e, vouch, now=None, params=PARAMS, chain=None):
+def refusal(c, e, vouch, now=None, params=PARAMS, chain=None, since=None):
     """(why the relay refuses a money event new to the store, None when it takes it; the ledger
-    with it then, of every event kept: at TIMELY_S past now, the furthest ahead one is dated).
+    with it then, of every event kept: at TIMELY_S past now, the furthest ahead one is dated),
+    both ledgers carried on from since when given (compute), the ledger of a day the relay
+    keeps nothing new of, so e is dated after it.
     It is dated as any event new to the store (late), before a ledger is computed for it, and
     of at most MAX_EVENT bytes, since every ledger reads each one kept, whole, and the ledger
     (with chain's deposits) recomputed with it in its place (by time, then id) takes it and
@@ -695,10 +726,10 @@ def refusal(c, e, vouch, now=None, params=PARAMS, chain=None):
     if len(nostr.serialized(e)) > MAX_EVENT:
         return (f"a money event is at most {MAX_EVENT} bytes as its id hashes it (NIP-01): its"
                 " kind's tags, its content empty"), None
-    w = World(c)
-    before = compute(w, vouch, now + TIMELY_S, params, chain)
+    w = World(c, since)
+    before = compute(w, vouch, now + TIMELY_S, params, chain, since)
     w.money.append(e)  # what either names is read once
-    after = compute(w, vouch, now + TIMELY_S, params, chain)
+    after = compute(w, vouch, now + TIMELY_S, params, chain, since)
     if why := after.refused.get(e["id"]):
         return why, None
     if set(after.refused) - set(before.refused):
