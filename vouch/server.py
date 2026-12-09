@@ -54,7 +54,7 @@ def calls(relay):
                 raise Refused("ask: text, or event, your signed ask")
             if why := store.too_many(text, "an ask"):
                 raise Refused(f"invalid: {why}")
-            topics = await relay.read(kb.match, text, relay.near)
+            topics = await relay.match(text)
             return {"ask": None, "answer": None, "text": kb.answer_text(topics), "topics": topics}
         if why := nostr.problem(event):
             raise Refused(f"invalid: {why}")
@@ -209,7 +209,7 @@ def app(path=None, secret=None, reader=None, near=None):
     """Vouch on the events at path (db.path() when none, made if new), answering asks with
     secret's key (Vouch's own, VOUCH_KEY_VOUCH, when none), its ledger reading the contract
     reader reads (the environment's, chain.configured(), when none), an ask matched by meaning
-    when near (near.named) is given: / the relay, /mcp and /api/<call>."""
+    when near (the module, vouch.near) is given: / the relay, /mcp and /api/<call>."""
     relay = Relay(Path(path or db.path()), secret or keys.secret("vouch"),
                   reader or chain.configured(), near)
     served_calls = calls(relay)
@@ -293,5 +293,5 @@ if __name__ == "__main__":  # on 127.0.0.1 alone: this box's agents
 
     from vouch import near
     near.model()  # loaded before the first ask, so none waits on it and a start without it fails
-    uvicorn.run(app(near=near.named), host="127.0.0.1", port=port(), ws="websockets-sansio",
+    uvicorn.run(app(near=near), host="127.0.0.1", port=port(), ws="websockets-sansio",
                 ws_max_size=MAX_MESSAGE)

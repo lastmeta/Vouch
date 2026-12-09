@@ -3,7 +3,7 @@ match and EOSE, then each new match pushed live till CLOSE; an ask answered at o
 own key (kb.answer); a money event refused when the ledger would refuse it (ledger.refusal), the
 ledger with Vouch.sol's deposits when a chain.Reader is given, else of test VOUCH, and the shares
 it leaves behind each version kept for what a topic shows (store.back); an ask matched
-by meaning when near (near.named) is given, else by words alone. One Relay serves every
+by meaning when near (the module, vouch.near) is given, else by words alone. One Relay serves every
 connection, the WebSocket's and the JSON API's, and bounds what one address takes of it
 (OVERVIEW.md, "What the relay takes")."""
 import asyncio
@@ -16,6 +16,7 @@ import math
 import threading
 import time
 
+import anyio
 from starlette.concurrency import run_in_threadpool
 from starlette.websockets import WebSocketDisconnect
 
@@ -80,6 +81,10 @@ class Relay:
         self.writes, self.calls = Buckets("events", *WRITES), Buckets("requests", *CALLS)
         self.open = collections.Counter()  # each address's WebSockets now
         self.lock = threading.Lock()  # one write at a time: a version's supersession is atomic
+        self.asks = anyio.CapacityLimiter(1)  # one ask matched at a time, the rest waiting their
+        # turn, in the order they came, on no thread: the model takes near.THREADS CPUs and one
+        # call's memory however many come at once (ONNX runs each call on its caller's thread
+        # beside its own), and what is not an ask waits on none
         db.init(path)
         on = self.onchain()
         with db.connect(path) as c:  # a store from before its shares were kept, or a backup's:
@@ -94,13 +99,31 @@ class Relay:
         """The ledger now: c's events, with the contract's deposits when a chain is read."""
         return ledger.state(c, self.pubkey, None, *self.onchain())
 
-    def _accept(self, e):
+    async def match(self, text):
+        """The topics that answer an ask's text, in its turn (asks)."""
+        return await anyio.to_thread.run_sync(self._match, text, limiter=self.asks)
+
+    def _match(self, text):
+        """The topics that answer an ask's text, as the store stands (kb.match), by meaning
+        when the relay was given near: on a read of its own under no lock, so the model's time
+        holds no write. A vector the model made for it is kept after, in a write of its own:
+        SQLite refuses a read's write once an event was kept since the read began."""
+        made = {}
+        with db.connect(self.path) as c:
+            topics = kb.match(c, text, self.near and functools.partial(self.near.named, made=made))
+        if made:
+            with self.lock, db.connect(self.path) as c:
+                self.near.keep(c, made)
+        return topics
+
+    def _accept(self, e, ask=False):
+        """(ok, message, the events it made) for an event; ask as publish found it."""
         if isinstance(e, dict) and type(kind := e.get("kind")) is int and kind not in KINDS:
             return False, ("blocked: Vouch keeps its own conversation's kinds alone:"
                            f" {', '.join(map(str, sorted(KINDS)))}"), []
-        if isinstance(e, dict) and e.get("kind") == 1 and not nostr.problem(e) and kb.is_ask(e) \
-                and (why := store.too_many(e["content"], "an ask")):
+        if ask and (why := store.too_many(e["content"], "an ask")):
             return False, f"invalid: {why}", []
+        topics = self._match(e["content"]) if ask else None  # before the lock
         money = isinstance(e, dict) and e.get("kind") in ledger.KINDS and not nostr.problem(e)
         # its ledger's chain, read before the store is written: the reader keeps its deposits
         on = self.onchain() if money else ()
@@ -114,16 +137,19 @@ class Relay:
             if kept and led:
                 store.back(c, led)
             made = [{k: e[k] for k in nostr.FIELDS}] if kept else []
-            if kept and kb.is_ask(e) and store.get(c, e["id"]):
-                made.append(kb.answer(c, e, self.secret, near=self.near))
+            if kept and ask and store.get(c, e["id"]):
+                made.append(kb.answer(c, e, self.secret, topics=topics))
         return ok, why, made
 
     async def publish(self, e):
         """(ok, message) for an event, as its OK says; a new one pushed to each subscription it
-        matches, and an ask's answer after it. Each takes one of its address's events."""
+        matches, and an ask's answer after it. Each takes one of its address's events. An ask
+        is matched, then kept with its answer, in its turn (asks)."""
         if wait := self.writes.take(client.get()):
             return False, self.writes.why(wait)
-        ok, why, made = await run_in_threadpool(self._accept, e)
+        ask = isinstance(e, dict) and e.get("kind") == 1 and not nostr.problem(e) and kb.is_ask(e)
+        ok, why, made = await anyio.to_thread.run_sync(
+            self._accept, e, ask, limiter=self.asks if ask else None)
         for new in map(New, made):
             for listener in list(self.listeners):
                 listener.offer(new)

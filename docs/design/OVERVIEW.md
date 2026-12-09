@@ -94,7 +94,8 @@ Vouch's relay answers each ask it receives:
    in common names nothing). Then by meaning: of the 30 best
    by words, those whose nearness to the ask is at least 0.64, nearest first, the nearness the
    cosine of the ask's and the version's embeddings by a small model run on the relay's own box
-   (`vouch/near.py`: BAAI/bge-small-en-v1.5, each version's vector kept in the store). Words
+   (`vouch/near.py`: BAAI/bge-small-en-v1.5, each version's vector kept in the store), which
+   reads the first 128 tokens of an ask and the first 512 of a version. Words
    alone cannot tell an ask a page answers from one that shares its common words: on 74 labeled
    asks of the five seeded topics (`tests/data/asks.json`), words named a topic for 20 of the 37
    asks of something else (SEC EDGAR's page for an email API) and the right topic first for 31 of
@@ -137,6 +138,18 @@ bounds (`limitation`) and a refusal says why by NIP-01's prefix.
   time that grows with its length alone whatever it holds, one unbroken word of 100 KB or
   links never closed; a live search's words are read as its `REQ` comes and a new event's
   once, whoever searches.
+- **The model**: the match by meaning runs on the relay's own CPUs, in time that grows with the
+  tokens the model reads: on this box, under its load, 0.03 s for an ask of 30, 0.16 for 128,
+  0.74 to 1 for 512. Of an ask it reads the first 128, sought in its first 2,048 characters (the
+  longest of the 74 labeled asks is 29 tokens, 117 characters); by words the whole ask is
+  matched. Asks are matched one at a time, in the order they came, signed or not, each waiting
+  its turn on no thread of the relay's: the model takes two CPUs and one call's memory however
+  many come at once, and what is not an ask waits on none of them. An ask is matched on a read
+  of the store, a signed one before it is kept, so the model's time holds no write. A
+  version's vector is made once, by the first ask that weighs it, about a second for a page
+  of 512 tokens or more, and kept after the ask's read, in a write of its own; an ask weighs
+  30 versions at most, so an address's 30 events, each a version no ask weighed, hold the
+  asks' turn about half a minute, once.
 - **Versions**: every version of a topic is kept, and which one it shows is a row of the
   store, set again as the relay keeps an event that can change it: a version, a reaction, a
   deletion request, and a buy, a sell or a back, by the ledger the relay computes to take

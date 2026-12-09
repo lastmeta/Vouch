@@ -64,10 +64,10 @@ def match(c, text, near=None):
     topics' index, which holds those versions alone (db.py: a row for each that holds a word,
     with its count; its length and the totals), with Lucene's IDF, which stays above zero where
     FTS5's own bm25 sets a word in over half the topics to nearly nothing, so a small knowledge
-    base of related topics ranked by noise. Then by meaning, as the relay does: near
-    (near.named) keeps, of the CONSIDERED best by words, those near the ask in meaning, nearest
-    first, each one's score its nearness. With no near (a test, the simulation, whose words are
-    made up), words alone: those scoring at least RELEVANT of the best's."""
+    base of related topics ranked by noise. Then by meaning, as the relay does (relay.match):
+    near (near.named) keeps, of the CONSIDERED best by words, those near the ask in meaning,
+    nearest first, each one's score its nearness. With no near (a test, the simulation, whose
+    words are made up), words alone: those scoring at least RELEVANT of the best's."""
     if not (said := store.stems(c, " ".join(store.words(text)))):
         return []
     tf = {}  # a shown version's row -> term -> column -> count
@@ -123,12 +123,13 @@ def answer_text(topics):
     return "\n".join(lines)
 
 
-def answer(c, ask, secret, now=None, near=None):
+def answer(c, ask, secret, now=None, topics=None):
     """Vouch's answer to an ask it just kept: a kind 1 reply signed by Vouch's key, at now,
     naming the topics that match (NIP-10, e marked root, p the asker), kept with the topics it
-    served; near as match's."""
+    served: topics, as match gave them for the ask's content (the relay's, matched before it
+    kept the ask), or with none given those that match by words."""
     now = int(time.time()) if now is None else now
-    topics = match(c, ask["content"], near)
+    topics = match(c, ask["content"]) if topics is None else topics
     made = nostr.sign(secret, 1, answer_text(topics), [
         ["e", ask["id"], "", "root", ask["pubkey"]], ["p", ask["pubkey"]], ["t", "vouch"],
         *(["a", f"{WIKI}:{t['author']}:{t['topic']}"] for t in topics)],
