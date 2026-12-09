@@ -24,8 +24,10 @@ UNIT = 10**6  # micro-VOUCH a VOUCH
 GRANT, STAKE, UNSTAKE, BUY, SELL, BACK, BOUNTY, AWARD, WITHDRAW = range(3870, 3879)
 KINDS = {GRANT: "grant", STAKE: "stake", UNSTAKE: "unstake", BUY: "buy", SELL: "sell",
          BACK: "back", BOUNTY: "bounty", AWARD: "award", WITHDRAW: "withdraw"}
-TIMELY_S = nostr.FUTURE_S  # the relay takes a money event dated at most this far from now
-MAX_EVENT = 4096  # and of at most so many bytes as its id hashes it (nostr.serialized): its
+TIMELY_S = nostr.FUTURE_S  # the relay takes an event new to it dated at most this far from now,
+# behind as ahead (late): the ledger at a time reads nothing dated after it, so this long
+# past that time it is the same whenever it is computed (ECONOMICS.md, "A day closed")
+MAX_EVENT = 4096  # the bytes of a money event at most, as its id hashes it (nostr.serialized): its
 # kind's tags make it 3.3 KB at most, a back of a topic whose 255-byte name JSON writes in 6 each
 NO_CHAIN = "Vouch reads no chain yet, so nothing is withdrawn or owed"
 CITED = re.compile(r"nostr:((?:note|nevent)1[02-9ac-hj-np-z]+)")
@@ -273,10 +275,11 @@ class World:
             (kb.WIKI, d, id, id)).fetchone()
         return row and row["created_at"]
 
-    def author(self, id):
-        """Who wrote a note or a comment, None when none is kept: its row's own column."""
-        row = self.c.execute("select pubkey from events where id = ? and kind in (1, ?)",
-                             (id, kb.COMMENT)).fetchone()
+    def author(self, id, by=store.LATEST):
+        """Who wrote a note or a comment dated by then at the latest, None when none such is
+        kept: its row's own columns."""
+        row = self.c.execute("select pubkey from events where id = ? and kind in (1, ?) and"
+                             " created_at <= ?", (id, kb.COMMENT, by)).fetchone()
         return row and row["pubkey"]
 
     def replies(self, ask):
@@ -286,13 +289,14 @@ class World:
         return self.c.execute("select id, pubkey, created_at from events where root = ?"
                               " order by created_at, id", (ask,)).fetchall()
 
-    def replied(self, ask, id):
-        """Who wrote a note in an ask's thread, by its id; None when it is none of them: its
-        date from the head of its row, then its entry in the same index, so no note is read."""
+    def replied(self, ask, id, by):
+        """Who wrote a note in an ask's thread dated by then at the latest, by its id; None
+        when it is none of them: its date from the head of its row, then its entry in the same
+        index, so no note is read."""
         row = self.c.execute(
             "select pubkey from events indexed by events_replies where root = ? and"
-            " created_at = (select created_at from events where id = ?) and id = ?",
-            (ask, id, id)).fetchone()
+            " created_at = (select created_at from events where id = ? and created_at <= ?)"
+            " and id = ?", (ask, id, by, id)).fetchone()
         return row and row["pubkey"]
 
     def reactions(self, id):
@@ -307,10 +311,13 @@ class World:
         return {v for (v,) in self.c.execute("select version from served where ask = ?", (ask,))}
 
     def parent(self, v):
-        """The version v forks (NIP-54's fork marker on an e tag) in the same topic, if kept. An
-        e tag's id is the hash of what it names, so v surely came after it."""
+        """The version v forks (NIP-54's fork marker on an e tag) in the same topic, if kept and
+        dated no later than v. An e tag's id is the hash of what it names, so that was made
+        before v, but its date is its author's to say: one dated a week on and kept then would
+        move what v was paid."""
         up = (fork := nostr.marked(v, "fork")) and self.version(fork)
-        return up if up and nostr.tag(up, "d") == nostr.tag(v, "d") else None
+        return up if up and nostr.tag(up, "d") == nostr.tag(v, "d") \
+            and up["created_at"] <= v["created_at"] else None
 
     def authors(self, v):
         """Each word of a version (its content split on whitespace) to the author of the version
@@ -331,14 +338,15 @@ class World:
         return self._words[v["id"]]
 
     def cited(self, v):
-        """The authors a version's nostr: links to the conversation name, once a link."""
+        """The authors a version's nostr: links to the conversation name, once a link, of
+        notes dated no later than it (as the version it forks, parent)."""
         out = []
         for name in CITED.findall(v["content"]):
             try:
                 id = nostr.decode(name)["id"]
             except (ValueError, KeyError):
                 continue
-            if who := self.author(id):
+            if who := self.author(id, v["created_at"]):
                 out.append(who)
         return out
 
@@ -613,8 +621,8 @@ def apply(led, w, e, day):
             return "a bounty is awarded by whoever put it"
         if n is None or n <= 0 or n > b.left:
             return f"an award is a positive amount, at most the {decimal(b.left)} VOUCH left"
-        if w.replied(b.ask, to) in (None, who) and not (
-                to in w.served(b.ask) and w.version(to)):
+        if w.replied(b.ask, to, t) in (None, who) and not (
+                to in w.served(b.ask) and (v := w.version(to)) and v["created_at"] <= t):
             return "an award goes to a reply to the ask, or a version its answer named, by an" \
                    " e tag marked award"
         b.left -= n
@@ -649,16 +657,26 @@ def state(c, vouch, until=None, params=PARAMS, chain=None):
     return compute(World(c), vouch, int(time.time()) if until is None else until, params, chain)
 
 
+def late(e, now=None):
+    """Why the relay refuses an event new to the store for its date, None when it does not: one
+    dated over TIMELY_S before now, as nostr.problem refuses one dated as far ahead. One the
+    store keeps is a duplicate, however old (store.accept)."""
+    if e["created_at"] < (time.time() if now is None else now) - TIMELY_S:
+        return f"an event new to Vouch is dated within {TIMELY_S // 60} minutes of now"
+    return None
+
+
 def refusal(c, e, vouch, now=None, params=PARAMS, chain=None):
     """(why the relay refuses a money event new to the store, None when it takes it; the ledger
     with it then, of every event kept: at TIMELY_S past now, the furthest ahead one is dated).
-    It is dated within TIMELY_S of now and of at most MAX_EVENT bytes, since every ledger reads
-    each one kept, whole, and the ledger (with chain's deposits) recomputed with it in its place
-    (by time, then id) takes it and refuses nothing it took without it. One the store keeps
-    would count twice here: the relay answers it a duplicate."""
+    It is dated as any event new to the store (late), before a ledger is computed for it, and
+    of at most MAX_EVENT bytes, since every ledger reads each one kept, whole, and the ledger
+    (with chain's deposits) recomputed with it in its place (by time, then id) takes it and
+    refuses nothing it took without it. One the store keeps would count twice here: the relay
+    answers it a duplicate."""
     now = int(time.time()) if now is None else now
-    if abs(e["created_at"] - now) > TIMELY_S:
-        return f"a money event is dated within {TIMELY_S // 60} minutes of now", None
+    if why := late(e, now):
+        return why, None
     if len(nostr.serialized(e)) > MAX_EVENT:
         return (f"a money event is at most {MAX_EVENT} bytes as its id hashes it (NIP-01): its"
                 " kind's tags, its content empty"), None

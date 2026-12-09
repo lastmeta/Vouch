@@ -149,6 +149,13 @@ bounds (`limitation`) and a refusal says why by NIP-01's prefix.
   versions hold, and each line of it is Vouch's: a line break in a title or a summary
   starts none. The whole is in the version's own tags, which a topic's read gives with the
   version it shows.
+- **A date**: an event new to the relay is dated within 15 minutes of now, behind as ahead
+  (`limitation`'s `created_at_lower_limit` and `created_at_upper_limit`, 900 seconds each);
+  any other is refused (`invalid:`). One it keeps, sent again, is a duplicate however old
+  (NIP-01). So all a day's ledger reads is kept 15 minutes past its end, and nothing kept
+  after moves what it paid ([ECONOMICS.md](ECONOMICS.md), "A day closed"). The relay takes
+  no older note, version or reaction, one first sent to another relay among them: its author
+  signs it again, dated now.
 - **A number** the relay cannot keep or read is refused (`invalid:`): an event dated below 0, a
   filter's kind outside 0 to 65535, a count of shares or an amount in anything but ASCII
   digits. Python reads every script's digits, a number to no one else who recomputes the

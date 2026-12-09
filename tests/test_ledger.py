@@ -332,6 +332,11 @@ def test_a_bounty_is_awarded_by_its_asker_to_replies_and_versions_that_answered(
     late = award(ann, b, r1, UNIT, T + 7 * DAY + 40)
     assert run([*events, late], until=T + 8 * DAY).refused[late["id"]].startswith(
         "an award names an open bounty")
+    ahead = [bob.sign(1, "and ALFRED", [["e", ask["id"], "", "root", ann.pubkey]], T + 96),
+             carl.topic("alfred", "w", at=T + 96)]  # each dated after the award that names it
+    early = [award(ann, b, to, UNIT, T + 95) for to in ahead]
+    led = run([*events, *ahead, *early], [(ask, v), (ask, ahead[1])])
+    assert [led.refused.get(e["id"]) for e in early] == [wrong, wrong]
 
 
 def test_a_bounty_left_unawarded_goes_half_to_the_reply_with_the_most_stake_behind_it(
@@ -374,6 +379,39 @@ def test_an_expired_bountys_half_is_the_same_whatever_order_a_store_kept_the_eve
         for reactions in ((plus, minus), (minus, plus)):
             led = run([*events, *replies, *reactions], until=T + 8 * DAY - 1)
             assert led.days[7]["replies"] == {takes["pubkey"]: 5_250_000}
+
+
+def test_the_ledger_at_a_time_reads_nothing_dated_after_it(ann, bob, carl, dave, erin):
+    """ECONOMICS.md, "A day closed": the relay keeps nothing new dated over 15 minutes back, so
+    what is kept once a day has closed is dated after its end, and the day's ledger reads none
+    of it. An expired bounty's half went to a reply kept after with a bigger stake's + to it,
+    and a version's pay to the author of a version it forks, or of a note it cites, made
+    first, by its id, and dated and kept a week on."""
+    up = bob.topic("fred", "a b c d", at=T + 9 * DAY)
+    said = carl.sign(1, "I measured it", at=T + 9 * DAY)
+    v = ann.topic("fred", f"a b c d nostr:{nostr.note(said['id'])}", at=T,
+                  more=[["e", up["id"], "", "fork"]])
+    ask, granted = asked(dave)
+    b = bounty(dave, ask, 100 * UNIT, T + 30)
+    left = bounty(dave, ask, 10 * UNIT, T + 31)  # left to expire, at the end of day 7
+    reply = [["e", ask["id"], "", "root", dave.pubkey]]
+    rb = bob.sign(1, "FRED", reply, T + 20)
+    events = [v, ask, granted, grant(dave, 11 * UNIT), b, left,
+              award(dave, b, v, 100 * UNIT, T + 40), rb,
+              *(grant(w, n * UNIT) for w, n in ((ann, 1), (erin, 9))),
+              *(stake(w, n * UNIT) for w, n in ((ann, 1), (erin, 9))), ann.react(rb, at=T + 50)]
+    due = T + 31 + 7 * DAY
+    rc = carl.sign(1, "ALFRED", reply, due)
+    after = [up, said, rc, erin.react(rc, at=due), erin.react(rb, "-", at=due),
+             bob.topic("fred", "b's own", at=T + 9 * DAY), grant(carl, UNIT, T + 9 * DAY)]
+    closed = run(events, [(ask, v)], until=T + 8 * DAY - 1)
+    assert closed.days[0]["topics"][0]["editors"] == {ann.pubkey: 105 * UNIT}
+    assert closed.days[0]["topics"][0]["talkers"] == {}
+    assert closed.days[7]["replies"] == {bob.pubkey: 5_250_000}
+    for until in (T + 8 * DAY - 1, T + 10 * DAY):  # as it closed, and read again days on
+        again = run([*events, *after], [(ask, v)], until=until)
+        assert again.days[:8] == closed.days and again.earned == closed.earned
+    assert vars(run([*events, *after], [(ask, v)], until=T + 8 * DAY - 1)) == vars(closed)
 
 
 def test_a_days_split_sums_to_its_awards_and_their_top_up(ann, bob, carl, dave):
@@ -583,8 +621,8 @@ def test_a_ledger_event_is_refused_by_the_relay_when_late_or_beyond_a_balance(cl
     assert client.publish(too_much) == [
         "OK", too_much["id"], False, "invalid: a stake, 2 VOUCH, is more than the balance, 1"]
     late = stake(ann, UNIT, now - 3600)
-    assert client.publish(late)[2:] == [False, "invalid: a money event is dated within 15"
-                                               " minutes of now"]
+    assert client.publish(late)[2:] == [False, "invalid: an event new to Vouch is dated within"
+                                               " 15 minutes of now"]
     ok = stake(ann, UNIT // 2, now + 2)
     assert client.publish(ok)[2] is True
     first = stake(ann, UNIT // 2 + 1, now + 1)  # before ok: it would leave ok beyond the balance

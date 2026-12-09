@@ -28,6 +28,16 @@ def topics(c):
     return c
 
 
+def seeded(path):
+    """A store at path that keeps the topics, as a backup holds them: a relay keeps none new
+    that is dated over 15 minutes back."""
+    db.init(path)
+    with db.connect(path) as c:
+        for e in DATA["topics"]:
+            assert store.accept(c, e)[2]
+    return path
+
+
 def first_right(c, by):
     return [ask for ask, right in ON if (named := kb.match(c, ask, near=by))
             and named[0]["topic"] in right]
@@ -74,22 +84,18 @@ def test_the_relay_answers_by_meaning_when_given_the_measure(tmp_path, ann):
     """Both ways an ask comes: its text alone, answered and not kept, and signed, kept with
     Vouch's answer."""
     email = "What should I use to send transactional email from an agent?"
-    with TestClient(server.app(tmp_path / "events.db", VOUCH.secret, near=near)) as http:
+    with TestClient(server.app(seeded(tmp_path / "events.db"), VOUCH.secret, near=near)) as http:
         def call(name, **body):
             r = http.post(f"/api/{name}", json=body)
             assert r.status_code == 200, r.text
             return r.json()
-        for e in DATA["topics"]:
-            call("publish", event=e)
         assert call("ask", text=email)["topics"] == []
         kept = call("ask", event=ann.ask(email))
         assert kept["topics"] == [] and "has no topic for this yet" in kept["text"]
         stocks = call("ask", event=ann.ask("How do I get free daily stock prices?"))
         assert stocks["topics"][0]["topic"] == "yahoo-finance-chart-api"
         assert stocks["answer"]["pubkey"] == VOUCH.pubkey
-    with TestClient(server.app(tmp_path / "words.db", VOUCH.secret)) as http:  # by words alone
-        for e in DATA["topics"]:
-            assert http.post("/api/publish", json={"event": e}).status_code == 200
+    with TestClient(server.app(seeded(tmp_path / "words.db"), VOUCH.secret)) as http:  # by words
         assert http.post("/api/ask", json={"text": email}).json()["topics"]
 
 
@@ -114,7 +120,7 @@ def test_asks_at_once_are_matched_one_at_a_time_and_hold_no_thread_of_the_relays
     """ONNX runs each call it is given on its caller's thread beside its own, so 40 asks at
     once took 40 threads' CPU, each its own memory, and every thread the relay answers on: a
     note waited on them all. Each ask, signed or not, now waits its turn on no thread."""
-    served = relay.Relay(tmp_path / "events.db", VOUCH.secret, near=near)
+    served = relay.Relay(seeded(tmp_path / "events.db"), VOUCH.secret, near=near)
     real, running, most, done = near.model().query_embed, [], [], []
 
     def counted(text):
@@ -132,8 +138,6 @@ def test_asks_at_once_are_matched_one_at_a_time_and_hold_no_thread_of_the_relays
 
     async def at_once():
         anyio.to_thread.current_default_thread_limiter().total_tokens = 2
-        for e in DATA["topics"]:
-            assert (await served.publish(e))[0]
         asks = [then("ask", served.match(f"free daily stock prices, {n}?")) for n in range(6)]
         signed = [then("ask", served.publish(ann.ask(f"daily macro data for a model, {n}?")))
                   for n in range(2)]
@@ -151,10 +155,8 @@ def test_an_ask_is_matched_under_no_lock_and_the_vectors_made_for_it_kept_after(
     and matched it under its one write lock; and an event kept meanwhile refuses the ask
     nothing, where an ask by its text alone wrote the vector in its read, which SQLite
     refuses, database is locked, a read that has seen another's write."""
-    path = tmp_path / "events.db"
+    path = seeded(tmp_path / "events.db")
     served = relay.Relay(path, VOUCH.secret, near=near)
-    for e in DATA["topics"]:
-        assert asyncio.run(served.publish(e))[0]
     real, held = near.model().passage_embed, []
 
     def meanwhile(texts):

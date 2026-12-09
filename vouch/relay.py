@@ -257,10 +257,12 @@ class Relay:
             c.commit()
             self.growth.owe(ALL, db.size(c) - was)
 
-    def full(self, c, e):
-        """Why an event new to the store is not kept, None when it is (store.accept's full): a
-        free key's while the relay's bucket holds no more than RESERVE, and an identity with a
-        stake's while it holds nothing."""
+    def refuse(self, c, e):
+        """Why an event new to the store is not kept, None when it is (store.accept's refuse):
+        one dated over 15 minutes back (ledger.late), a free key's while the relay's bucket
+        holds no more than RESERVE, and an identity with a stake's while it holds nothing."""
+        if why := ledger.late(e):
+            return f"invalid: {why}"
         staked = store.staked(c, e["pubkey"])
         if wait := self.growth.lacks(ALL, 1 if staked else RESERVE + 1):
             last = "none are left" if staked else (
@@ -313,7 +315,7 @@ class Relay:
                 why, led = ledger.refusal(c, e, self.pubkey, None, *on)
                 if why:
                     return False, f"invalid: {why}", []
-            ok, why, kept = store.accept(c, e, self.full)
+            ok, why, kept = store.accept(c, e, self.refuse)
             if kept and led:
                 store.back(c, led)
             made = [{k: e[k] for k in nostr.FIELDS}] if kept else []

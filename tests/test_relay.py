@@ -82,7 +82,7 @@ def file(path):
 
 def big(who, n, words=""):
     """An event of 100 KB, the nth, its words before the rest."""
-    return who.sign(1, f"{n} {words}" + "x" * 100_000, at=1_700_000_000 + n)
+    return who.sign(1, f"{n} {words}" + "x" * 100_000, at=int(time.time()) + n)
 
 
 def test_an_event_is_kept_and_a_req_gives_it_then_eose(client, ann):
@@ -115,6 +115,35 @@ def test_a_kept_money_event_sent_again_is_a_duplicate_as_any_other_is(client, mo
     assert not computed
 
 
+def test_an_event_new_to_the_relay_is_dated_within_15_minutes_of_now(client, monkeypatch, ann,
+                                                                     bob):
+    """ECONOMICS.md, "A day closed": the relay keeps no event new to it dated over 15 minutes
+    back (NIP-11's created_at_lower_limit), whatever its kind, as none dated as far ahead, so
+    nothing kept once a day has closed is dated in it; one it keeps, sent again, is a duplicate
+    however old. A money event so dated is refused before a ledger is computed for it. Run
+    12-09 on the ledger: an expired bounty's half had gone to bob's reply, and a reply of
+    carl's with a bigger staker's + to it, both dated before the bounty was due and kept after
+    its day had closed, made it carl's."""
+    now = int(time.time())
+    ask = ann.ask("which macro data?", now - 60)
+    assert client.publish(ask)[2] is True
+    reply, old = [["e", ask["id"], "", "root", ann.pubkey]], now - 16 * 60
+    monkeypatch.setattr(ledger, "compute", None)
+    for e in (bob.sign(1, "ALFRED", reply, old), bob.react(ask, at=old), bob.ask("which?", old),
+              bob.topic("fred", "US macro series", at=old), bob.sign(5, "", [["e", "0" * 64]], old),
+              bob.sign(1111, "its key is free", [["A", f"30818:{ann.pubkey}:fred"]], old),
+              bob.sign(ledger.BACK, "", [["d", "fred"], ["e", "0" * 64]], old)):
+        assert client.publish(e) == ["OK", e["id"], False, (
+            "invalid: an event new to Vouch is dated within 15 minutes of now")]
+    assert client.req("s", {"authors": [bob.pubkey]}) == []
+    timely = bob.sign(1, "FRED", reply, now - 14 * 60)
+    assert client.publish(timely) == ["OK", timely["id"], True, ""]
+    ahead = bob.sign(1, "FRED", reply, now + 16 * 60)
+    assert client.publish(ahead)[2:] == [False, "invalid: created_at is too far in the future"]
+    monkeypatch.setattr(ledger, "TIMELY_S", 0)  # as 15 minutes on
+    assert client.publish(timely) == ["OK", timely["id"], True, "duplicate: already have this event"]
+
+
 def test_a_bad_signature_or_id_is_refused_and_not_kept(client, ann, bob):
     e = ann.sign(1, "mine")
     forged = {**e, "sig": bob.sign(1, "mine")["sig"]}
@@ -142,7 +171,8 @@ def test_a_subscription_gets_new_matches_live_till_close(vouch, client, ann, bob
 
 
 def test_filters_since_until_limit_newest_first(client, ann):
-    made = [ann.sign(1, f"n{t}", at=1_700_000_000 + t) for t in range(5)]
+    now = int(time.time()) - 60
+    made = [ann.sign(1, f"n{t}", at=now + t) for t in range(5)]
     for e in made:
         client.publish(e)
     assert client.req("a", {"authors": [ann.pubkey], "limit": 2}) == [made[4], made[3]]
@@ -161,7 +191,7 @@ def test_an_addressable_events_versions_are_all_kept_the_newest_current(client, 
     """NIP-01: one current version an author, kind and d; the store keeps every version, marked
     superseded, for the knowledge base's history. A version that comes late is kept, not
     current."""
-    t = 1_700_000_000
+    t = int(time.time()) - 60
     v1 = ann.topic("fred-api", "first", at=t)
     v3 = ann.topic("fred-api", "third", at=t + 20)
     v2 = ann.topic("fred-api", "second", at=t + 10)
@@ -198,9 +228,10 @@ def test_a_deletion_request_hides_its_authors_events_and_the_store_keeps_them(vo
 
 def test_search_ranks_by_bm25_best_first(client, ann):
     """NIP-50: a search filter's events, best match first, words stemmed, limit after ranking."""
-    weak = ann.sign(1, "rates are data", at=1_700_000_003)
-    strong = ann.sign(1, "interest rates and rate data: daily interest rates", at=1_700_000_001)
-    none = ann.sign(1, "nothing here", at=1_700_000_002)
+    now = int(time.time()) - 60
+    weak = ann.sign(1, "rates are data", at=now + 3)
+    strong = ann.sign(1, "interest rates and rate data: daily interest rates", at=now + 1)
+    none = ann.sign(1, "nothing here", at=now + 2)
     article = ann.topic("fred-api", "series", title="FRED API", summary="interest rates daily")
     for e in (weak, strong, none, article):
         client.publish(e)
@@ -314,8 +345,8 @@ def test_nip11_names_the_relay_its_key_and_nips(vouch):
     assert "a public ledger of test VOUCH" in doc["description"]  # it reads no chain
     assert doc["limitation"] == {
         "max_message_length": 128 * 1024, "max_subscriptions": 20, "max_limit": 500,
-        "max_event_tags": 2000, "auth_required": False, "payment_required": False,
-        "restricted_writes": True}
+        "max_event_tags": 2000, "created_at_lower_limit": 900, "created_at_upper_limit": 900,
+        "auth_required": False, "payment_required": False, "restricted_writes": True}
     with urllib.request.urlopen(vouch.url + "/") as r:
         assert "Nostr relay" in r.read().decode()
 
@@ -346,7 +377,8 @@ def test_a_big_event_takes_one_of_its_addresss_events_for_each_4_kb_of_it(
     (OVERVIEW.md, "What the relay takes"): one that takes more than its address has left is
     refused, told how many it takes, and not kept, and a smaller one is kept after it."""
     assert relay.EVENT == 4096
-    two, one = ann.sign(1, "x" * 6000, at=1_700_000_000), ann.sign(1, "y" * 3000, at=1_700_000_001)
+    now = int(time.time()) - 60
+    two, one = ann.sign(1, "x" * 6000, at=now), ann.sign(1, "y" * 3000, at=now + 1)
     assert client.publish(two)[2] is True  # leaves one of the address's 3
     late = ann.sign(1, "z" * 6000)
     assert client.publish(late) == ["OK", late["id"], False, (

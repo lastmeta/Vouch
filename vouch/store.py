@@ -38,11 +38,12 @@ FIRST = ("select f.rowid from events f indexed by events_first where f.kind = ev
          " limit 1")
 
 
-def accept(c, e, full=None):
+def accept(c, e, refuse=None):
     """(ok, message, kept) for an event sent to the relay, as its OK message says it, kept true
-    when it is new and stored. full, when given, is asked of one well formed and new to the
+    when it is new and stored. refuse, when given, is asked of one well formed and new to the
     store, before anything of it is kept: why it is refused, by NIP-01's prefix, None when
-    it is kept (the relay's bound on what all have kept, relay.Relay.full)."""
+    it is kept (the relay's bounds on its date and on what all have kept,
+    relay.Relay.refuse)."""
     if why := nostr.problem(e):
         return False, f"invalid: {why}", False
     if len(e["tags"]) > MAX_TAGS:
@@ -50,7 +51,7 @@ def accept(c, e, full=None):
     e = {k: e[k] for k in nostr.FIELDS}
     if has(c, e["id"]):
         return True, "duplicate: already have this event", False
-    if full and (why := full(c, e)):
+    if refuse and (why := refuse(c, e)):
         return False, why, False
     d = (nostr.tag(e, "d") or "") if nostr.addressable(e["kind"]) else \
         "" if nostr.replaceable(e["kind"]) else None  # its address's, None when it is no version

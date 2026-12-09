@@ -212,6 +212,8 @@ def info(relay):
             "supported_nips": NIPS,
             "limitation": {"max_message_length": MAX_MESSAGE, "max_subscriptions": MAX_SUBS,
                            "max_limit": store.MAX_LIMIT, "max_event_tags": store.MAX_TAGS,
+                           "created_at_lower_limit": ledger.TIMELY_S,  # seconds back, and
+                           "created_at_upper_limit": nostr.FUTURE_S,  # ahead, of now
                            "auth_required": False, "payment_required": False,
                            "restricted_writes": True}}  # its kinds
 

@@ -35,9 +35,9 @@ what holds money and a fingerprint of the record).
   with a Merkle root of what each address is owed in all, cumulative as Satori's `SatoriMerkle.sol`;
   the contract mints and burns the difference. It refuses a total that falls, a mint past the
   allowance, and a root that owes more than the bank took in (deposits and minted, less burned).
-  It is posted each day at 00:16 UTC, the ledger as the day before ended: the relay takes no event
-  dated before that end any more (15 minutes back at most), so no total has to fall, and a root's
-  ledger is found from the root alone.
+  It is posted each day at 00:16 UTC, the ledger as the day before ended: that day is closed
+  ("A day closed", below), so no total has to fall, and a root's ledger is found from the root
+  alone.
 - **Out**: anyone may claim for an address what its leaf adds to what it has claimed, paid to that
   address; the `owed` call gives claim's arguments, the proof among them. An identity moves VOUCH
   out of the ledger by a withdraw event naming the address, which the root posted once its day
@@ -127,9 +127,19 @@ How the ledger reads them (`vouch/ledger.py`, its tests the worked cases):
 - **Order**: by `created_at`, then id, a deposit at its block's time before its second's events. An
   event that spends beyond a balance (a stake, a buy, a bounty), unstakes beyond a stake, sells
   beyond its shares or awards beyond a bounty's remainder is refused and moves nothing. A NIP-09
-  deletion moves no money. Vouch's relay takes a money event only dated within 15 minutes of now,
-  of at most 4 KB ([OVERVIEW.md](OVERVIEW.md), "What the relay takes"), and only when the ledger
-  recomputed with it in its place takes it and refuses nothing it took without it.
+  deletion moves no money. Vouch's relay takes a money event of at most 4 KB
+  ([OVERVIEW.md](OVERVIEW.md), "What the relay takes"), and only when the ledger recomputed with
+  it in its place takes it and refuses nothing it took without it.
+- **A day closed**: 15 minutes past a day's end its ledger is the same whenever it is computed,
+  whatever is kept after. Vouch's relay keeps an event new to it, of any kind, only dated within
+  15 minutes of now, behind as ahead (NIP-11's `created_at_lower_limit` and
+  `created_at_upper_limit`; a late element is dropped, as a stream's window drops one that comes
+  once its watermark has passed, Flink's default), so nothing kept after that is dated in the
+  day. And the ledger at a time reads nothing dated after it: what a money event names (a buy's
+  topic, a back's version, a bounty's ask, an award's reply or version) is dated at or before
+  it, the version a paid one forks and the notes it cites at or before that version, an expired
+  bounty's replies and their reactions before it was due. Till then a day's split may still
+  move, by an event dated in its last 15 minutes.
 - **A withdraw** moves its amount from the balance to what its address is owed in all.
 - **A bounty** costs its asker its amount and the fee, `fee` of it rounded up to a micro-VOUCH,
   burned at once.
@@ -149,8 +159,10 @@ How the ledger reads them (`vouch/ledger.py`, its tests the worked cases):
   between two of those, 10 levels deep (`LEVELS`, Bazaar's bound on its patience diff); a word
   no level matched is the forking version's, so a fork's time is by the words of both. A part
   no one is there to take (no holders, no citations) goes to the editors, and floors' dust to the
-  version's author. The fork chain, not `created_at`, orders versions, as a version's `e` tag names
-  its parent's hash and so surely came after it; a copy that names no fork is its author's alone.
+  version's author. The fork chain orders versions: a version's `e` tag names its parent's hash,
+  so the parent was made before it. Its date is its author's to say, though, so a parent or a
+  cited note counts only dated at or before the version: one dated a week on, and kept then,
+  would move what the version was paid. A copy that names no fork is its author's alone.
 - **Expiry**: at `bounty_days`, half what is left goes, as an award that day, to the reply (not the
   asker's or Vouch's) whose `+` reactions before then, each identity's newest (of one second's,
   the highest id) and not the reply author's, carry the most stake, ties to the earliest, then
