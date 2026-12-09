@@ -77,9 +77,13 @@ normalized as NIP-54 says. Content is Djot, as NIP-54 sets.
   method)" is a good statement; "handles a million requests a second" is not.
 - **The version shown** for a topic is the one the most of its shares back
   ([ECONOMICS.md](ECONOMICS.md)); with none backed, of each identity's current version not
-  deferring, the one the most identities with a stake reacted `+` to (NIP-25), then the newest.
-  A key costs nothing, so the `+` of one with no stake counts for nothing, here and in a
-  topic's read.
+  deferring, the one the most identities with a stake reacted `+` to (NIP-25). A tie goes to
+  the identity whose version of the topic, of those in view, the relay kept first: by the
+  order it kept them, since an event's date is its author's to say. So an identity's own
+  newer version shows at once in its place, and another's shows once a share or a staked `+`
+  weighs it over the one shown, as Wikipedia holds a new editor's change to a page under
+  pending changes until it is reviewed. A key costs nothing, so its version takes no topic
+  from the one shown, and its `+` counts for nothing, here and in a topic's read.
 - **A page's shape grows**: a topic's versions converge on the headings and facts that decide it,
   as Wikipedia's infoboxes did; a template is only a version others fork.
 - **Links**: a wikilink to another topic by its normalized name; a redirect is NIP-54's kind
@@ -170,7 +174,7 @@ bounds (`limitation`) and a refusal says why by NIP-01's prefix.
   request, and a stake, an unstake, a buy, a sell or a back, by the ledger the relay computes
   to take one, so one dated ahead, 15 minutes at most, counts at once. The relay finds it then
   in two indexes of the events, by the topic's name and by the version reacted to: each
-  version's date, whether it is its identity's current one and whether it defers, and each
+  version's author, whether it is its identity's current one and whether it defers, and each
   reaction's vote, read of an event once, as it is kept, so no event is read for it, whatever
   its tags and content hold. Who has a stake is a row of the store too, set by that ledger with
   the shares behind each version. An ask computes no ledger and reads no topic's row: the

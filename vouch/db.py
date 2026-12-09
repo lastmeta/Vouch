@@ -33,9 +33,9 @@ create index if not exists events_kind on events (kind, created_at);
 create index if not exists events_author on events (pubkey, kind, created_at);
 create index if not exists events_address on events (kind, pubkey, d) where d is not null;
 -- a topic's versions, oldest first, found without reading any other topic's, and of each all
--- that says which is shown, so none is read for it (store.show)
+-- that says which is shown, its author with it, so none is read for it (store.show)
 create index if not exists events_topic on events (
-    kind, d, created_at, id, superseded_by, hidden_by, defers) where d is not null;
+    kind, d, created_at, id, superseded_by, hidden_by, defers, pubkey) where d is not null;
 -- the reactions to an event, each identity's oldest first, and each one's vote (store.plus)
 create index if not exists events_reactions on events (
     target, pubkey, created_at, id, plus, hidden_by) where target is not null;

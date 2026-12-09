@@ -122,11 +122,16 @@ DERIVED = ("defers integer", "target text", "plus integer", "root text", "topic 
 def upgrade(c):
     """A store, or a backup put back, from before an event's row said all that derived reads of
     it: the columns it lacks added and each version's, reaction's, note's and comment's filled,
-    all or none of it kept, and where it lacks defers the index of a topic's versions dropped,
-    for db.SCHEMA to make with it. One from before the stakes were kept (staked) counted any
-    key's + for what a topic shows: its topics' rows are dropped, for reshow to make again."""
+    all or none of it kept. One whose index of a topic's versions does not say each one's
+    author showed the newest of a tie (show): the index is dropped, for db.SCHEMA to make with
+    it, and, as of one from before the stakes were kept (staked), which counted any key's +
+    for what a topic shows, its topics' rows are dropped, for reshow to make again."""
     columns = [r["name"] for r in c.execute("pragma table_info(events)")]
-    if columns and not c.execute("pragma table_info(staked)").fetchall():
+    index = [r["name"] for r in c.execute("pragma index_info(events_topic)")]
+    if index and "pubkey" not in index:
+        c.execute("drop index events_topic")
+    if index and "pubkey" not in index or columns and not c.execute(
+            "pragma table_info(staked)").fetchall():
         c.execute("drop table if exists topics")
     lacks = [column for column in DERIVED if column.split()[0] not in columns]
     if not columns or not lacks:
@@ -134,8 +139,6 @@ def upgrade(c):
     c.execute("begin")
     for column in lacks:
         c.execute(f"alter table events add column {column}")
-    if DERIVED[0] in lacks:
-        c.execute("drop index if exists events_topic")
     for (row,) in c.execute("select rowid from events where kind in (?, ?, 1, ?)",
                             (WIKI, REACTION, COMMENT)).fetchall():
         r = c.execute("select * from events where rowid = ?", (row,)).fetchone()
@@ -254,22 +257,28 @@ def show(c, d):
     """A topic's row set again (db.py, topics): the version it shows, null when it shows none.
     That is the one backed by the most of its shares (ECONOMICS.md, "Shares in topics"); with
     none backed, of each identity's current version, one that does not defer to another
-    (NIP-54), the one the most identities with a stake reacted + to (plus), ties to the
-    newest. Found in the index of the topic's versions and of the reactions to them, no event
-    itself (OVERVIEW.md, "What the relay takes"). The topics' index holds the version shown
-    alone, so it moves here: when another comes to be shown, the one before goes out and it is
-    read, whole, and goes in."""
+    (NIP-54), the one the most identities with a stake reacted + to (plus). A tie goes to the
+    identity whose version of the topic, of those in view, the relay kept first, then to the
+    newest of its own: a version no share or stake weighs takes no topic from another
+    identity's (OVERVIEW.md, "The knowledge base"). First is by the order kept, an event's
+    row, since its date is its author's to say. Found in the index of the topic's versions
+    and of the reactions to them, no event itself (OVERVIEW.md, "What the relay takes"). The
+    topics' index holds the version shown alone, so it moves here: when another comes to be
+    shown, the one before goes out and it is read, whole, and goes in."""
     was, shares = shown(c, d), backed(c, d)
     every = c.execute(
-        "select id, created_at, superseded_by is null as current, defers from events"
-        " where kind = ? and d = ? and hidden_by is null", (WIKI, d)).fetchall()
+        "select rowid, id, pubkey, created_at, superseded_by is null as current, defers from"
+        " events where kind = ? and d = ? and hidden_by is null", (WIKI, d)).fetchall()
+    first = {}  # each identity's first version of the topic in view, by its row
+    for v in every:
+        first[v["pubkey"]] = min(v["rowid"], first.get(v["pubkey"], v["rowid"]))
     own = [v for v in every if shares.get(v["id"])]
     if not own:
         current = [v for v in every if v["current"]]
         own = [v for v in current if not v["defers"]] or current
     votes = plus(c, [v["id"] for v in own])
     now = min(own, default=None, key=lambda v: (
-        -shares.get(v["id"], 0), -votes[v["id"]], -v["created_at"], v["id"]))
+        -shares.get(v["id"], 0), -votes[v["id"]], first[v["pubkey"]], -v["created_at"], v["id"]))
     now = now and now["id"]
     c.execute("insert into topics values (?, ?) on conflict (d) do update set shown ="
               " excluded.shown", (d, now))

@@ -172,7 +172,7 @@ def test_a_topic_is_answered_a_page_of_its_versions_and_one_of_its_comments(
         assert r.status_code == 200 and len(r.content) < 1.3 * 2**20, r.text[:300]
         read = r.json()
         assert (read["shown"]["version"], read["versions_count"], read["authors"]) == (
-            v[-1], 517, 13)
+            v[0], 517, 13)
         cursor = read.get("next")
         got.append(([x["id"] for x in read["versions"]], [e["id"] for e in read["comments"]],
                     cursor))

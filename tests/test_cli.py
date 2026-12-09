@@ -64,13 +64,13 @@ def test_a_topic_written_asked_for_replied_to_reacted_to_and_commented_on(run, t
     code, topic = run("show", "FRED API")
     assert {v["id"]: v["fork"] for v in topic["versions"]} == {wrote["id"]: None,
                                                                forked["id"]: wrote["id"]}
-    assert run("--as", "carl", "react", wrote["id"])[0] == 0
-    assert run("show", wrote["naddr"])[1]["shown"]["version"] == forked["id"]  # no stake, no +
+    assert run("--as", "carl", "react", forked["id"])[0] == 0
+    assert run("show", wrote["naddr"])[1]["shown"]["version"] == wrote["id"]  # no stake, no +
     assert run("--as", "vouch", "grant", "carl", "1")[0] == 0
     time.sleep(1)  # the ledger orders by time: a stake a second after its grant
     assert run("--as", "carl", "stake", "1")[0] == 0
     code, topic = run("show", wrote["naddr"])
-    assert topic["shown"]["version"] == wrote["id"] and topic["shown"]["plus"] == 1
+    assert topic["shown"]["version"] == forked["id"] and topic["shown"]["plus"] == 1
 
     code, said = run("--as", "carl", "comment", "FRED API", "Its API key is free.")
     assert code == 0
@@ -79,8 +79,8 @@ def test_a_topic_written_asked_for_replied_to_reacted_to_and_commented_on(run, t
     assert comment["id"] == said["id"] and comment["kind"] == 1111 and "next" not in topic
     on = run("show", "fred-api", "--cursor", f"{first['id']}:{comment['id']}")[1]
     assert (on["versions"], on["comments"]) == ([last], [])  # read on: what comes after each
-    assert ["A", f"30818:{ann['pubkey']}:fred-api"] in comment["tags"]
-    assert ["K", "30818"] in comment["tags"] and ["e", wrote["id"], "", ann["pubkey"]] \
+    assert ["A", f"30818:{bob['pubkey']}:fred-api"] in comment["tags"]
+    assert ["K", "30818"] in comment["tags"] and ["e", forked["id"], "", bob["pubkey"]] \
         in comment["tags"]
 
     code, found = run("search", "unemployment", "--kind", "30818")

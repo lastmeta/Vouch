@@ -515,40 +515,40 @@ def test_what_a_topic_shows_is_kept_as_each_event_that_can_change_it_is_and_an_a
     a = ann.topic("fred", "FRED macro series rates", title="FRED", at=next(at))
     b = bob.topic("fred", "FRED macro series rates, bob's", title="FRED", at=next(at))
     kept(a)
-    assert shown() == a["id"]
+    assert shown() == a["id"]  # a version, a topic's first
     kept(b)
-    assert shown() == b["id"]  # a version: with none backed or reacted to, the newest
-    plus = carl.react(a, at=next(at))
+    assert shown() == a["id"]  # another identity's: with none backed or reacted to, nothing
+    plus = carl.react(b, at=next(at))
     kept(plus)
-    assert shown() == b["id"]  # a reaction by a key with no stake: nothing
+    assert shown() == a["id"]  # a reaction by a key with no stake: nothing
     kept(VOUCH.sign(ledger.GRANT, "", ledger.granting(carl.pubkey, ledger.UNIT), next(at)),
          carl.sign(ledger.STAKE, "", ledger.staking(2), next(at)))
-    assert shown() == a["id"]  # a stake: its identity's + counts
+    assert shown() == b["id"]  # a stake: its identity's + counts
     kept(carl.sign(ledger.UNSTAKE, "", ledger.staking(2), next(at)))
-    assert shown() == b["id"]  # an unstake of it all
+    assert shown() == a["id"]  # an unstake of it all
     kept(carl.sign(ledger.STAKE, "", ledger.staking(1), now + 600))
-    assert shown() == a["id"]  # a stake dated ahead, at once
+    assert shown() == b["id"]  # a stake dated ahead, at once
     kept(carl.sign(5, "", [["e", plus["id"]]], next(at)))
-    assert shown() == b["id"]  # a deletion request, of the reaction
+    assert shown() == a["id"]  # a deletion request, of the reaction
     kept(VOUCH.sign(ledger.GRANT, "", ledger.granting(dave.pubkey, ledger.UNIT), next(at)),
-         dave.sign(ledger.BACK, "", ledger.backing(a), next(at)))
-    assert shown() == b["id"]  # backed by no share yet
+         dave.sign(ledger.BACK, "", ledger.backing(b), next(at)))
+    assert shown() == a["id"]  # backed by no share yet
     kept(dave.sign(ledger.BUY, "", ledger.trading("fred", 2), next(at)))
-    assert shown() == a["id"]  # a buy
+    assert shown() == b["id"]  # a buy
     kept(dave.sign(ledger.SELL, "", ledger.trading("fred", 2), next(at)))
-    assert shown() == b["id"]  # a sell
+    assert shown() == a["id"]  # a sell
     kept(dave.sign(ledger.BUY, "", ledger.trading("fred", 1), now + 600))
-    assert shown() == a["id"]  # a buy dated ahead, at once
-    kept(dave.sign(ledger.BACK, "", ledger.backing(b), now + 601))
-    assert shown() == b["id"] and call("topic", name="fred")["shown"]["shares"] == 1  # a back
-    kept(bob.sign(5, "", [["a", nostr.address(b)]], next(at)))
-    assert shown() == a["id"]  # a deletion request, of the version by its address
+    assert shown() == b["id"]  # a buy dated ahead, at once
+    kept(dave.sign(ledger.BACK, "", ledger.backing(a), now + 601))
+    assert shown() == a["id"] and call("topic", name="fred")["shown"]["shares"] == 1  # a back
+    kept(ann.sign(5, "", [["a", nostr.address(a)]], next(at)))
+    assert shown() == b["id"]  # a deletion request, of the version by its address
     del computed[:]
     ask = carl.ask("FRED macro rates series", next(at))
     kept(ask)
-    assert [t["version"] for t in call("ask", event=ask)["topics"]] == [a["id"]]
+    assert [t["version"] for t in call("ask", event=ask)["topics"]] == [b["id"]]
     view = call("topic", name="fred")
-    assert view["shown"]["version"] == shown() == a["id"] and view["shown"]["shares"] == 0
+    assert view["shown"]["version"] == shown() == b["id"] and view["shown"]["shares"] == 0
     assert not computed
 
 
@@ -594,7 +594,7 @@ def test_a_store_from_before_its_stakes_were_kept_shows_what_the_staked_reacted_
     a, b = ann.topic("fred", "ann's", at=now), bob.topic("fred", "bob's", at=now + 1)
     c, d = ann.topic("edgar", "ann's", at=now), bob.topic("edgar", "bob's", at=now + 1)
     served = relay.Relay(path, VOUCH.secret)
-    for e in (a, b, c, d, dave.react(a, at=now + 2), carl.react(c, at=now + 2),
+    for e in (a, b, c, d, dave.react(b, at=now + 2), carl.react(d, at=now + 2),
               VOUCH.sign(ledger.GRANT, "", ledger.granting(carl.pubkey, ledger.UNIT), now + 3),
               carl.sign(ledger.STAKE, "", ledger.staking(1), now + 4)):
         assert asyncio.run(served.publish(e)) == (True, "")
@@ -604,12 +604,12 @@ def test_a_store_from_before_its_stakes_were_kept_shows_what_the_staked_reacted_
             return [sorted(at.execute(f"select * from {table}"))
                     for table in ("topics", "staked", "topic_terms", "topic_lengths")]
     was = rows()
-    assert was[:2] == [[("edgar", c["id"]), ("fred", b["id"])], [(carl.pubkey,)]]
+    assert was[:2] == [[("edgar", d["id"]), ("fred", a["id"])], [(carl.pubkey,)]]
     with sqlite3.connect(path) as at:  # dave's +, of a key with no stake, counted then
         doc = dict(at.execute("select id, rowid from events"))
-        at.execute("update topics set shown = ? where d = 'fred'", (a["id"],))
-        at.execute("update topic_terms set doc = ? where doc = ?", (doc[a["id"]], doc[b["id"]]))
-        at.execute("update topic_lengths set doc = ? where doc = ?", (doc[a["id"]], doc[b["id"]]))
+        at.execute("update topics set shown = ? where d = 'fred'", (b["id"],))
+        at.execute("update topic_terms set doc = ? where doc = ?", (doc[b["id"]], doc[a["id"]]))
+        at.execute("update topic_lengths set doc = ? where doc = ?", (doc[b["id"]], doc[a["id"]]))
         at.execute("drop table staked")
     relay.Relay(path, VOUCH.secret)
     assert rows() == was

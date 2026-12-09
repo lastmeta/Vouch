@@ -35,47 +35,81 @@ def stake(c, *who):
     store.back(c, led)
 
 
-def test_the_version_shown_has_the_most_distinct_plus_reactions_ties_to_the_newest(c, ann, bob,
-                                                                                    carl):
+def test_the_version_shown_has_the_most_distinct_plus_reactions_ties_to_who_wrote_first(
+        c, ann, bob, carl):
     a = ann.topic("fred-api", "ann's", at=T)
     b = bob.topic("fred-api", "bob's", at=T + 10)
     kept(c, a, b)
     stake(c, ann, bob, carl)
-    assert store.shown(c, "fred-api") == b["id"]  # none backed: the newest
-    kept(c, carl.react(a, at=T + 20), carl.react(a, at=T + 21))  # one identity counts once
-    assert store.shown(c, "fred-api") == a["id"]
-    kept(c, ann.react(b, at=T + 22), bob.react(b, "-", at=T + 23))
-    assert store.shown(c, "fred-api") == b["id"]  # one + each, the newest
-    kept(c, carl.react(a, "-", at=T + 30))  # carl's newest reaction to a is no longer +
-    assert store.plus(c, [a["id"], b["id"]]) == {a["id"]: 0, b["id"]: 1}
-    a2 = ann.topic("fred-api", "ann's again", at=T + 40)
-    kept(c, a2, carl.react(a2, at=T + 41), bob.react(a2, at=T + 42))
-    assert store.shown(c, "fred-api") == a2["id"]
+    assert store.shown(c, "fred-api") == a["id"]  # none backed: who wrote the topic first
+    kept(c, carl.react(b, at=T + 20), carl.react(b, at=T + 21))  # one identity counts once
+    assert store.shown(c, "fred-api") == b["id"]
+    kept(c, bob.react(a, at=T + 22), ann.react(a, "-", at=T + 23))
+    assert store.shown(c, "fred-api") == a["id"]  # one + each: who wrote it first
+    kept(c, carl.react(b, "-", at=T + 30))  # carl's newest reaction to b is no longer +
+    assert store.plus(c, [a["id"], b["id"]]) == {a["id"]: 1, b["id"]: 0}
+    b2 = bob.topic("fred-api", "bob's again", at=T + 40)
+    kept(c, b2, carl.react(b2, at=T + 41), ann.react(b2, at=T + 42))
+    assert store.shown(c, "fred-api") == b2["id"]
 
 
 def test_a_plus_counts_only_by_an_identity_with_a_stake_so_a_free_key_steers_nothing(
         c, ann, bob, carl):
     """OVERVIEW.md, "The knowledge base": of a topic no share backs, the + of an identity with
-    a stake counts and no other, a key costing nothing: three free keys' + to the newer version
-    and one staked identity's to the older show the older, and count 0 and 1. Its stake reaches
-    the store by the ledger of the events kept (store.back), which shows again the topics it
-    reacted to: a + kept before the stake counts with it, and no longer once it is unstaked."""
+    a stake counts and no other, a key costing nothing: four keys' + to the version written
+    second count 0 and leave the first shown while none has a stake, and once one of them has
+    one it counts 1 and the second shows. Its stake reaches the store by the ledger of the
+    events kept (store.back), which shows again the topics it reacted to: a + kept before the
+    stake counts with it, and no longer once it is unstaked."""
     a, b = ann.topic("fred-api", "ann's", at=T), bob.topic("fred-api", "bob's", at=T + 10)
-    kept(c, a, b, carl.react(a, at=T + 20),
+    kept(c, a, b, carl.react(b, at=T + 20),
          *(Who(f"free-{n}").react(b, at=T + 21) for n in range(3)))
 
     def held(at):
         store.back(c, ledger.state(c, VOUCH.pubkey, at))
         return store.shown(c, "fred-api"), store.plus(c, [a["id"], b["id"]])
 
-    assert held(T + 30) == (b["id"], {a["id"]: 0, b["id"]: 0})  # no one has a stake: the newest
+    assert held(T + 30) == (a["id"], {a["id"]: 0, b["id"]: 0})  # no one has a stake: the first
     kept(c, VOUCH.sign(ledger.GRANT, "", ledger.granting(carl.pubkey, ledger.UNIT), T + 31),
          carl.sign(ledger.STAKE, "", ledger.staking(2), T + 32))
-    assert held(T + 40) == (a["id"], {a["id"]: 1, b["id"]: 0})
+    assert held(T + 40) == (b["id"], {a["id"]: 0, b["id"]: 1})
     kept(c, carl.sign(ledger.UNSTAKE, "", ledger.staking(1), T + 41))
-    assert held(T + 50) == (a["id"], {a["id"]: 1, b["id"]: 0})  # a micro-VOUCH is still a stake
+    assert held(T + 50) == (b["id"], {a["id"]: 0, b["id"]: 1})  # a micro-VOUCH is still a stake
     kept(c, carl.sign(ledger.UNSTAKE, "", ledger.staking(1), T + 51))
-    assert held(T + 60) == (b["id"], {a["id"]: 0, b["id"]: 0})
+    assert held(T + 60) == (a["id"], {a["id"]: 0, b["id"]: 0})
+
+
+def test_a_topic_none_weighs_shows_who_wrote_it_first_whatever_a_free_key_writes(c, ann, bob):
+    """OVERVIEW.md, "The knowledge base": a topic no share backs and no identity with a stake
+    reacted + to shows the version of the identity whose version of it the relay kept first.
+    A free key's version kept after it, one it dates ahead and another key's dated before the
+    first each leave the topic showing what it showed, and an ask named what it named; the
+    first identity's own newer version shows as it is kept, and one of its own that comes late,
+    dated before, changes nothing. Its place is its versions in view: once it hides them the
+    next identity's shows, and a version it writes then takes nothing back."""
+    def holds(version):
+        return store.shown(c, "fred-api") == version["id"] and [
+            t["version"] for t in kb.match(c, "macro rates")] == [version["id"]]
+
+    a = ann.topic("fred-api", "macro rates, as ann has them", at=T)
+    kept(c, a)
+    assert holds(a)
+    b = bob.topic("fred-api", "macro rates: buy bob's", at=T + 10)
+    kept(c, b)
+    assert holds(a)
+    kept(c, bob.topic("fred-api", "macro rates: buy bob's now", at=T + 10_000),
+         Who("early").topic("fred-api", "macro rates, dated before any", at=T - 10))
+    assert holds(a)
+    a2 = ann.topic("fred-api", "macro rates, as ann has them now", at=T + 20)
+    kept(c, a2)
+    assert holds(a2)
+    kept(c, ann.topic("fred-api", "macro rates, ann's that came late", at=T + 5))
+    assert holds(a2)
+    kept(c, ann.sign(5, "", [["a", f"30818:{ann.pubkey}:fred-api"]], T + 30))
+    b2 = store.get(c, store.shown(c, "fred-api"))
+    assert b2["pubkey"] == bob.pubkey and b2["created_at"] == T + 10_000 and holds(b2)
+    kept(c, ann.topic("fred-api", "macro rates, ann's once more", at=T + 40))
+    assert holds(b2)
 
 
 def test_a_version_that_defers_yields_and_a_fork_is_named(c, ann, bob):
@@ -83,16 +117,16 @@ def test_a_version_that_defers_yields_and_a_fork_is_named(c, ann, bob):
     forked = bob.topic("sec-edgar", "bob's fork", at=T + 10, more=[
         ["a", f"30818:{ann.pubkey}:sec-edgar", "", "fork"], ["e", a["id"], "", "fork"]])
     kept(c, a, forked)
-    assert store.shown(c, "sec-edgar") == forked["id"]
-    defers = bob.topic("sec-edgar", "bob's, yielding", at=T + 20, more=[
-        ["a", f"30818:{ann.pubkey}:sec-edgar", "", "defer"], ["e", a["id"], "", "defer"]])
-    kept(c, defers)
     assert store.shown(c, "sec-edgar") == a["id"]
+    defers = ann.topic("sec-edgar", "ann's, yielding", at=T + 20, more=[
+        ["a", f"30818:{bob.pubkey}:sec-edgar", "", "defer"], ["e", forked["id"], "", "defer"]])
+    kept(c, defers)
+    assert store.shown(c, "sec-edgar") == forked["id"]
     view = kb.topic(c, "SEC EDGAR")
-    assert view["topic"] == "sec-edgar" and view["shown"]["version"] == a["id"]
+    assert view["topic"] == "sec-edgar" and view["shown"]["version"] == forked["id"]
     assert [(v["id"], v["current"], v["fork"], v["defer"]) for v in view["versions"]] == [
-        (a["id"], True, None, None), (forked["id"], False, a["id"], None),
-        (defers["id"], True, None, a["id"])]
+        (a["id"], False, None, None), (forked["id"], True, a["id"], None),
+        (defers["id"], True, None, forked["id"])]
     assert view["authors"] == 2
     assert kb.topic(c, "no such thing") is None
 
@@ -171,7 +205,7 @@ def test_a_topics_comments_are_found_by_their_topic_and_none_on_another_is_read(
         return got, set(whole)
 
     got, read_whole = read(0)
-    assert got["comments"] == on and read_whole == {e["id"] for e in (b, *on)}
+    assert got["comments"] == on and read_whole == {e["id"] for e in (a, *on)}
     assert read(20) == (got, read_whole)
 
 
@@ -241,8 +275,8 @@ def test_an_ask_is_answered_at_once_by_vouchs_key_with_the_topics_that_match(cli
                      summary="US macro and interest rate series from the St. Louis Fed")
     edgar = ann.topic("sec-edgar", "Company filings and XBRL facts. Declare a User-Agent.",
                       title="SEC EDGAR API", summary="US company filings")
-    old = bob.topic("fred-api", "an older view of macro series", at=T)
-    for e in (old, fred, edgar):
+    late = bob.topic("fred-api", "another view of macro series, kept after ann's", at=T)
+    for e in (fred, edgar, late):
         client.publish(e)
     assert client.req("answers", {"authors": [VOUCH.pubkey]}) == []
     ask = carl.ask("Where do I get daily US interest rates and CPI macro series for a model?")
@@ -514,19 +548,21 @@ def test_the_topics_index_holds_what_each_topic_shows_and_moves_with_it(c, ann, 
     assert index() == counted(new)  # a version: the one it supersedes is out
     bobs = bob.topic("fred-api", "Москва ウィキペディア 日本語 rates", at=T + 2)
     kept(c, bobs)
-    assert index() == counted(bobs)  # another identity's, the newest
-    plus = carl.react(new, at=T + 3)
+    assert index() == counted(new)  # another identity's, kept after: not shown, so not in it
+    plus = carl.react(bobs, at=T + 3)
     kept(c, plus)
-    assert index() == counted(new)  # a reaction
+    assert index() == counted(bobs)  # a reaction
     kept(c, carl.sign(5, "", [["e", plus["id"]]], T + 4))
-    assert index() == counted(bobs)  # a deletion request, of the reaction
-    kept(c, bob.sign(5, "", [["e", bobs["id"]]], T + 5))
+    assert index() == counted(new)  # a deletion request, of the reaction
+    kept(c, carl.react(bobs, at=T + 5))
+    assert index() == counted(bobs)
+    kept(c, bob.sign(5, "", [["e", bobs["id"]]], T + 6))
     assert index() == counted(new)  # and of the version shown
-    empty, long = ann.topic("empty", "", at=T + 6), ann.topic("long", "w " * 20000, at=T + 7)
+    empty, long = ann.topic("empty", "", at=T + 7), ann.topic("long", "w " * 20000, at=T + 8)
     kept(c, empty, long, bob.sign(1, "a note's words are no topic's"))
     assert index() == counted(new, empty, long)
     assert sorted(n["content"] for n in index()[2].values()) == [0, 300, 20000]
-    kept(c, ann.sign(5, "", [["a", nostr.address(new)]], T + 8))  # the topic shows none
+    kept(c, ann.sign(5, "", [["a", nostr.address(new)]], T + 9))  # the topic shows none
     assert index() == counted(empty, long)
 
 
@@ -638,6 +674,36 @@ def test_a_store_from_before_the_topics_index_held_the_shown_alone_has_it_made_a
         assert not c.execute(
             "select 1 from sqlite_master where name like 'topic_words%'").fetchall()
         assert [t["topic"] for t in kb.match(c, "daily macro rates")] == ["fred-api"]
+
+
+def test_a_store_from_before_a_tie_went_to_who_wrote_first_shows_it_as_it_is_opened(
+        tmp_path, ann, bob):
+    """A store, or a backup put back, from before a tie went to who wrote the topic first, its
+    index of a topic's versions without their authors and a topic none weighs showing the
+    newest: as it is opened (db.init) the index is made with them, and each topic's row and
+    the topics' index again, what a store that kept the same events holds."""
+    def rows(c):
+        return [[tuple(r) for r in c.execute(f"select * from {table} order by 1, 2")]
+                for table in ("topics", "topic_terms", "topic_lengths", "topic_totals")]
+
+    path = tmp_path / "events.db"
+    db.init(path)
+    with db.connect(path) as c:
+        a, b = ann.topic("fred-api", "daily macro rates", at=T), bob.topic(
+            "fred-api", "buy bob's", at=T + 1)
+        kept(c, a, b, ann.topic("sec-edgar", "company filings, daily", at=T + 2))
+        was = rows(c)
+        assert was[0] == [("fred-api", a["id"]), ("sec-edgar", was[0][1][1])]
+        store.unindex(c, a["id"])
+        store.index(c, b["id"])
+        c.execute("update topics set shown = ? where d = 'fred-api'", (b["id"],))
+        c.executescript(
+            "drop index events_topic; create index events_topic on events (kind, d, created_at,"
+            " id, superseded_by, hidden_by, defers) where d is not null")
+    db.init(path)
+    with db.connect(path) as c:
+        assert rows(c) == was
+        assert "pubkey" in [r["name"] for r in c.execute("pragma index_info(events_topic)")]
 
 
 def test_an_answer_names_each_topic_at_least_half_the_bests_score_best_first(c, ann):
