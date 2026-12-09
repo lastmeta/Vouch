@@ -242,11 +242,20 @@ bounds (`limitation`) and a refusal says why by NIP-01's prefix.
   filters, and has 10 HTTP calls answered at once, one more HTTP 429 (`rate-limited:`). The
   relay has 100 calls answered at once, every address's together, as nginx's example bounds a
   server beside an address's 10 (`limit_conn`, `perserver 100`), and counts as it does, a
-  request being answered: one more is HTTP 429 the same way, whoever sends it. None is held
-  open with nothing to say: `GET /mcp`, where MCP lets a client hold a stream for what a
-  server sends unasked, is HTTP 405, as MCP has a server that offers none say, and a POST of
-  `subscriptions/listen`, which asks for that stream as MCP's 2026-07-28 has it, is answered
-  that there is no such method (HTTP 404). Vouch's is stateless and sends nothing but answers.
+  request being answered. A call holds its place from its header till its reader has taken its
+  answer, so with the 100 held the call that comes takes the place of the one that has held its
+  own longest of those waiting on their client, as a full backlog recycles its oldest half-open
+  connection (RFC 4987, 3.4): one whose body has not all come is answered HTTP 408
+  (`rate-limited:`, send it again) and its connection closed, and one whose answer is not all
+  taken has its connection closed. So calls whose body never comes and answers never read
+  refuse no one, and a call is ended only as another comes with the 100 held and none of them
+  that waits on its client has held its place longer. A call the relay is making, on a thread
+  or waiting the asks' turn, is never ended: with every one of the 100 so, one more is HTTP 429
+  the same way, whoever sends it. None is held open with nothing to say: `GET /mcp`, where MCP
+  lets a client hold a stream for what a server sends unasked, is HTTP 405, as MCP has a server
+  that offers none say, and a POST of `subscriptions/listen`, which asks for that stream as
+  MCP's 2026-07-28 has it, is answered that there is no such method (HTTP 404). Vouch's is
+  stateless and sends nothing but answers.
 - **Unsent**: a connection is answered as fast as it reads: each answer to a message it sent, a
   `REQ`'s stored events among them, waits on the one before, so a slow reader gets them all and
   one that does not read is heard no further. Stored events are read from the store as their
@@ -263,11 +272,11 @@ bounds (`limitation`) and a refusal says why by NIP-01's prefix.
   answered at once till the last has gone. So answers never read wait in the relay 10 an
   address, where each waited whole, as many as its address had requests, 60 and one more each
   second, and 100 in all, 190 MB of its memory on this box when each is a page of 1 MiB,
-  where they were as many as the addresses that sent one. Planned: who gives way once the
-  100 are held, since 100 answers never read then have every other call refused. What is
-  left once a call is answered, its last two pieces at most and its connection, uvicorn
-  holds as long as the client does, as it has no write timeout: the reverse proxy's to end
-  (planned, with the Live goal).
+  where they were as many as the addresses that sent one, and the longest held gives way
+  to a call that comes (Connections). What is left once a call is answered or has given
+  way, its last two pieces at most and its connection, uvicorn holds as long as the client
+  does, as it has no write timeout: the reverse proxy's to end (planned, with the Live
+  goal).
 - **Answers**: a call over `/api` or `/mcp` is answered in one body, so the body holds a page
   of what the call lists, as a `REQ`'s reader is sent one: at most 500 events, a search's
   `limit` when that is fewer (20 when it gives none), read till they hold 1 MiB and the event

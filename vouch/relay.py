@@ -88,13 +88,15 @@ class Held:
     def __init__(self, what, most=None):
         self.what, self.most, self.now = what, most, collections.Counter()
 
-    def take(self, address):
+    def take(self, address, room=None):
         """One more held for the address from now, till give: None. Past its CONNECTIONS, or
-        the most of every address's, none is taken: why, a refusal's reason by NIP-01's
-        prefix."""
+        the most of every address's with none of them giving its place up (room, when given,
+        has one do so and says whether one did), none is taken: why, a refusal's reason by
+        NIP-01's prefix."""
         if address and self.now[address] >= CONNECTIONS:
             why = f"an address has {CONNECTIONS} {self.what} at once"
-        elif address and self.most is not None and self.now.total() >= self.most:
+        elif address and self.most is not None and self.now.total() >= self.most \
+                and not (room and room()):
             why = f"Vouch has {self.most} {self.what} at once, every address's together"
         else:
             self.now[address] += 1

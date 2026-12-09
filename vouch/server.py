@@ -2,6 +2,7 @@
 document, and for agents that do not speak Nostr each call an MCP tool at /mcp (the MCP SDK, on
 streamable HTTP) and the same call as JSON at POST /api/<call>, on the SDK's one app. Run:
 `python -m vouch.server`, as services.sh does."""
+import asyncio
 import functools
 import inspect
 import json
@@ -284,15 +285,34 @@ PIECE = 64 * 1024  # bytes of an answer's body handed to uvicorn at once, whose 
 # more than that waits unsent on a connection (asyncio's high-water mark)
 
 
+class Call:
+    """An HTTP call that holds a place: whose, what it waits on of its client now, its "body",
+    not all come, or its "answer", not all taken (None while the relay makes it), and which of
+    them it waited on as it gave its place up."""
+    def __init__(self, who):
+        self.who, self.waits, self.gave = who, None, None
+
+    async def wait(self, on, what, *args):
+        """what(*args), awaited as the call's wait on its client for on."""
+        self.waits = on
+        try:
+            return await what(*args)
+        finally:
+            self.waits = None
+
+
 class Bounded:
     """Each HTTP call takes one of its address's requests (OVERVIEW.md, "What the relay takes"):
     none left, HTTP 429 with Retry-After. The address is then the one served (relay.client), so
     an event the call publishes takes one of its events. It is one of the CONNECTIONS its
     address has answered at once, and of the ANSWERED the relay has, every address's together,
     one more HTTP 429, till its reader has taken its answer, sent in pieces: one never read
-    waits in the relay as one of those, where each waited whole."""
+    waits in the relay as one of those, where each waited whole. With the ANSWERED held, one of
+    them gives its place to the call that comes (give_way), so calls whose body never comes and
+    answers never read refuse no one."""
     def __init__(self, app, relay):
         self.app, self.relay = app, relay
+        self.held = {}  # each call that holds a place, by its task, in the order they took them
 
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":
@@ -302,15 +322,62 @@ class Bounded:
         calls, answered = self.relay.calls, self.relay.answered
         if wait := calls.take(who):
             why = calls.why(wait)
-        elif why := answered.take(who):
+        elif why := answered.take(who, self.give_way):
             wait = 1
         else:
-            try:
-                return await self.app(scope, receive, functools.partial(pieces, send))
-            finally:
-                answered.give(who)
+            return await self.answer(Call(who), scope, receive, send)
         refused = JSONResponse({"error": why}, 429, {"retry-after": str(math.ceil(wait))})
         await refused(scope, receive, send)
+
+    def give_way(self):
+        """The call that has held its place longest, of those waiting on their client, gives
+        it up, as a full backlog recycles its oldest half-open connection (RFC 4987, 3.4):
+        whether one did. Its task is cancelled where it waits (answer). One the relay is
+        making, on a thread or waiting its turn, is never ended: its thread would go on, the
+        event it keeps pushed to no subscription and an ask's turn given on while its match
+        still runs."""
+        for task, call in self.held.items():
+            if call.waits:
+                call.gave = call.waits
+                del self.held[task]
+                self.relay.answered.give(call.who)
+                task.cancel()
+                return True
+        return False
+
+    async def answer(self, call, scope, receive, send):
+        """The app's answer to a call that holds a place, till its reader has taken it or the
+        call gives its place up: its body not all come, it is answered HTTP 408 and its
+        connection closed, as a server that waited no longer for a request does (RFC 9110,
+        15.5.9); its answer not all taken, the app returns with it unfinished and uvicorn
+        closes its connection."""
+        task = asyncio.current_task()
+        self.held[task] = call
+        whole = False  # whether its body has all come
+
+        async def body():
+            nonlocal whole
+            if whole:
+                return await receive()
+            message = await call.wait("body", receive)
+            whole = not message.get("more_body")
+            return message
+        try:
+            await self.app(scope, body, functools.partial(
+                pieces, functools.partial(call.wait, "answer", send)))
+        except asyncio.CancelledError:
+            if not call.gave:  # ended by its server, not for its place
+                raise
+            task.uncancel()
+            if call.gave == "body":
+                why = (f"rate-limited: Vouch has {self.relay.answered.most} calls answered at"
+                       " once, every address's together, and this one, its body not all come,"
+                       " gave its place to one that came: send it again")
+                ended = JSONResponse({"error": why}, 408, {"connection": "close"})
+                await ended(scope, receive, send)
+        finally:
+            if self.held.pop(task, None):
+                self.relay.answered.give(call.who)
 
 
 async def pieces(send, message):
