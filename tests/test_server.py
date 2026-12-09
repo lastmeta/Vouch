@@ -1,6 +1,9 @@
 """For agents without Nostr: each call an MCP tool at /mcp (the SDK's own client, as Lit's agents
 plug in) and the same call as JSON at /api/<call>, answering the same both ways."""
 import json
+import re
+import socket
+import time
 
 import httpx2
 import pytest
@@ -8,8 +11,7 @@ from mcp import Client
 from mcp.client.streamable_http import streamable_http_client
 from starlette.testclient import TestClient
 
-import time
-
+import conftest
 from vouch import db, ledger, nostr, relay, server, store
 from vouch.ledger import AWARD, BACK, BOUNTY, BUY, GRANT, STAKE, UNIT
 from conftest import VOUCH, Who
@@ -313,3 +315,74 @@ def test_past_an_addresss_buckets_a_write_is_refused_and_a_call_429(tmp_path, mo
         assert r.status_code == 429 and r.headers["retry-after"] == "30"
         assert r.json() == {"error": "rate-limited: an address's 30 requests are taken, one"
                                      " comes back each 30 s: again in 30 s"}
+
+
+def test_an_address_has_so_many_calls_answered_at_once_and_one_not_read_is_one(
+        tmp_path, monkeypatch, ann):
+    """A call's answer is handed to its reader a piece at a time, the next once the one before
+    is taken (uvicorn's flow control), so the call is being answered till its reader has taken
+    it, and an address has CONNECTIONS answered at once, one more HTTP 429 (OVERVIEW.md, "What
+    the relay takes"), where each answer waited whole in the relay for a reader that did not
+    read, as many as its address had requests, 60 and one more each second."""
+    monkeypatch.setattr(relay, "CONNECTIONS", 2)
+    monkeypatch.setattr(relay, "CALLS", (1000, 1))
+    listening = socket.socket()
+    listening.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 4096)  # each it accepts, as small
+    listening.bind(("127.0.0.1", 0))
+    vouch, unread = conftest.Served(tmp_path / "events.db", sockets=[listening]), []
+    with db.connect(vouch.path) as c:
+        for n in range(5):
+            assert store.accept(c, ann.sign(1, f"needle {n} " + "x" * 100_000))[2]
+
+    def never_read():
+        """A search sent on a socket that holds little, its answer begun and not read."""
+        s = socket.socket()
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4096)
+        s.settimeout(5)
+        s.connect(("127.0.0.1", vouch.port))
+        s.sendall(b"POST /api/search HTTP/1.1\r\nhost: vouch\r\ncontent-length: 18\r\n\r\n"
+                  b'{"query":"needle"}')
+        unread.append(s)
+        assert s.recv(12, socket.MSG_PEEK) == b"HTTP/1.1 200"
+
+    def answer(s):
+        """An answer's body, read to its end."""
+        head, _, body = s.recv(65536).partition(b"\r\n\r\n")
+        while len(body) < int(re.search(rb"content-length: (\d+)", head)[1]):
+            body += s.recv(65536)
+        return body
+    try:
+        with httpx2.Client(base_url=vouch.url) as http:
+            def search():
+                return http.post("/api/search", json={"query": "needle"})
+            whole = search()
+            assert whole.status_code == 200 and len(whole.content) > 500_000
+            never_read(), never_read()
+            r = search()
+            assert r.status_code == 429 and r.headers["retry-after"] == "1" and r.json() == {
+                "error": "rate-limited: an address has 2 calls answered at once: again once"
+                         " one ends"}
+            time.sleep(0.3)  # and, read by no one, they stay
+            assert search().status_code == 429
+            assert answer(unread[0]) == whole.content
+            for _ in range(100):  # once the relay has seen it read
+                if (r := search()).status_code == 200:
+                    break
+                time.sleep(0.05)
+            assert r.status_code == 200 and r.content == whole.content
+            never_read()
+            assert search().status_code == 429
+    finally:
+        for s in unread:
+            s.close()
+        vouch.stop()
+
+
+def test_mcp_offers_no_stream_at_get(vouch):
+    """A stateless server sends nothing but answers, so it offers no stream at GET /mcp: HTTP
+    405, as MCP has it say, where the SDK held one open, empty, as long as its client liked,
+    which would be one of its address's calls answered at once for as long."""
+    with httpx2.Client(base_url=vouch.url) as http:
+        with http.stream("GET", "/mcp", headers={"accept": "text/event-stream"}) as r:
+            assert (r.status_code, r.headers.get("allow")) == (405, "POST")
+            assert json.loads(r.read())["error"]["message"].startswith("Method Not Allowed")

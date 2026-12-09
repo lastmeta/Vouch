@@ -2,6 +2,7 @@
 document, and for agents that do not speak Nostr each call an MCP tool at /mcp (the MCP SDK, on
 streamable HTTP) and the same call as JSON at POST /api/<call>, on the SDK's one app. Run:
 `python -m vouch.server`, as services.sh does."""
+import functools
 import inspect
 import json
 import math
@@ -14,7 +15,7 @@ from mcp.types import CallToolResult, TextContent, ToolAnnotations
 from pydantic import validate_call
 from starlette.concurrency import run_in_threadpool
 from starlette.responses import JSONResponse, PlainTextResponse
-from starlette.routing import WebSocketRoute
+from starlette.routing import Route, WebSocketRoute
 
 from vouch import chain, db, kb, keys, ledger, nostr, port, store
 from vouch.relay import MAX_MESSAGE, MAX_SUBS, UNSENT, Relay, address, client
@@ -259,32 +260,67 @@ def app(path=None, secret=None, reader=None, near=None):
         except LookupError as e:
             return JSONResponse({"error": str(e)}, 404)
 
+    async def no_stream(request):
+        """GET /mcp, where a client may open a stream for what a server sends unasked: Vouch's,
+        stateless, sends nothing but answers, so it offers none, as MCP has such a server say,
+        where the SDK held one open, empty, as long as its client liked."""
+        return JSONResponse({"jsonrpc": "2.0", "id": None, "error": {
+            "code": -32600, "message": "Method Not Allowed: no stream is offered here, POST a"
+                                       " call"}}, 405, {"allow": "POST"})
+
     # Anyone may call Vouch: its data is public and each event signed, so a request's host or
     # origin guards nothing (the SDK checks both for a server on localhost)
     served = mcp.streamable_http_app(stateless_http=True, json_response=True,
                                      transport_security=TransportSecuritySettings(
                                          enable_dns_rebinding_protection=False))
+    served.routes.insert(0, Route("/mcp", no_stream, methods=["GET"]))  # before the SDK's own
     served.routes.append(WebSocketRoute("/", relay.serve))
     served.add_middleware(RequestBodyLimitMiddleware, max_body_size=MAX_MESSAGE)  # /api's too
     served.add_middleware(Bounded, relay=relay)
     return served
 
 
+PIECE = 64 * 1024  # bytes of an answer's body handed to uvicorn at once, whose send waits while
+# more than that waits unsent on a connection (asyncio's high-water mark)
+
+
 class Bounded:
     """Each HTTP call takes one of its address's requests (OVERVIEW.md, "What the relay takes"):
     none left, HTTP 429 with Retry-After. The address is then the one served (relay.client), so
-    an event the call publishes takes one of its events."""
+    an event the call publishes takes one of its events. It is one of the CONNECTIONS its
+    address has answered at once, one more HTTP 429, till its reader has taken its answer, sent
+    in pieces: one never read waits in the relay as one of those, where each waited whole."""
     def __init__(self, app, relay):
         self.app, self.relay = app, relay
 
     async def __call__(self, scope, receive, send):
-        if scope["type"] == "http":
-            client.set(scope.get("client") and address(scope["client"][0]))
-            if wait := self.relay.calls.take(client.get()):
-                refused = JSONResponse({"error": self.relay.calls.why(wait)}, 429,
-                                       {"retry-after": str(math.ceil(wait))})
-                return await refused(scope, receive, send)
-        await self.app(scope, receive, send)
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        who = scope.get("client") and address(scope["client"][0])
+        client.set(who)
+        calls, answered = self.relay.calls, self.relay.answered
+        if wait := calls.take(who):
+            why = calls.why(wait)
+        elif not answered.take(who):
+            why, wait = answered.why(), 1
+        else:
+            try:
+                return await self.app(scope, receive, functools.partial(pieces, send))
+            finally:
+                answered.give(who)
+        refused = JSONResponse({"error": why}, 429, {"retry-after": str(math.ceil(wait))})
+        await refused(scope, receive, send)
+
+
+async def pieces(send, message):
+    """An answer sent on, a body PIECE bytes at a time, the next once its reader has taken
+    the one before (uvicorn's flow control)."""
+    body = message.get("body", b"") if message["type"] == "http.response.body" else b""
+    if len(body) <= PIECE:
+        return await send(message)
+    for at in range(0, len(body), PIECE):
+        more = message.get("more_body", False) or at + PIECE < len(body)
+        await send({**message, "body": body[at:at + PIECE], "more_body": more})
 
 
 def _tool(fn):

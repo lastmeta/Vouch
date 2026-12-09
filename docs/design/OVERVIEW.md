@@ -205,7 +205,10 @@ bounds (`limitation`) and a refusal says why by NIP-01's prefix.
   back each second; past it a message is refused the same way and a call is HTTP 429 with
   `Retry-After`.
 - **Connections**: an address holds 10 WebSockets at once, each 20 subscriptions, a `REQ` 10
-  filters.
+  filters, and has 10 HTTP calls answered at once, one more HTTP 429 (`rate-limited:`). None
+  is held open with nothing to say: `GET /mcp`, where MCP lets a client hold a stream for what
+  a server sends unasked, is HTTP 405, as MCP has a server that offers none say. Vouch's is
+  stateless and sends nothing but answers.
 - **Unsent**: a connection is answered as fast as it reads: each answer to a message it sent, a
   `REQ`'s stored events among them, waits on the one before, so a slow reader gets them all and
   one that does not read is heard no further. Stored events are read from the store as their
@@ -217,7 +220,13 @@ bounds (`limitation`) and a refusal says why by NIP-01's prefix.
   `error:`), which it is told when it reads on, and it may `REQ` again. strfry keeps 32 MiB
   (`maxPendingOutboundBytes`), a whole filter's stored events, as it does not wait on the
   reader: 320 MiB an address at 10 connections, where this is 10 MiB of new events and 11 of
-  stored ones.
+  stored ones. A call's answer waits on its reader too: its body goes to it 64 KB at a time,
+  the next piece once the one before is taken, and the call is one of its address's 10
+  answered at once till the last has gone. So answers never read wait in the relay 10 an
+  address, where each waited whole, as many as its address had requests, 60 and one more each
+  second. What is left once a call is answered, its last two pieces at most and its
+  connection, uvicorn holds as long as the client does, as it has no write timeout: the
+  reverse proxy's to end (planned, with the Live goal).
 - **Answers**: a call over `/api` or `/mcp` is answered in one body, so the body holds a page
   of what the call lists, as a `REQ`'s reader is sent one: at most 500 events, a search's
   `limit` when that is fewer (20 when it gives none), read till they hold 1 MiB and the event
@@ -235,7 +244,9 @@ bounds (`limitation`) and a refusal says why by NIP-01's prefix.
   of the index of a topic's versions, and its author, title and summary, read of its row's
   head, so no version but the one shown is read whole; a page is at most 500 lines and 1 MiB
   of the tags they are read of. `versions_count` says how many the topic holds in all, and
-  `authors` how many identities wrote them.
+  `authors` how many identities wrote them. A page's 1 MiB is of its events as the store keeps
+  them, so a body holds more where JSON writes a character in more bytes: 6.4 MB of comments
+  of control characters, each written in 6. Planned: a page counted as JSON writes it.
 
 ## Where it runs
 

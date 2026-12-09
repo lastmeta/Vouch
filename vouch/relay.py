@@ -30,7 +30,7 @@ MAX_MESSAGE = 128 * 1024  # bytes of one message from a client, so of an event: 
 KINDS = {0, 1, 5, 7, kb.COMMENT, kb.WIKI, *ledger.KINDS}  # Vouch's conversation: all it keeps
 WRITES = (30, 60)  # an address's bucket of events: how many it holds, the seconds till one is back
 CALLS = (60, 1)  # and of requests: each WebSocket message, each HTTP call
-CONNECTIONS = 10  # WebSockets an address holds at once
+CONNECTIONS = 10  # WebSockets an address holds at once, and HTTP calls it has answered at once
 client = contextvars.ContextVar("client", default=None)  # the address being served (address()),
 # set as its WebSocket or HTTP call comes in; None is this process's own caller, not bounded
 
@@ -73,13 +73,37 @@ class Buckets:
                 f" each {self.every} s: again in {math.ceil(wait)} s")
 
 
+class Held:
+    """How many of what (WebSockets, HTTP calls being answered) each address holds at once,
+    CONNECTIONS at most. An address holding none is forgotten."""
+    def __init__(self, what):
+        self.what, self.now = what, collections.Counter()
+
+    def take(self, address):
+        """Whether the address holds one more from now, till give; False past CONNECTIONS."""
+        if address and self.now[address] >= CONNECTIONS:
+            return False
+        self.now[address] += 1
+        return True
+
+    def give(self, address):
+        self.now[address] -= 1
+        if not self.now[address]:
+            del self.now[address]
+
+    def why(self):
+        """A refusal's reason, by NIP-01's prefix."""
+        return (f"rate-limited: an address has {CONNECTIONS} {self.what} at once: again once"
+                " one ends")
+
+
 class Relay:
     def __init__(self, path, secret, chain=None, near=None):
         self.path, self.secret, self.chain, self.near = path, secret, chain, near
         self.pubkey = nostr.pubkey(secret)
         self.listeners = set()
         self.writes, self.calls = Buckets("events", *WRITES), Buckets("requests", *CALLS)
-        self.open = collections.Counter()  # each address's WebSockets now
+        self.open, self.answered = Held("WebSockets"), Held("calls answered")
         self.lock = threading.Lock()  # one write at a time: a version's supersession is atomic
         self.asks = anyio.CapacityLimiter(1)  # one ask matched at a time, the rest waiting their
         # turn, in the order they came, on no thread: the model takes near.THREADS CPUs and one
@@ -166,10 +190,9 @@ class Relay:
         """One client's WebSocket, till it closes; refused (HTTP 403) past its address's
         CONNECTIONS."""
         who = ws.client and address(ws.client.host)
-        if who and self.open[who] >= CONNECTIONS:
+        if not self.open.take(who):
             return await ws.close(1008)
         client.set(who)
-        self.open[who] += 1
         conn = Connection(self, ws)
         sender = asyncio.create_task(conn.drain())
         try:
@@ -185,9 +208,7 @@ class Relay:
         finally:
             self.listeners.discard(conn)
             sender.cancel()
-            self.open[who] -= 1
-            if not self.open[who]:
-                del self.open[who]  # an address with none open is forgotten
+            self.open.give(who)
 
 
 class New:
