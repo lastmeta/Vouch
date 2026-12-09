@@ -29,16 +29,16 @@ def test_the_version_shown_has_the_most_distinct_plus_reactions_ties_to_the_newe
     a = ann.topic("fred-api", "ann's", at=T)
     b = bob.topic("fred-api", "bob's", at=T + 10)
     kept(c, a, b)
-    assert kb.shown(c, "fred-api") == b["id"]  # none backed: the newest
+    assert store.shown(c, "fred-api") == b["id"]  # none backed: the newest
     kept(c, carl.react(a, at=T + 20), carl.react(a, at=T + 21))  # one identity counts once
-    assert kb.shown(c, "fred-api") == a["id"]
+    assert store.shown(c, "fred-api") == a["id"]
     kept(c, ann.react(b, at=T + 22), bob.react(b, "-", at=T + 23))
-    assert kb.shown(c, "fred-api") == b["id"]  # one + each, the newest
+    assert store.shown(c, "fred-api") == b["id"]  # one + each, the newest
     kept(c, carl.react(a, "-", at=T + 30))  # carl's newest reaction to a is no longer +
     assert store.plus(c, [a["id"], b["id"]]) == {a["id"]: 0, b["id"]: 1}
     a2 = ann.topic("fred-api", "ann's again", at=T + 40)
     kept(c, a2, carl.react(a2, at=T + 41), bob.react(a2, at=T + 42))
-    assert kb.shown(c, "fred-api") == a2["id"]
+    assert store.shown(c, "fred-api") == a2["id"]
 
 
 def test_a_version_that_defers_yields_and_a_fork_is_named(c, ann, bob):
@@ -46,11 +46,11 @@ def test_a_version_that_defers_yields_and_a_fork_is_named(c, ann, bob):
     forked = bob.topic("sec-edgar", "bob's fork", at=T + 10, more=[
         ["a", f"30818:{ann.pubkey}:sec-edgar", "", "fork"], ["e", a["id"], "", "fork"]])
     kept(c, a, forked)
-    assert kb.shown(c, "sec-edgar") == forked["id"]
+    assert store.shown(c, "sec-edgar") == forked["id"]
     defers = bob.topic("sec-edgar", "bob's, yielding", at=T + 20, more=[
         ["a", f"30818:{ann.pubkey}:sec-edgar", "", "defer"], ["e", a["id"], "", "defer"]])
     kept(c, defers)
-    assert kb.shown(c, "sec-edgar") == a["id"]
+    assert store.shown(c, "sec-edgar") == a["id"]
     view = kb.topic(c, "SEC EDGAR")
     assert view["topic"] == "sec-edgar" and view["shown"]["version"] == a["id"]
     assert [(v["id"], v["current"], v["fork"], v["defer"]) for v in view["versions"]] == [
@@ -65,7 +65,7 @@ def test_a_topic_whose_current_version_its_author_deleted_shows_none(c, ann):
     and is no one's current version."""
     a, a2 = ann.topic("fred-api", "macro rates", at=T), ann.topic("fred-api", "rates", at=T + 1)
     kept(c, a, a2, ann.sign(5, "", [["e", a2["id"]]], T + 2))
-    assert kb.shown(c, "fred-api") is None and kb.match(c, "macro rates") == []
+    assert store.shown(c, "fred-api") is None and kb.match(c, "macro rates") == []
     assert kb.topic(c, "fred-api") is None
 
 
@@ -141,10 +141,10 @@ def test_an_ask_reads_a_topics_versions_once_and_whole_only_the_one_it_names(
                  erin.react(bobs, at=T + 2000), carl.react(bobs, at=T + 2001),
                  ann.react(daves, at=T + 2002), erin.react(yields, at=T + 2003),
                  dave.react(yields, at=T + 2004), ann.react(yields, at=T + 2005))
-            assert kb.shown(c, "fred-api") == bobs["id"]  # carl's has the most + and defers
+            assert store.shown(c, "fred-api") == bobs["id"]  # carl's has the most + and defers
             reads, steps = [], []
             c.set_progress_handler(lambda: steps.append(1), 1)
-            assert kb.shown(c, "sec-edgar")
+            assert store.shown(c, "sec-edgar")
             c.set_progress_handler(None, 1)
             del whole[:]
             c.set_trace_callback(reads.append)
@@ -181,15 +181,15 @@ def shown_by_few(more, vote, ann, bob, carl, dave, erin):
         react(ann, yields, "+", T + 19), react(bob, yields, "+", T + 20)]
 
 
-def test_what_a_topic_shows_is_found_in_the_indexes_and_an_ask_reads_it_from_its_row(
+def test_what_a_topic_shows_is_found_in_the_indexes_and_an_ask_reads_no_event_for_it(
         tmp_path, monkeypatch, ann, bob, carl, dave, erin):
     """OVERVIEW.md, "What the relay takes" (Versions): which version a topic shows is
-    found in the events' indexes, no event read for it, and kept in the topic's row, where an
-    ask reads it. A topic whose versions and reactions each hold 2,000 more tags, a reaction
-    20 KB of content, shows the same version as one whose events hold none, each of the two
-    reads of the events that find it an index's entries alone, unsorted; an ask its words match
-    reads the events twice, the versions that hold its words by their rows and, whole, the one
-    it names, and no reaction."""
+    found in the events' indexes, no event read for it, and kept in the topic's row. A topic
+    whose versions and reactions each hold 2,000 more tags, a reaction 20 KB of content, shows
+    the same version as one whose events hold none, each of the two reads of the events that
+    find it an index's entries alone, unsorted; an ask its words match finds it in the topics'
+    index, which holds what each topic shows alone, and reads one event, whole, the version it
+    names: no topic's row, no other version and no reaction."""
     whole = []
     event = store.event
     monkeypatch.setattr(store, "event", lambda row: whole.append(row["kind"]) or event(row))
@@ -202,7 +202,7 @@ def test_what_a_topic_shows_is_found_in_the_indexes_and_an_ask_reads_it_from_its
         with db.connect(path) as c:
             kept(c, *events)
         with db.connect(path) as c:
-            assert kb.shown(c, "fred-api") == bobs["id"]
+            assert store.shown(c, "fred-api") == bobs["id"]
             reads = []
             c.set_trace_callback(reads.append)
             store.show(c, "fred-api")
@@ -210,13 +210,13 @@ def test_what_a_topic_shows_is_found_in_the_indexes_and_an_ask_reads_it_from_its
             plans = [r["detail"] for sql in reads if "from events" in sql
                      for r in c.execute(f"explain query plan {sql}")]
             assert len(plans) == 2 and all("USING COVERING INDEX" in p for p in plans), plans
-            assert kb.shown(c, "fred-api") == bobs["id"]
+            assert store.shown(c, "fred-api") == bobs["id"]
             del whole[:], reads[:]
             c.set_trace_callback(reads.append)
             named = kb.match(c, "daily macro rates series")
             c.set_trace_callback(None)
             assert [sum(f"from {table}" in sql for sql in reads)
-                    for table in ("events", "topics")] == [2, 1], reads
+                    for table in ("events", "topics")] == [1, 0], reads
         assert [(t["topic"], t["version"]) for t in named] == [("fred-api", bobs["id"])]
         return whole
 
@@ -244,40 +244,91 @@ def test_a_store_from_before_its_rows_said_what_a_topic_shows_has_them_filled(
     with db.connect(path) as c:
         assert c.execute("select id, defers, target, plus from events order by id"
                          ).fetchall() == rows
-        assert kb.shown(c, "fred-api") == bobs["id"]
+        assert store.shown(c, "fred-api") == bobs["id"]
         assert store.plus(c, [e["id"] for e in events[:5]]) == {
             events[0]["id"]: 0, bobs["id"]: 2, events[2]["id"]: 4, events[3]["id"]: 1,
             events[4]["id"]: 0}
 
 
-def test_the_topics_index_counts_each_versions_words_as_fts5_reads_them(c, ann, bob):
-    """OVERVIEW.md, "What the relay takes" (Counts): the topics' index holds, right as a version
-    is kept, a row for each different word of it with its count a column, the version's words a
-    column and the totals, and each is what counting every occurrence in FTS5's index of the
-    same texts (words) gives: a column left empty, another script's words, counts of 300 and
-    20,000, a version superseded and one hidden; a note's words are no topic's."""
-    hidden = bob.topic("москва", "Москва ウィキペディア 日本語 rates", at=T + 1)
-    kept(c, ann.topic("fred-api", "an older view", at=T), ann.topic("fred-api", "rates " * 300,
-                                                                    at=T + 2),
-         hidden, bob.sign(5, "", [["e", hidden["id"]]], T + 3), ann.topic("empty", "", at=T + 4),
-         bob.sign(1, "a note's words are no topic's"), ann.topic("long", "w " * 20000, at=T + 5))
-    rows = [r["rowid"] for r in c.execute("select rowid from events where kind = ?", (kb.WIKI,))]
-    held = {}
-    for term, row, col, n in c.execute("select * from topic_terms"):
-        held.setdefault((term, row), dict.fromkeys(kb.FIELDS, 0))[kb.COLUMNS[col]] = n
-    read = kb.totals(c), {row: kb.length(c, row) for row in rows}
+def test_the_topics_index_holds_what_each_topic_shows_and_moves_with_it(c, ann, bob, carl):
+    """OVERVIEW.md, "What the relay takes" (Counts): the topics' index holds the version each
+    topic shows alone, right as an event that changes it is kept (a version, a reaction, a
+    deletion request): a row for each different word of it with its count a column, its words
+    a column and the totals, each what counting every occurrence in FTS5's index of the same
+    texts (words) gives: a column left empty, another script's words, counts of 300 and 20,000.
+    A version no longer shown, superseded or hidden, has no row in it, nor has a note."""
     c.execute("create virtual table temp.counted using fts5vocab(main, words, instance)")
-    counted = {}
-    for term, row, col, n in c.execute(
-            "select term, doc, col, count(*) from temp.counted group by term, doc, col"):
-        if row in rows:
-            counted.setdefault((term, row), dict.fromkeys(kb.FIELDS, 0))[col] = n
-    assert held == counted and len({row for _, row in held}) == 5
-    lengths = {row: {col: sum(n[col] for (_, at), n in counted.items() if at == row)
-                     for col in kb.FIELDS} for row in rows}
-    assert sorted(n["content"] for n in lengths.values()) == [0, 3, 4, 300, 20000]
-    assert read == ((5, {col: sum(n[col] for n in lengths.values()) for col in kb.FIELDS}),
-                    lengths)
+
+    def index():
+        held = {}
+        for term, row, col, n in c.execute("select * from topic_terms"):
+            held.setdefault((term, row), dict.fromkeys(kb.FIELDS, 0))[kb.COLUMNS[col]] = n
+        rows = {row for _, row in held} | {row for (row,) in c.execute(
+            "select doc from topic_lengths")}
+        return held, kb.totals(c), {row: kb.length(c, row) for row in rows}
+
+    def counted(*shown):
+        rows = [c.execute("select rowid from events where id = ?", (v["id"],)).fetchone()[0]
+                for v in shown]
+        held = {}
+        for term, row, col, n in c.execute(
+                "select term, doc, col, count(*) from temp.counted group by term, doc, col"):
+            if row in rows:
+                held.setdefault((term, row), dict.fromkeys(kb.FIELDS, 0))[col] = n
+        lengths = {row: {col: sum(n[col] for (_, at), n in held.items() if at == row)
+                         for col in kb.FIELDS} for row in rows}
+        return held, (len(rows), {col: sum(n[col] for n in lengths.values())
+                                  for col in kb.FIELDS}), lengths
+
+    old, new = ann.topic("fred-api", "an older view", at=T), ann.topic("fred-api", "rates " * 300,
+                                                                       at=T + 1)
+    kept(c, old)
+    assert index() == counted(old)
+    kept(c, new)
+    assert index() == counted(new)  # a version: the one it supersedes is out
+    bobs = bob.topic("fred-api", "Москва ウィキペディア 日本語 rates", at=T + 2)
+    kept(c, bobs)
+    assert index() == counted(bobs)  # another identity's, the newest
+    plus = carl.react(new, at=T + 3)
+    kept(c, plus)
+    assert index() == counted(new)  # a reaction
+    kept(c, carl.sign(5, "", [["e", plus["id"]]], T + 4))
+    assert index() == counted(bobs)  # a deletion request, of the reaction
+    kept(c, bob.sign(5, "", [["e", bobs["id"]]], T + 5))
+    assert index() == counted(new)  # and of the version shown
+    empty, long = ann.topic("empty", "", at=T + 6), ann.topic("long", "w " * 20000, at=T + 7)
+    kept(c, empty, long, bob.sign(1, "a note's words are no topic's"))
+    assert index() == counted(new, empty, long)
+    assert sorted(n["content"] for n in index()[2].values()) == [0, 300, 20000]
+    kept(c, ann.sign(5, "", [["a", nostr.address(new)]], T + 8))  # the topic shows none
+    assert index() == counted(empty, long)
+
+
+def test_an_ask_weighs_what_the_topics_show_alone(tmp_path, ann, bob, carl):
+    """OVERVIEW.md, "What the relay takes" (Counts): a version no topic shows costs an ask
+    nothing and weighs nothing in it. A store that keeps 40 superseded versions of a topic and
+    40 topics hidden, each holding the ask's words 500 times, answers it with the same topics,
+    versions and scores, by the same steps of SQLite's VM, as one that never kept them."""
+    def asked(n):
+        path = tmp_path / f"{n}.db"
+        db.init(path)
+        gone = [carl.topic(f"gone-{i}", "daily macro rates " * 500, at=T) for i in range(n)]
+        with db.connect(path) as c:
+            kept(c, *(ann.topic("fred-api", "daily macro rates " * 500 + f"take {i}", at=T + i)
+                      for i in range(n)),
+                 *gone, *(carl.sign(5, "", [["e", e["id"]]], T + 1) for e in gone),
+                 ann.topic("fred-api", "FRED macro rates, daily series", at=T + 100),
+                 bob.topic("sec-edgar", "company filings, daily", at=T + 101),
+                 bob.topic("yahoo", "daily macro prices and rates of stocks", at=T + 102))
+        with db.connect(path) as c:
+            took = []
+            c.set_progress_handler(lambda: took.append(1), 1)
+            named = kb.match(c, "daily macro rates")
+        return [(t["topic"], t["version"], t["score"]) for t in named], len(took)
+
+    alone = asked(0)
+    assert [topic for topic, _, _ in alone[0]] == ["fred-api", "yahoo"]
+    assert asked(40) == alone
 
 
 def test_an_ask_takes_the_same_steps_however_many_words_a_version_holds(tmp_path, ann, bob):
@@ -300,10 +351,37 @@ def test_an_ask_takes_the_same_steps_however_many_words_a_version_holds(tmp_path
     assert steps(1000) == steps(1)
 
 
-def test_a_store_from_before_the_topics_index_has_it_made_of_its_versions(tmp_path, ann, bob):
-    """A store, or a backup put back, from before the topics' index was the relay's own tables
-    (FTS5's then, topic_words) has it made of the versions it keeps as it is opened (db.init),
-    and FTS5's dropped."""
+def test_an_ask_answers_from_the_store_as_its_first_read_found_it(tmp_path, ann):
+    """The topics' index moves as events are kept, and an ask by its text alone reads it under
+    no lock (server.ask): its reads are one transaction's, so a version superseded between two
+    of them, its rows out of the index by then, is still scored and named."""
+    path = tmp_path / "events.db"
+    db.init(path)
+    old, new = ann.topic("fred-api", "daily macro rates", at=T), ann.topic(
+        "fred-api", "rates, daily", at=T + 1)
+    with db.connect(path) as c:
+        kept(c, old)
+    with db.connect(path) as c:
+        def meanwhile(sql):
+            if "from topic_totals" in sql:  # after its first read of the index
+                with db.connect(path) as other:
+                    kept(other, new)
+        c.set_trace_callback(meanwhile)
+        named = kb.match(c, "daily macro rates")
+        c.set_trace_callback(None)
+        assert store.shown(c, "fred-api") == old["id"]
+    assert [t["version"] for t in named] == [old["id"]]
+    with db.connect(path) as c:
+        assert [t["version"] for t in kb.match(c, "daily macro rates")] == [new["id"]]
+
+
+@pytest.mark.parametrize("before", ["every version", "fts5"])
+def test_a_store_from_before_the_topics_index_held_the_shown_alone_has_it_made_again(
+        tmp_path, ann, bob, before):
+    """A store, or a backup put back, from before the topics' index held what each topic shows
+    alone has it made again as it is opened (db.init): one whose index held every version kept,
+    a superseded and a hidden one too, and one from before it was the relay's own tables
+    (FTS5's then, topic_words, dropped)."""
     def index(c):
         return [[tuple(r) for r in c.execute(f"select * from {table} order by 1, 2")]
                 for table in ("topic_terms", "topic_lengths", "topic_totals")]
@@ -311,18 +389,23 @@ def test_a_store_from_before_the_topics_index_has_it_made_of_its_versions(tmp_pa
     path = tmp_path / "events.db"
     db.init(path)
     with db.connect(path) as c:
-        hidden = bob.topic("yahoo", "daily prices", at=T + 3)
-        kept(c, ann.topic("fred-api", "an older view", at=T),
-             ann.topic("fred-api", "daily macro rates", title="FRED API", at=T + 1),
+        old, hidden = ann.topic("fred-api", "an older view", at=T), bob.topic(
+            "yahoo", "daily prices", at=T + 3)
+        kept(c, old, ann.topic("fred-api", "daily macro rates", title="FRED API", at=T + 1),
              bob.topic("sec-edgar", "company filings, daily", at=T + 2), hidden,
              bob.sign(5, "", [["e", hidden["id"]]], T + 4), bob.sign(1, "a note of daily rates"))
         was = index(c)
-        assert was[2] == [(4, 14, 11)]
-        c.executescript(
-            "delete from topic_terms; delete from topic_lengths;"
-            " update topic_totals set docs = 0, title = 0, content = 0;"
-            " create virtual table topic_words using fts5 (title, content, content='',"
-            " tokenize='porter unicode61')")
+        assert was[2] == [(2, 8, 6)]
+        if before == "every version":
+            store.index(c, old["id"])
+            store.index(c, hidden["id"])
+            assert index(c)[2] == [(4, 14, 11)]
+        else:
+            c.executescript(
+                "delete from topic_terms; delete from topic_lengths;"
+                " update topic_totals set docs = 0, title = 0, content = 0;"
+                " create virtual table topic_words using fts5 (title, content, content='',"
+                " tokenize='porter unicode61')")
     db.init(path)
     with db.connect(path) as c:
         assert index(c) == was

@@ -49,13 +49,6 @@ def versions(c, d):
     return [{**store.event(r), "current": bool(r["current"])} for r in rows]
 
 
-def shown(c, d):
-    """The id of the version a topic shows, None when it shows none: its row, as the store set
-    it when it last kept an event that could change it (store.show, which says which it is)."""
-    row = c.execute("select shown from topics where d = ?", (d,)).fetchone()
-    return row and row["shown"]
-
-
 def card(v, score=None):
     """A version as an answer or a list names it: its topic, title, summary and naddr link."""
     d = nostr.tag(v, "d") or ""
@@ -66,18 +59,18 @@ def card(v, score=None):
 
 
 def match(c, text, near=None):
-    """The topics that answer an ask, best first, at most MOST. By words: the shown versions,
-    each holding at least COVER of the ask's words, scored by BM25F over the topics' index
-    (db.py: a row for each version that holds a word, with its count; a version's length and
-    the totals), with Lucene's IDF, which stays above zero where FTS5's own bm25 sets
-    a word in over half the topics to nearly nothing, so a small knowledge base of related
-    topics ranked by noise. Then by meaning, as the relay does: near (near.named) keeps, of the
-    CONSIDERED best by words, those near the ask in meaning, nearest first, each one's score its
-    nearness. With no near (a test, the simulation, whose words are made up), words alone: those
-    scoring at least RELEVANT of the best's."""
+    """The topics that answer an ask, best first, at most MOST. By words: the versions the
+    topics show, each holding at least COVER of the ask's words, scored by BM25F over the
+    topics' index, which holds those versions alone (db.py: a row for each that holds a word,
+    with its count; its length and the totals), with Lucene's IDF, which stays above zero where
+    FTS5's own bm25 sets a word in over half the topics to nearly nothing, so a small knowledge
+    base of related topics ranked by noise. Then by meaning, as the relay does: near
+    (near.named) keeps, of the CONSIDERED best by words, those near the ask in meaning, nearest
+    first, each one's score its nearness. With no near (a test, the simulation, whose words are
+    made up), words alone: those scoring at least RELEVANT of the best's."""
     if not (said := store.stems(c, " ".join(store.words(text)))):
         return []
-    tf = {}  # rowid -> term -> column -> count
+    tf = {}  # a shown version's row -> term -> column -> count
     for term, row, col, n in c.execute(
             f"select term, doc, col, n from topic_terms where term in ({','.join('?' * len(said))})"
             " order by term, doc, col", said):
@@ -87,29 +80,23 @@ def match(c, text, near=None):
     docs, total = totals(c)
     mean = {col: total[col] / docs or 1 for col in FIELDS}
     df = {t: sum(t in terms for terms in tf.values()) for t in said}
-    scored, now = {}, {}  # each topic's score, and the version it shows, read once
-    for r in c.execute(f"select rowid, id, d from events where rowid in"
-                       f" ({','.join('?' * len(tf))})", list(tf)):
-        terms = tf[r["rowid"]]
+    scored = []  # (its score, its row) of each version that holds enough of the ask's words
+    for row, terms in tf.items():
         if len(terms) < min(COVER, len(said)):
             continue
-        if r["d"] not in now:
-            now[r["d"]] = shown(c, r["d"])
-        if now[r["d"]] != r["id"]:
-            continue
-        score, words = 0.0, length(c, r["rowid"])
+        score, words = 0.0, length(c, row)
         for t, cols in terms.items():
             weighted = sum(w * cols.get(col, 0) / (1 - B + B * words[col] / mean[col])
                            for col, w in FIELDS.items())
             idf = math.log(1 + (docs - df[t] + 0.5) / (df[t] + 0.5))
             score += idf * weighted * (K1 + 1) / (weighted + K1)
-        scored[r["d"]] = (score, r["id"])
-    ranked = sorted(scored.values(), key=lambda s: -s[0])  # read whole: those weighed or named
-    if near:
-        weighed = [store.get(c, id) for _, id in ranked[:CONSIDERED]]
+        scored.append((score, row))
+    ranked = sorted(scored, key=lambda s: (-s[0], s[1]))  # a tie to the version kept first
+    if near:  # read whole: those weighed or named
+        weighed = [store.at(c, row) for _, row in ranked[:CONSIDERED]]
         return [card(v, n) for n, v in near(c, text, weighed)][:MOST]
     best = ranked[0][0] if ranked else 0
-    return [card(store.get(c, id), s) for s, id in ranked[:MOST] if s >= RELEVANT * best]
+    return [card(store.at(c, row), s) for s, row in ranked[:MOST] if s >= RELEVANT * best]
 
 
 def length(c, row):
@@ -119,8 +106,8 @@ def length(c, row):
 
 
 def totals(c):
-    """(the versions the topics' index holds, the words in each column of them all), a
-    superseded or hidden one's too."""
+    """(the versions the topics' index holds, one for each topic that shows one, the words in
+    each column of them all)."""
     docs, *words = c.execute("select docs, title, content from topic_totals").fetchone()
     return docs, dict(zip(FIELDS, words))
 
@@ -171,7 +158,7 @@ def topic(c, name):
     reacted + to it and the shares behind it, and the comments on any of them (NIP-22, scoped by
     A to the topic's address); None if it shows none."""
     d = normalize(name)
-    if not (now := store.get(c, shown(c, d))):
+    if not (now := store.get(c, store.shown(c, d))):
         return None
     every = versions(c, d)
     plus = store.plus(c, [v["id"] for v in every])

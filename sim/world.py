@@ -173,7 +173,7 @@ class World:
         store.back(self.c, ledger.state(self.c, self.vouch.pubkey, self.t))
 
     def shown(self, d):
-        now = kb.shown(self.c, d)
+        now = store.shown(self.c, d)
         return next((v for v in self.versions[d] if v.event["id"] == now), None)
 
     def best(self, d):

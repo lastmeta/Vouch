@@ -1,8 +1,8 @@
 """The relay's store (NIP-01): each event checked and kept whole, replaceable and addressable ones
 marked superseded by their newer version rather than dropped, NIP-09 deletion requests hiding
 their author's events from every view while the store keeps them; which version each topic shows,
-set again as an event that can change it is kept; and queries by filter, NIP-50's search ranked
-by BM25 on FTS5."""
+set again as an event that can change it is kept, and the topics' index of those versions' words;
+and queries by filter, NIP-50's search ranked by BM25 on FTS5."""
 import json
 import math
 import re
@@ -69,8 +69,6 @@ def accept(c, e):
     title, text = searched(e, d)
     c.execute("insert into words (rowid, title, content) values (?, ?, ?)",
               (cur.lastrowid, title, text))
-    if e["kind"] == WIKI:
-        index(c, cur.lastrowid, title, text)
     if e["kind"] == 5:
         hide(c, e)
     else:
@@ -136,34 +134,31 @@ def stems(c, text):
     return [term for (term,) in c.execute("select term from temp.one_terms")]
 
 
-def index(c, row, title, content):
-    """A topic's version, by its row, into the topics' index (db.py, kb.match): a row for each
-    of its stems a column, with its count, its words a column, and the totals with them; each
-    row written by SQLite from FTS5's count, none through Python."""
-    tokenized(c, title, content)
+def index(c, version):
+    """A version, by its id, into the topics' index (db.py, kb.match), as its topic comes to
+    show it (show): a row for each of its stems a column, with its count, its words a column,
+    and the totals with them; each row written by SQLite from FTS5's count, none through
+    Python."""
+    r = c.execute("select rowid, * from events where id = ?", (version,)).fetchone()
+    tokenized(c, *searched(event(r), r["d"]))
     c.execute("insert into topic_terms select term, ?, col = 'content', cnt from temp.one_terms",
-              (row,))
+              (r["rowid"],))
     words = dict(c.execute("select col, sum(cnt) from temp.one_terms group by col"))
     words = [words.get(col, 0) for col in ("title", "content")]
-    c.execute("insert into topic_lengths values (?, ?, ?)", (row, *words))
+    c.execute("insert into topic_lengths values (?, ?, ?)", (r["rowid"], *words))
     c.execute("update topic_totals set docs = docs + 1, title = title + ?, content = content + ?",
               words)
 
 
-def reindex(c):
-    """The topics' index made again of the versions kept, where it does not hold as many: a
-    store, or a backup put back, from before it was these tables (FTS5's then, topic_words,
-    dropped)."""
-    kept = c.execute("select count(*) from events where kind = ?", (WIKI,)).fetchone()[0]
-    if kept == c.execute("select docs from topic_totals").fetchone()[0]:
-        return
-    c.execute("drop table if exists topic_words")
-    c.execute("delete from topic_terms")
-    c.execute("delete from topic_lengths")
-    c.execute("update topic_totals set docs = 0, title = 0, content = 0")
-    for (row,) in c.execute("select rowid from events where kind = ?", (WIKI,)).fetchall():
-        r = c.execute("select * from events where rowid = ?", (row,)).fetchone()
-        index(c, row, *searched(event(r), r["d"]))
+def unindex(c, version):
+    """A version out of the topics' index, as its topic stops showing it: its rows, found by
+    the index of them by version, and its words off the totals."""
+    (row,) = c.execute("select rowid from events where id = ?", (version,)).fetchone()
+    c.execute("delete from topic_terms where doc = ?", (row,))
+    words = c.execute("delete from topic_lengths where doc = ? returning title, content",
+                      (row,)).fetchone()
+    c.execute("update topic_totals set docs = docs - 1, title = title - ?, content = content - ?",
+              tuple(words))
 
 
 def hide(c, request):
@@ -223,8 +218,9 @@ def show(c, d):
     none backed, of each identity's current version, one that does not defer to another
     (NIP-54), the one the most identities reacted + to, ties to the newest. Found in the index
     of the topic's versions and of the reactions to them, no event itself (OVERVIEW.md, "What
-    the relay takes")."""
-    shares = backed(c, d)
+    the relay takes"). The topics' index holds the version shown alone, so it moves here: when
+    another comes to be shown, the one before goes out and it is read, whole, and goes in."""
+    was, shares = shown(c, d), backed(c, d)
     every = c.execute(
         "select id, created_at, superseded_by is null as current, defers from events"
         " where kind = ? and d = ? and hidden_by is null", (WIKI, d)).fetchall()
@@ -235,18 +231,40 @@ def show(c, d):
     votes = plus(c, [v["id"] for v in own])
     now = min(own, default=None, key=lambda v: (
         -shares.get(v["id"], 0), -votes[v["id"]], -v["created_at"], v["id"]))
+    now = now and now["id"]
     c.execute("insert into topics values (?, ?) on conflict (d) do update set shown ="
-              " excluded.shown", (d, now and now["id"]))
+              " excluded.shown", (d, now))
+    if was != now:
+        if was:
+            unindex(c, was)
+        if now:
+            index(c, now)
+
+
+def shown(c, d):
+    """The id of the version a topic shows, None when it shows none: its row, as show last set
+    it."""
+    row = c.execute("select shown from topics where d = ?", (d,)).fetchone()
+    return row and row["shown"]
 
 
 def reshow(c):
-    """Each topic's row made of the versions kept, where there is not one for each: a store, or
-    a backup put back, from before the rows. Its shares are its relay's to set (back)."""
+    """Each topic's row and the topics' index made again of the versions kept, where there is
+    not a row for each topic or the index does not hold as many versions as the topics show: a
+    store, or a backup put back, from before the rows, or from when the index held every
+    version kept or was FTS5's (topic_words, dropped). Its shares are its relay's to set
+    (back)."""
     topics = [d for (d,) in c.execute(
         "select distinct d from events where kind = ? and d is not null", (WIKI,))]
-    if len(topics) != c.execute("select count(*) from topics").fetchone()[0]:
-        for d in topics:
-            show(c, d)
+    if tuple(c.execute("select count(*), count(shown) from topics").fetchone()) == (
+            len(topics), c.execute("select docs from topic_totals").fetchone()[0]):
+        return
+    c.execute("drop table if exists topic_words")
+    for table in ("topics", "topic_terms", "topic_lengths"):
+        c.execute(f"delete from {table}")
+    c.execute("update topic_totals set docs = 0, title = 0, content = 0")
+    for d in topics:
+        show(c, d)
 
 
 def back(c, led):
@@ -271,6 +289,11 @@ def event(row):
     return {"id": row["id"], "pubkey": row["pubkey"], "created_at": row["created_at"],
             "kind": row["kind"], "tags": json.loads(row["tags"]), "content": row["content"],
             "sig": row["sig"]}
+
+
+def at(c, row):
+    """The version the topics' index holds by a row, whole."""
+    return event(c.execute("select * from events where rowid = ?", (row,)).fetchone())
 
 
 def get(c, id):

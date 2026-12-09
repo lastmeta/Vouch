@@ -46,10 +46,12 @@ create index if not exists tags_value on tags (name, value);
 -- NIP-50's search: title (an article's d, title and summary tags) and content, stemmed, BM25
 create virtual table if not exists words using fts5 (
     title, content, content='', tokenize='porter unicode61');
--- the topics' index (kb.match), of their versions (kind 30818) alone, so the knowledge base's words
--- weigh an ask's match, not the conversation's: each different word of a version, stemmed as words
--- holds it, and how many times a column holds it, as a search engine's postings keep a term's
--- frequency in each document (Lucene's .doc), where FTS5 keeps each place a word stands
+-- the topics' index (kb.match), of the version each topic shows alone, as a search engine holds a
+-- page's current one, so what the knowledge base shows weighs an ask's match, not the conversation
+-- nor a version superseded or hidden; a version goes in and out as its topic's row changes
+-- (store.show). Each different word of a version, stemmed as words holds it, and how many times a
+-- column holds it, as a search engine's postings keep a term's frequency in each document
+-- (Lucene's .doc), where FTS5 keeps each place a word stands
 create table if not exists topic_terms (
     term text not null,
     doc integer not null,               -- the version's rowid in events
@@ -57,6 +59,7 @@ create table if not exists topic_terms (
     n integer not null,
     primary key (term, doc, col)
 ) without rowid;
+create index if not exists topic_terms_doc on topic_terms (doc);  -- a version's rows, to take out
 create table if not exists topic_lengths (  -- the words in each column of each version indexed
     doc integer primary key,
     title integer not null,
@@ -133,13 +136,11 @@ def connect(path: Path):
 def init(path: Path):
     """The schema, and SQLite's write-ahead log, so a reader (the CHECK, prime's page, a backup)
     never blocks the relay's writes nor they it; the mode is kept in the file. A store from
-    before has what its rows now say filled first (store.upgrade), and the topics' index and
-    their rows are made of the versions kept where they do not hold them (store.reindex,
-    store.reshow)."""
+    before has what its rows now say filled first (store.upgrade), and the topics' rows and
+    their index are made of the versions kept where they do not hold them (store.reshow)."""
     path.parent.mkdir(parents=True, exist_ok=True)
     with connect(path) as c:
         c.execute("pragma journal_mode = wal")
         store.upgrade(c)
         c.executescript(SCHEMA)
-        store.reindex(c)
         store.reshow(c)

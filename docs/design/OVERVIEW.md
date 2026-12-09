@@ -144,15 +144,18 @@ bounds (`limitation`) and a refusal says why by NIP-01's prefix.
   indexes of the events, by the topic's name and by the version reacted to: each version's
   date, whether it is its identity's current one and whether it defers, and each reaction's
   vote, read of an event once, as it is kept, so no event is read for it, whatever its tags
-  and content hold. An ask reads the row of each topic its words match and computes no
-  ledger. Whole, it reads the versions it weighs by meaning alone, 30 at most.
+  and content hold. An ask computes no ledger and reads no topic's row: the topics' index
+  holds what each shows (Counts). Whole, it reads the versions it weighs by meaning alone,
+  30 at most.
 - **Counts**: BM25 weighs a word by how many times a version holds it, and by the version's
-  length against the mean of them all. The topics' index keeps each as a version is kept, as a
-  search engine's does (Lucene's postings hold a term's frequency in each document): a row
-  for each different word of a version with its count, the version's words, and the totals.
-  An ask reads a row for each version that holds one of its words, one for each version it
-  scores and one for the totals, and counts nothing, however many times a version holds a
-  word. Every version kept is in the index, a superseded one too.
+  length against the mean of them all. The topics' index keeps each, as a search engine's
+  does (Lucene's postings hold a term's frequency in each document), for the version each
+  topic shows and no other, as a search engine holds a page's current version: a row for
+  each different word of it with its count, its words, and the totals. A version goes in as
+  its topic comes to show it and out as the topic shows another, or none. An ask reads a row
+  for each topic that shows one of its words, one for each it scores and one for the totals,
+  and counts nothing, however many times a version holds a word and however many versions
+  are kept: one superseded or hidden costs an ask nothing and weighs nothing in it.
 - **Writes**: an address's bucket (a token bucket) holds 30 events and gets one back each
   minute: an agent writes in a burst, an ask, its replies and reactions, and what the rate
   bounds is what is kept for good, 1,440 events a day. Past it an event is refused
