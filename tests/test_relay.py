@@ -489,9 +489,9 @@ def test_what_a_topic_shows_is_kept_as_each_event_that_can_change_it_is_and_an_a
         vouch, client, monkeypatch, ann, bob, carl, dave):
     """OVERVIEW.md, "What the relay takes" (Versions): the version a topic shows is a row of the
     store, set again as an event that can change it is kept: a version, a reaction, a deletion
-    request, a buy, a sell and a back, one dated ahead counting at once. An ask, by text alone
-    or kept, and a topic's read find it there, and no ledger is computed for any of them, where
-    each recomputed it from every event kept."""
+    request, a stake, an unstake, a buy, a sell and a back, one dated ahead counting at once.
+    An ask, by text alone or kept, and a topic's read find it there, and no ledger is computed
+    for any of them, where each recomputed it from every event kept."""
     computed = []
     compute = ledger.compute
     monkeypatch.setattr(ledger, "compute", lambda *a, **k: computed.append(1) or compute(*a, **k))
@@ -520,7 +520,14 @@ def test_what_a_topic_shows_is_kept_as_each_event_that_can_change_it_is_and_an_a
     assert shown() == b["id"]  # a version: with none backed or reacted to, the newest
     plus = carl.react(a, at=next(at))
     kept(plus)
-    assert shown() == a["id"]  # a reaction
+    assert shown() == b["id"]  # a reaction by a key with no stake: nothing
+    kept(VOUCH.sign(ledger.GRANT, "", ledger.granting(carl.pubkey, ledger.UNIT), next(at)),
+         carl.sign(ledger.STAKE, "", ledger.staking(2), next(at)))
+    assert shown() == a["id"]  # a stake: its identity's + counts
+    kept(carl.sign(ledger.UNSTAKE, "", ledger.staking(2), next(at)))
+    assert shown() == b["id"]  # an unstake of it all
+    kept(carl.sign(ledger.STAKE, "", ledger.staking(1), now + 600))
+    assert shown() == a["id"]  # a stake dated ahead, at once
     kept(carl.sign(5, "", [["e", plus["id"]]], next(at)))
     assert shown() == b["id"]  # a deletion request, of the reaction
     kept(VOUCH.sign(ledger.GRANT, "", ledger.granting(dave.pubkey, ledger.UNIT), next(at)),
@@ -571,6 +578,39 @@ def test_a_store_from_before_what_its_topics_show_was_kept_has_it_made_as_the_re
     assert was == [[("fred", a["id"]), ("gone", None)], [("fred", a["id"], 2)]]
     with sqlite3.connect(path) as c:
         c.executescript("drop table topics; drop table backed")
+    relay.Relay(path, VOUCH.secret)
+    assert rows() == was
+
+
+def test_a_store_from_before_its_stakes_were_kept_shows_what_the_staked_reacted_to(
+        tmp_path, ann, bob, carl, dave):
+    """A store, or a backup put back, from before the identities with a stake were kept, when
+    any key's + counted (their table dropped, and a topic's row and the topics' index as that
+    code left them): each topic's row and the index are made again as it is opened (db.init),
+    and the stakes of its ledger kept as the relay starts, so it holds what a store that kept
+    the same events does."""
+    path = tmp_path / "events.db"
+    now = int(time.time()) - 60
+    a, b = ann.topic("fred", "ann's", at=now), bob.topic("fred", "bob's", at=now + 1)
+    c, d = ann.topic("edgar", "ann's", at=now), bob.topic("edgar", "bob's", at=now + 1)
+    served = relay.Relay(path, VOUCH.secret)
+    for e in (a, b, c, d, dave.react(a, at=now + 2), carl.react(c, at=now + 2),
+              VOUCH.sign(ledger.GRANT, "", ledger.granting(carl.pubkey, ledger.UNIT), now + 3),
+              carl.sign(ledger.STAKE, "", ledger.staking(1), now + 4)):
+        assert asyncio.run(served.publish(e)) == (True, "")
+
+    def rows():
+        with sqlite3.connect(path) as at:
+            return [sorted(at.execute(f"select * from {table}"))
+                    for table in ("topics", "staked", "topic_terms", "topic_lengths")]
+    was = rows()
+    assert was[:2] == [[("edgar", c["id"]), ("fred", b["id"])], [(carl.pubkey,)]]
+    with sqlite3.connect(path) as at:  # dave's +, of a key with no stake, counted then
+        doc = dict(at.execute("select id, rowid from events"))
+        at.execute("update topics set shown = ? where d = 'fred'", (a["id"],))
+        at.execute("update topic_terms set doc = ? where doc = ?", (doc[a["id"]], doc[b["id"]]))
+        at.execute("update topic_lengths set doc = ? where doc = ?", (doc[a["id"]], doc[b["id"]]))
+        at.execute("drop table staked")
     relay.Relay(path, VOUCH.secret)
     assert rows() == was
 

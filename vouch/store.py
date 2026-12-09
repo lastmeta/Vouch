@@ -123,8 +123,11 @@ def upgrade(c):
     """A store, or a backup put back, from before an event's row said all that derived reads of
     it: the columns it lacks added and each version's, reaction's, note's and comment's filled,
     all or none of it kept, and where it lacks defers the index of a topic's versions dropped,
-    for db.SCHEMA to make with it."""
+    for db.SCHEMA to make with it. One from before the stakes were kept (staked) counted any
+    key's + for what a topic shows: its topics' rows are dropped, for reshow to make again."""
     columns = [r["name"] for r in c.execute("pragma table_info(events)")]
+    if columns and not c.execute("pragma table_info(staked)").fetchall():
+        c.execute("drop table if exists topics")
     lacks = [column for column in DERIVED if column.split()[0] not in columns]
     if not columns or not lacks:
         return
@@ -225,13 +228,16 @@ def changed(c, events):
 
 
 def plus(c, ids):
-    """How many identities each version has behind it by their reactions: those whose newest
-    reaction to it (NIP-25, its last e tag) is + (or empty, a like). Read from the reactions'
-    index, no reaction itself (db.py)."""
+    """How many identities with a stake each version has behind it by their reactions: those
+    whose newest reaction to it (NIP-25, its last e tag) is + (or empty, a like). A key costs
+    nothing, so one with no stake counts for nothing (OVERVIEW.md, "The knowledge base"); who
+    has one is the ledger's to say (back). Read from the reactions' index, no reaction itself
+    (db.py)."""
     newest = {}  # an identity's reactions to a version come oldest first, so its last is kept
     for to, who, vote in c.execute(
             f"select target, pubkey, plus from events where target in ({','.join('?' * len(ids))})"
-            " and hidden_by is null order by target, pubkey, created_at, id", ids):
+            " and hidden_by is null and exists (select 1 from staked where staked.pubkey ="
+            " events.pubkey) order by target, pubkey, created_at, id", ids):
         newest[to, who] = vote
     count = dict.fromkeys(ids, 0)
     for (to, _), vote in newest.items():
@@ -248,10 +254,11 @@ def show(c, d):
     """A topic's row set again (db.py, topics): the version it shows, null when it shows none.
     That is the one backed by the most of its shares (ECONOMICS.md, "Shares in topics"); with
     none backed, of each identity's current version, one that does not defer to another
-    (NIP-54), the one the most identities reacted + to, ties to the newest. Found in the index
-    of the topic's versions and of the reactions to them, no event itself (OVERVIEW.md, "What
-    the relay takes"). The topics' index holds the version shown alone, so it moves here: when
-    another comes to be shown, the one before goes out and it is read, whole, and goes in."""
+    (NIP-54), the one the most identities with a stake reacted + to (plus), ties to the
+    newest. Found in the index of the topic's versions and of the reactions to them, no event
+    itself (OVERVIEW.md, "What the relay takes"). The topics' index holds the version shown
+    alone, so it moves here: when another comes to be shown, the one before goes out and it is
+    read, whole, and goes in."""
     was, shares = shown(c, d), backed(c, d)
     every = c.execute(
         "select id, created_at, superseded_by is null as current, defers from events"
@@ -284,8 +291,8 @@ def reshow(c):
     """Each topic's row and the topics' index made again of the versions kept, where there is
     not a row for each topic or the index does not hold as many versions as the topics show: a
     store, or a backup put back, from before the rows, or from when the index held every
-    version kept or was FTS5's (topic_words, dropped). Its shares are its relay's to set
-    (back)."""
+    version kept or was FTS5's (topic_words, dropped), or from when any key's + counted
+    (upgrade). Its shares and its stakes are its relay's to set (back)."""
     topics = [d for (d,) in c.execute(
         "select distinct d from events where kind = ? and d is not null", (WIKI,))]
     if tuple(c.execute("select count(*), count(shown) from topics").fetchone()) == (
@@ -300,11 +307,13 @@ def reshow(c):
 
 
 def back(c, led):
-    """The shares behind each version as a ledger has them (ledger.Ledger.backing) kept in place
-    of the store's, and each topic they differ for shown again. The relay's are its ledger's of
-    every event kept, set as it starts and as it keeps a money event; a test's or the
-    simulation's, its ledger's at its own clock."""
-    was = {}
+    """The shares behind each version and the identities with a stake, as a ledger has them
+    (ledger.Ledger.backing, staked), kept in place of the store's, and each topic shown again
+    that they can change: one whose shares differ, and one an identity whose stake came or
+    went reacted to a version of. The relay's are its ledger's of every event kept, set as it
+    starts and as it keeps a money event; a test's or the simulation's, its ledger's at its
+    own clock."""
+    was, topics = {}, set()
     for d, version, shares in c.execute("select d, version, shares from backed"):
         was.setdefault(d, {})[version] = shares
     now = {d: behind for d in list(led.backs) if (behind := led.backing(d))}
@@ -313,7 +322,17 @@ def back(c, led):
             c.execute("delete from backed where d = ?", (d,))
             c.executemany("insert into backed values (?, ?, ?)",
                           [(d, version, shares) for version, shares in now.get(d, {}).items()])
-            show(c, d)
+            topics.add(d)
+    had = {who for (who,) in c.execute("select pubkey from staked")}
+    staked = {who for who, n in led.staked.items() if n}
+    c.executemany("delete from staked where pubkey = ?", [(who,) for who in had - staked])
+    c.executemany("insert into staked values (?)", [(who,) for who in staked - had])
+    for who in had ^ staked:
+        topics.update(d for (d,) in c.execute(
+            "select distinct v.d from events r join events v on v.id = r.target where"
+            " r.pubkey = ? and r.kind = ? and v.kind = ?", (who, REACTION, WIKI)))
+    for d in topics:
+        show(c, d)
 
 
 def event(row):

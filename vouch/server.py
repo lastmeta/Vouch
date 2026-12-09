@@ -82,9 +82,9 @@ def calls(relay):
     async def topic(name: str, cursor: str = "") -> dict:
         """A topic by its name (normalized as NIP-54 says): the version shown, how many versions
         it holds (versions_count) by how many authors, its versions, each a line with its author
-        and how many reacted + to it, and the comments on it, both oldest first. An answer holds
-        at most 500 of each, 1 MiB of the comments; next, when either has more, is the cursor
-        that reads both on."""
+        and how many identities with a stake reacted + to it, and the comments on it, both
+        oldest first. An answer holds at most 500 of each, 1 MiB of the comments; next, when
+        either has more, is the cursor that reads both on."""
         if (found := await relay.read(kb.topic, name, cursor, UNSENT)) is None:
             raise LookupError(f"no topic {kb.normalize(name)!r} yet")
         return found
@@ -114,8 +114,9 @@ def calls(relay):
 
     async def balance(identity: str) -> dict:
         """An identity's VOUCH (by its pubkey, hex or npub; test VOUCH where test is true): its
-        balance, its stake (which weighs its + on a bounty's replies), its shares in each topic and
-        the version each backs, and all it has earned."""
+        balance, its stake (which weighs its + on a bounty's replies and counts it for the
+        version a topic no share backs shows), its shares in each topic and the version each
+        backs, and all it has earned."""
         who = _pubkey(identity)
         led = await relay.read(relay.held)
         return {"identity": who, "npub": nostr.npub(who), **money(led),

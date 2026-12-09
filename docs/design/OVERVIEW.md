@@ -77,8 +77,9 @@ normalized as NIP-54 says. Content is Djot, as NIP-54 sets.
   method)" is a good statement; "handles a million requests a second" is not.
 - **The version shown** for a topic is the one the most of its shares back
   ([ECONOMICS.md](ECONOMICS.md)); with none backed, of each identity's current version not
-  deferring, the one the most identities reacted `+` to (NIP-25; counting staked identities alone
-  is planned), then the newest.
+  deferring, the one the most identities with a stake reacted `+` to (NIP-25), then the newest.
+  A key costs nothing, so the `+` of one with no stake counts for nothing, here and in a
+  topic's read.
 - **A page's shape grows**: a topic's versions converge on the headings and facts that decide it,
   as Wikipedia's infoboxes did; a template is only a version others fork.
 - **Links**: a wikilink to another topic by its normalized name; a redirect is NIP-54's kind
@@ -164,16 +165,17 @@ bounds (`limitation`) and a refusal says why by NIP-01's prefix.
   of 512 tokens or more, and kept after the ask's read, in a write of its own; an ask weighs
   30 versions at most, so an address's 30 events, each a version no ask weighed, hold the
   asks' turn about half a minute, once.
-- **Versions**: every version of a topic is kept, and which one it shows is a row of the
-  store, set again as the relay keeps an event that can change it: a version, a reaction, a
-  deletion request, and a buy, a sell or a back, by the ledger the relay computes to take
-  one, so one dated ahead, 15 minutes at most, counts at once. The relay finds it then in two
-  indexes of the events, by the topic's name and by the version reacted to: each version's
-  date, whether it is its identity's current one and whether it defers, and each reaction's
-  vote, read of an event once, as it is kept, so no event is read for it, whatever its tags
-  and content hold. An ask computes no ledger and reads no topic's row: the topics' index
-  holds what each shows (Counts). Whole, it reads the versions it weighs by meaning alone,
-  30 at most.
+- **Versions**: every version of a topic is kept, and which one it shows is a row of the store,
+  set again as the relay keeps an event that can change it: a version, a reaction, a deletion
+  request, and a stake, an unstake, a buy, a sell or a back, by the ledger the relay computes
+  to take one, so one dated ahead, 15 minutes at most, counts at once. The relay finds it then
+  in two indexes of the events, by the topic's name and by the version reacted to: each
+  version's date, whether it is its identity's current one and whether it defers, and each
+  reaction's vote, read of an event once, as it is kept, so no event is read for it, whatever
+  its tags and content hold. Who has a stake is a row of the store too, set by that ledger with
+  the shares behind each version. An ask computes no ledger and reads no topic's row: the
+  topics' index holds what each shows (Counts). Whole, it reads the versions it weighs by
+  meaning alone, 30 at most.
 - **Counts**: BM25 weighs a word by how many times a version holds it, and by the version's
   length against the mean of them all. The topics' index keeps each, as a search engine's
   does (Lucene's postings hold a term's frequency in each document), for the version each

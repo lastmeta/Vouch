@@ -180,13 +180,14 @@ def answer_of(c, ask_id):
 
 
 def topic(c, name, cursor="", most=math.inf):
-    """A topic by name: its shown version, how many identities reacted + to it and the shares
-    behind it; how many versions it holds, and by how many authors; its versions, each a line
-    with its author and the same two counts; and the comments on it (NIP-22: those whose A
-    names an address of the topic, any version's), found in their index (db.py); None if it
-    shows none. The versions and the comments are each a page, oldest first and cut on its own
-    (versions, store.after): those after the one its half of cursor names, and next, the
-    cursor that reads both on, when either has more left."""
+    """A topic by name: its shown version, how many identities with a stake reacted + to it
+    (store.plus) and the shares behind it; how many versions it holds, and by how many
+    authors; its versions, each a line with its author and the same two counts; and the
+    comments on it (NIP-22: those whose A names an address of the topic, any version's), found
+    in their index (db.py); None if it shows none. The versions and the comments are each a
+    page, oldest first and cut on its own (versions, store.after): those after the one its
+    half of cursor names, and next, the cursor that reads both on, when either has more
+    left."""
     d = normalize(name)
     if not (now := store.get(c, store.shown(c, d))):
         return None

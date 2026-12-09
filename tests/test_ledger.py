@@ -464,13 +464,14 @@ def test_the_version_shown_is_the_one_backed_by_the_most_shares_then_the_most_pl
                                                                                   carl, dave):
     a = ann.topic("fred", "FRED macro series rates", title="FRED", at=T)
     b = bob.topic("fred", "FRED macro series, bob's", title="FRED", at=T + 10)
-    for e in (a, b, grant(carl, UNIT), grant(dave, UNIT), carl.react(a, at=T + 20)):
+    for e in (a, b, grant(carl, UNIT), grant(dave, UNIT), stake(carl, 1),
+              carl.react(a, at=T + 20)):
         assert store.accept(c, e)[0]
 
     def now(at):
         store.back(c, ledger.state(c, VOUCH.pubkey, at))
         return store.shown(c, "fred")
-    assert now(T + 30) == a["id"]  # no shares: the most + (carl's)
+    assert now(T + 30) == a["id"]  # no shares: the most + (carl's, who has a stake)
     for e in (buy(dave, "fred", 2, T + 40), back(dave, b, T + 41)):
         store.accept(c, e)
     assert now(T + 50) == b["id"]  # dave's 2 shares behind bob's

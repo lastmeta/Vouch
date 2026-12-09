@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from vouch import db, kb, nostr, store
+from vouch import db, kb, ledger, nostr, store
 from vouch.relay import MAX_MESSAGE
 from conftest import VOUCH, Who, stored
 
@@ -27,11 +27,20 @@ def kept(c, *events):
         assert ok, why
 
 
+def stake(c, *who):
+    """A store told that these identities hold a stake, as its relay tells it by its ledger
+    (store.back): their + count."""
+    led = ledger.Ledger(ledger.PARAMS, VOUCH.pubkey)
+    led.staked.update(dict.fromkeys((w.pubkey for w in who), 1))
+    store.back(c, led)
+
+
 def test_the_version_shown_has_the_most_distinct_plus_reactions_ties_to_the_newest(c, ann, bob,
                                                                                     carl):
     a = ann.topic("fred-api", "ann's", at=T)
     b = bob.topic("fred-api", "bob's", at=T + 10)
     kept(c, a, b)
+    stake(c, ann, bob, carl)
     assert store.shown(c, "fred-api") == b["id"]  # none backed: the newest
     kept(c, carl.react(a, at=T + 20), carl.react(a, at=T + 21))  # one identity counts once
     assert store.shown(c, "fred-api") == a["id"]
@@ -42,6 +51,31 @@ def test_the_version_shown_has_the_most_distinct_plus_reactions_ties_to_the_newe
     a2 = ann.topic("fred-api", "ann's again", at=T + 40)
     kept(c, a2, carl.react(a2, at=T + 41), bob.react(a2, at=T + 42))
     assert store.shown(c, "fred-api") == a2["id"]
+
+
+def test_a_plus_counts_only_by_an_identity_with_a_stake_so_a_free_key_steers_nothing(
+        c, ann, bob, carl):
+    """OVERVIEW.md, "The knowledge base": of a topic no share backs, the + of an identity with
+    a stake counts and no other, a key costing nothing: three free keys' + to the newer version
+    and one staked identity's to the older show the older, and count 0 and 1. Its stake reaches
+    the store by the ledger of the events kept (store.back), which shows again the topics it
+    reacted to: a + kept before the stake counts with it, and no longer once it is unstaked."""
+    a, b = ann.topic("fred-api", "ann's", at=T), bob.topic("fred-api", "bob's", at=T + 10)
+    kept(c, a, b, carl.react(a, at=T + 20),
+         *(Who(f"free-{n}").react(b, at=T + 21) for n in range(3)))
+
+    def held(at):
+        store.back(c, ledger.state(c, VOUCH.pubkey, at))
+        return store.shown(c, "fred-api"), store.plus(c, [a["id"], b["id"]])
+
+    assert held(T + 30) == (b["id"], {a["id"]: 0, b["id"]: 0})  # no one has a stake: the newest
+    kept(c, VOUCH.sign(ledger.GRANT, "", ledger.granting(carl.pubkey, ledger.UNIT), T + 31),
+         carl.sign(ledger.STAKE, "", ledger.staking(2), T + 32))
+    assert held(T + 40) == (a["id"], {a["id"]: 1, b["id"]: 0})
+    kept(c, carl.sign(ledger.UNSTAKE, "", ledger.staking(1), T + 41))
+    assert held(T + 50) == (a["id"], {a["id"]: 1, b["id"]: 0})  # a micro-VOUCH is still a stake
+    kept(c, carl.sign(ledger.UNSTAKE, "", ledger.staking(1), T + 51))
+    assert held(T + 60) == (b["id"], {a["id"]: 0, b["id"]: 0})
 
 
 def test_a_version_that_defers_yields_and_a_fork_is_named(c, ann, bob):
@@ -304,6 +338,7 @@ def test_an_ask_reads_a_topics_versions_once_and_whole_only_the_one_it_names(
                  erin.react(bobs, at=T + 2000), carl.react(bobs, at=T + 2001),
                  ann.react(daves, at=T + 2002), erin.react(yields, at=T + 2003),
                  dave.react(yields, at=T + 2004), ann.react(yields, at=T + 2005))
+            stake(c, ann, carl, dave, erin)
             assert store.shown(c, "fred-api") == bobs["id"]  # carl's has the most + and defers
             reads, steps = [], []
             c.set_progress_handler(lambda: steps.append(1), 1)
@@ -364,6 +399,7 @@ def test_what_a_topic_shows_is_found_in_the_indexes_and_an_ask_reads_no_event_fo
                                     ann, bob, carl, dave, erin)
         with db.connect(path) as c:
             kept(c, *events)
+            stake(c, ann, bob, carl, dave, erin)
         with db.connect(path) as c:
             assert store.shown(c, "fred-api") == bobs["id"]
             reads = []
@@ -371,7 +407,7 @@ def test_what_a_topic_shows_is_found_in_the_indexes_and_an_ask_reads_no_event_fo
             store.show(c, "fred-api")
             c.set_trace_callback(None)
             plans = [r["detail"] for sql in reads if "from events" in sql
-                     for r in c.execute(f"explain query plan {sql}")]
+                     for r in c.execute(f"explain query plan {sql}") if " events " in r["detail"]]
             assert len(plans) == 2 and all("USING COVERING INDEX" in p for p in plans), plans
             assert store.shown(c, "fred-api") == bobs["id"]
             del whole[:], reads[:]
@@ -416,6 +452,7 @@ def test_a_store_from_before_its_rows_said_what_is_derived_of_an_event_has_them_
     derived = "select id, defers, target, plus, root, topic from events order by id"
     with db.connect(path) as c:
         kept(c, *events, *notes, *comments)
+        stake(c, ann, bob, carl, dave, erin)
         rows = c.execute(derived).fetchall()
         assert {r["id"]: r["root"] for r in rows if r["root"]} == {
             e["id"]: ask["id"] for e in notes[1:4]}
@@ -470,6 +507,7 @@ def test_the_topics_index_holds_what_each_topic_shows_and_moves_with_it(c, ann, 
 
     old, new = ann.topic("fred-api", "an older view", at=T), ann.topic("fred-api", "rates " * 300,
                                                                        at=T + 1)
+    stake(c, carl)
     kept(c, old)
     assert index() == counted(old)
     kept(c, new)

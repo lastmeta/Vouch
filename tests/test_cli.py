@@ -30,7 +30,8 @@ def test_whoami_names_the_identitys_nostr_key_and_base_address(run, keyfile):
     assert run("whoami") == (1, "say which identity signs: --as <name>, or VOUCH_AS")
 
 
-def test_a_topic_written_asked_for_replied_to_reacted_to_and_commented_on(run, tmp_path):
+def test_a_topic_written_asked_for_replied_to_reacted_to_and_commented_on(run, tmp_path, keyfile):
+    keyfile.write_text(f"VOUCH_KEY_VOUCH={VOUCH.secret}\n")
     page = tmp_path / "fred.dj"
     page.write_text("# FRED API\n\nUS macro series: CPI, unemployment, interest rates.\n")
     code, wrote = run("--as", "ann", "topic", "write", "FRED API", "--summary",
@@ -64,6 +65,10 @@ def test_a_topic_written_asked_for_replied_to_reacted_to_and_commented_on(run, t
     assert {v["id"]: v["fork"] for v in topic["versions"]} == {wrote["id"]: None,
                                                                forked["id"]: wrote["id"]}
     assert run("--as", "carl", "react", wrote["id"])[0] == 0
+    assert run("show", wrote["naddr"])[1]["shown"]["version"] == forked["id"]  # no stake, no +
+    assert run("--as", "vouch", "grant", "carl", "1")[0] == 0
+    time.sleep(1)  # the ledger orders by time: a stake a second after its grant
+    assert run("--as", "carl", "stake", "1")[0] == 0
     code, topic = run("show", wrote["naddr"])
     assert topic["shown"]["version"] == wrote["id"] and topic["shown"]["plus"] == 1
 
