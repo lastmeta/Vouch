@@ -259,6 +259,9 @@ def note(id_hex):
     return bech32("note", bytes.fromhex(id_hex))
 
 
+NAMED = 255  # bytes of a d tag a naddr holds: it writes each part's length in one byte
+
+
 def naddr(kind, pubkey_hex, d, relays=()):
     """The NIP-19 name of an addressable event's coordinate: d, any relays, its author, its kind."""
     tlv = bytes([0, len(d.encode())]) + d.encode()

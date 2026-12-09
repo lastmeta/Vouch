@@ -38,6 +38,9 @@ def accept(c, e):
     if c.execute("select 1 from events where id = ?", (e["id"],)).fetchone():
         return True, "duplicate: already have this event", False
     d = (nostr.tag(e, "d") or "") if nostr.addressable(e["kind"]) else None
+    if d is not None and len(d.encode()) > nostr.NAMED:  # no link could name it (kb.card)
+        return False, (f"invalid: a d tag is at most {nostr.NAMED} bytes, what a naddr holds"
+                       " (NIP-19)"), False
     newer = None
     if d is not None or nostr.replaceable(e["kind"]):
         same = "kind = ? and pubkey = ? and d is ? and superseded_by is null"

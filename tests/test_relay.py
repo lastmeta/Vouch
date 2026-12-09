@@ -445,6 +445,23 @@ def test_a_number_the_relay_cannot_read_or_keep_is_answered_and_the_connection_g
         assert client.req("s", f) == held, str(f)[:200]
 
 
+def test_a_topic_named_by_more_bytes_than_its_link_holds_is_refused(client, ann, bob):
+    """An answer gives a topic's link, a naddr, which writes the name's length in one byte
+    (nostr.naddr): a version named by more was kept, and every ask its words matched raised
+    where it was answered (kb.card), its asker's connection dropped. Refused now, by its bytes;
+    one named by 255 is kept, and an ask its words match is answered with its link."""
+    long = ann.topic("\u00e9" * 128, "daily macro rates")  # 128 characters, 256 bytes
+    assert said(client, "EVENT", long) == ["OK", long["id"], False, (
+        "invalid: a d tag is at most 255 bytes, what a naddr holds (NIP-19)")]
+    most = ann.topic("d" * 255, "daily macro rates")
+    ask = bob.ask("daily macro rates")
+    for e in (most, ask):
+        assert said(client, "EVENT", e) == ["OK", e["id"], True, ""]
+    answer = client.req("answer", {"authors": [VOUCH.pubkey], "#e": [ask["id"]]})[0]
+    link = answer["content"].rsplit("nostr:", 1)[1]
+    assert nostr.decode(link)["identifier"] == "d" * 255
+
+
 def test_a_subscriber_that_does_not_read_is_let_go_past_its_unsent_bytes(behind, unread, ann):
     """New events are kept for a subscriber till UNSENT bytes of them wait, then dropped and its
     subscriptions ended, which it reads once it reads on; it stays connected and may REQ again."""

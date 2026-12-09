@@ -122,6 +122,8 @@ bounds (`limitation`) and a refusal says why by NIP-01's prefix.
   `\ud800` without its pair, which JSON's escapes can write and UTF-8 cannot, is refused
   (`invalid:`), as is nesting deeper than Python reads; the MCP SDK's parser refuses both at
   `/mcp`. A binary frame is answered `NOTICE`.
+- **A topic's name**, its `d` tag, is at most 255 bytes, what the link an answer gives it by
+  holds (a NIP-19 `naddr` writes its length in one byte); a longer one is refused (`invalid:`).
 - **A number** the relay cannot keep or read is refused (`invalid:`): an event dated below 0, a
   filter's kind outside 0 to 65535, a count of shares or an amount in anything but ASCII
   digits. Python reads every script's digits, a number to no one else who recomputes the
