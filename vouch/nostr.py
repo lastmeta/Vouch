@@ -11,6 +11,22 @@ FIELDS = ("id", "pubkey", "created_at", "kind", "tags", "content", "sig")
 HEX64 = re.compile(r"[0-9a-f]{64}")
 HEX128 = re.compile(r"[0-9a-f]{128}")
 FUTURE_S = 900  # an event dated further ahead than this is refused, as most relays do
+LONE = ("a lone surrogate (\\ud800 to \\udfff without its pair) is half a character, which UTF-8"
+        " cannot write")
+
+
+def loads(text):
+    """json.loads for what a stranger sends: ValueError too for a lone surrogate, which JSON's
+    escapes can write and UTF-8 cannot, so no id hashes it, the store cannot keep it and no answer
+    says it back, and for nesting deeper than Python reads. The MCP SDK's parser refuses both."""
+    try:
+        value = json.loads(text)
+        json.dumps(value, ensure_ascii=False).encode()  # as an id hashes it, an answer says it
+    except UnicodeEncodeError:
+        raise ValueError(LONE) from None
+    except RecursionError:
+        raise ValueError("nested too deep") from None
+    return value
 
 
 def serialized(e):

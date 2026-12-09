@@ -230,6 +230,26 @@ def test_a_req_holds_so_many_filters(client):
     assert client.read() == ["CLOSED", "many", "invalid: a REQ holds at most 10 filters"]
 
 
+def test_json_utf8_cannot_write_is_refused_and_the_connection_goes_on(client, ann):
+    """JSON's escapes can write half a character, a lone surrogate, which UTF-8 cannot: in an
+    event's content or tags no id hashes it, in its id or a REQ's name no answer says it back,
+    in a filter the store cannot look for it. Refused as the message comes in, as is one nested
+    deeper than Python reads; a pair's escapes are the character."""
+    e = ann.sign(1, "whole \U0001f600")
+    lone = ["NOTICE", "invalid: not JSON the relay reads: a lone surrogate (\\ud800 to \\udfff"
+            " without its pair) is half a character, which UTF-8 cannot write"]
+    for message in (["EVENT", {**e, "content": "cut \ud83d"}], ["EVENT", {**e, "id": "\ud800"}],
+                    ["EVENT", {**e, "tags": [["t", "\udc00"]]}], ["REQ", "\udfff", {}],
+                    ["REQ", "s", {"#t": ["\ud800"]}]):
+        client.send(*message)  # json.dumps writes each as its escape
+        assert client.read() == lone, message
+    client.ws.send("[" * 50_000 + "]" * 50_000)
+    assert client.read() == ["NOTICE", "invalid: not JSON the relay reads: nested too deep"]
+    client.ws.send("EVENT")
+    assert client.read()[1].startswith("invalid: not JSON the relay reads: Expecting value")
+    assert client.publish(e)[2] is True and client.req("after", {}) == [e]
+
+
 def test_a_subscriber_that_does_not_read_is_let_go_past_its_unsent_bytes(behind, tmp_path, ann):
     """New events are kept for a subscriber till UNSENT bytes of them wait, then dropped and its
     subscriptions ended, which it reads once it reads on; it stays connected and may REQ again.

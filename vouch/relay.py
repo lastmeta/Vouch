@@ -196,9 +196,9 @@ class Connection:
             return await self.say("NOTICE",
                                   f"invalid: a message is at most {MAX_MESSAGE} bytes")
         try:
-            message = json.loads(text)
-        except ValueError:
-            message = None
+            message = nostr.loads(text)
+        except ValueError as e:
+            return await self.say("NOTICE", f"invalid: not JSON the relay reads: {e}")
         if not isinstance(message, list) or not message or not isinstance(message[0], str):
             return await self.say("NOTICE",
                                   "invalid: a message is a JSON array, its type first")

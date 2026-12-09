@@ -106,6 +106,19 @@ def test_a_refusal_says_why_both_ways(api, ann):
     assert r.status_code == 400
 
 
+def test_a_body_utf8_cannot_write_is_refused(api, ann):
+    """A lone surrogate, by its escape or as bytes, and nesting deeper than Python reads: HTTP
+    400 saying which, whatever the call."""
+    cut = {**ann.sign(1, "x"), "content": "cut \ud83d"}
+    for call, body in (("publish", json.dumps({"event": cut}).encode()),
+                       ("thread", b'{"id": "\\udfff"}'),
+                       ("balance", b'{"identity": "\xed\xa0\x80"}')):
+        r = api.http.post(f"/api/{call}", content=body)
+        assert r.status_code == 400 and "a lone surrogate" in r.json()["error"], (call, r.text)
+    r = api.http.post("/api/topic", content=b"[" * 50_000 + b"]" * 50_000)
+    assert r.status_code == 400 and r.json()["error"].endswith("nested too deep")
+
+
 def test_the_ledger_read_by_balance_day_and_shares(api, ann, bob):
     """Test VOUCH granted, staked, shares bought and a version backed, each a signed event; the
     day's awards from a bounty on an ask its answer named the topic for; each call the same over

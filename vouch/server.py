@@ -233,7 +233,7 @@ def app(path=None, secret=None, reader=None, near=None):
             return JSONResponse({"error": f"no call {request.path_params['name']!r}: the calls"
                                           f" are {', '.join(served_calls)}"}, 404)
         try:
-            args = json.loads(await request.body())
+            args = nostr.loads(await request.body())
             if not isinstance(args, dict):
                 raise ValueError("not an object")
             return JSONResponse(await validate_call(fn)(**args))
