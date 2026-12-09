@@ -5,10 +5,11 @@ ledger with Vouch.sol's deposits when a chain.Reader is given, else of test VOUC
 it leaves behind each version kept for what a topic shows (store.back); an ask matched
 by meaning when near (the module, vouch.near) is given, else by words alone. One Relay serves every
 connection, the WebSocket's and the JSON API's, and bounds what one address takes of it, and
-the asks and the WebSockets it holds and the HTTP calls it has answered at once, every address's
-together (OVERVIEW.md, "What the relay takes")."""
+the asks and the WebSockets it holds, the HTTP calls it has answered at once and what its
+store's file grows by, every address's together (OVERVIEW.md, "What the relay takes")."""
 import asyncio
 import collections
+import contextlib
 import contextvars
 import functools
 import ipaddress
@@ -38,6 +39,14 @@ WRITES = (30, 60)  # an address's bucket of events: how many it holds, the secon
 EVENT = 4096  # bytes of an event that take one of them, as its id hashes it (nostr.serialized): a
 # bigger one takes one for each, at most all the bucket holds. What a money event holds at most
 # (ledger.MAX_EVENT), so each event of the conversation takes one but a long note or a page
+GROWTH = (12_000_000, 60 / 400_000)  # the relay's own bucket, every address's events together:
+# the bytes of its store's file's growth it holds, the seconds till one is back, 400 KB a minute,
+# 576 MB a day. Ten addresses' most: an address's 30 events of 4 KB of different words grow the
+# file 1.2 MB, its 1,440 a day 56 MB, about ten bytes for each of theirs, so one has a tenth of
+# it, as of the 100 calls answered at once (nginx's limit_conn example)
+RESERVE = 1_200_000  # the last of them, kept for identities with a stake: what one address has
+# kept at once, as PostgreSQL keeps 3 of its 100 connections for its superusers
+ALL = "all"  # whose that bucket is
 CALLS = (60, 1)  # and of requests: each WebSocket message, each HTTP call
 CONNECTIONS = 10  # WebSockets an address holds at once, and HTTP calls it has answered at once
 ANSWERED = 100  # HTTP calls the relay has answered at once, every address's together, as nginx's
@@ -90,11 +99,22 @@ class Buckets:
         if now - self.swept > self.size * self.every:  # each bucket left alone that long is full
             self.full = {a: t for a, t in self.full.items() if t > now}
             self.swept = now
-        full = max(self.full.get(address, now), now) + min(n, self.size) * self.every
-        if (wait := full - now - self.size * self.every) > 0:
+        if wait := self.lacks(address, n := min(n, self.size), now):
             return wait
-        self.full[address] = full
+        self.owe(address, n, now)
         return 0
+
+    def lacks(self, address, n=1, now=None):
+        """The seconds till the address's holds n, none taken: 0 when it does."""
+        now = time.monotonic() if now is None else now
+        full = max(self.full.get(address, now), now) + n * self.every
+        return max(full - now - self.size * self.every, 0)
+
+    def owe(self, address, n, now=None):
+        """n taken of the address's, whatever it holds: what it does not hold it owes, and it
+        holds nothing till that is back."""
+        now = time.monotonic() if now is None else now
+        self.full[address] = max(self.full.get(address, now), now) + n * self.every
 
     def why(self, wait, n=1, each=None):
         """A refusal's reason, by NIP-01's prefix: of what takes n, one for each `each` of it."""
@@ -148,6 +168,7 @@ class Relay:
         self.pubkey = nostr.pubkey(secret)
         self.listeners = set()
         self.writes, self.calls = Buckets("events", *WRITES), Buckets("requests", *CALLS)
+        self.growth = Buckets("bytes", *GROWTH)  # ALL's alone: the relay's own
         self.open, self.answered = Held("WebSockets", OPEN), Held("calls answered", ANSWERED)
         self.lock = threading.Lock()  # one write at a time: a version's supersession is atomic
         self.asks = anyio.CapacityLimiter(1)  # one ask matched at a time, the rest waiting their
@@ -168,6 +189,30 @@ class Relay:
     def held(self, c):
         """The ledger now: c's events, with the contract's deposits when a chain is read."""
         return ledger.state(c, self.pubkey, None, *self.onchain())
+
+    @contextlib.contextmanager
+    def write(self):
+        """The store, to write to, one write at a time, committed as the block ends; what its
+        file grew by is then taken of the relay's bucket, whatever that holds: pages say what
+        a write grew the file by only once it is kept (FTS5 merges its index as some event
+        commits), so the bucket may owe, one write's growth at most."""
+        with self.lock, db.connect(self.path) as c:
+            was = db.size(c)
+            yield c
+            c.commit()
+            self.growth.owe(ALL, db.size(c) - was)
+
+    def full(self, c, e):
+        """Why an event new to the store is not kept, None when it is (store.accept's full): a
+        free key's while the relay's bucket holds no more than RESERVE, and an identity with a
+        stake's while it holds nothing."""
+        staked = store.staked(c, e["pubkey"])
+        if wait := self.growth.lacks(ALL, 1 if staked else RESERVE + 1):
+            last = "none are left" if staked else (
+                f"the last {RESERVE} are kept for identities with a stake")
+            return (f"rate-limited: Vouch's store grows by {self.growth.size} bytes at once, every"
+                    f" address's events together, {round(60 / self.growth.every)} back each"
+                    f" minute, and {last}: again in {math.ceil(wait)} s")
 
     async def turn(self, fn, *args):
         """fn(*args) on a thread in the asks' turn; Refused at once when the relay holds ASKS
@@ -195,7 +240,7 @@ class Relay:
         with db.connect(self.path) as c:
             topics = kb.match(c, text, self.near and functools.partial(self.near.named, made=made))
         if made:
-            with self.lock, db.connect(self.path) as c:
+            with self.write() as c:
                 self.near.keep(c, made)
         return topics
 
@@ -210,13 +255,13 @@ class Relay:
         money = isinstance(e, dict) and e.get("kind") in ledger.KINDS and not nostr.problem(e)
         # its ledger's chain, read before the store is written: the reader keeps its deposits
         on = self.onchain() if money else ()
-        with self.lock, db.connect(self.path) as c:
+        with self.write() as c:
             led = None
             if money and not store.has(c, e["id"]):  # one kept is a duplicate, as any event
                 why, led = ledger.refusal(c, e, self.pubkey, None, *on)
                 if why:
                     return False, f"invalid: {why}", []
-            ok, why, kept = store.accept(c, e)
+            ok, why, kept = store.accept(c, e, self.full)
             if kept and led:
                 store.back(c, led)
             made = [{k: e[k] for k in nostr.FIELDS}] if kept else []

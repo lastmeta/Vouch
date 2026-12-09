@@ -38,9 +38,11 @@ FIRST = ("select f.rowid from events f indexed by events_first where f.kind = ev
          " limit 1")
 
 
-def accept(c, e):
+def accept(c, e, full=None):
     """(ok, message, kept) for an event sent to the relay, as its OK message says it, kept true
-    when it is new and stored."""
+    when it is new and stored. full, when given, is asked of one well formed and new to the
+    store, before anything of it is kept: why it is refused, by NIP-01's prefix, None when
+    it is kept (the relay's bound on what all have kept, relay.Relay.full)."""
     if why := nostr.problem(e):
         return False, f"invalid: {why}", False
     if len(e["tags"]) > MAX_TAGS:
@@ -48,6 +50,8 @@ def accept(c, e):
     e = {k: e[k] for k in nostr.FIELDS}
     if has(c, e["id"]):
         return True, "duplicate: already have this event", False
+    if full and (why := full(c, e)):
+        return False, why, False
     d = (nostr.tag(e, "d") or "") if nostr.addressable(e["kind"]) else \
         "" if nostr.replaceable(e["kind"]) else None  # its address's, None when it is no version
     if d is not None and len(d.encode()) > nostr.NAMED:  # no link could name it (kb.card)
@@ -275,10 +279,15 @@ def changed(c, events, who):
     without counts for nothing (plus), so its reaction changes nothing and reads no more."""
     topics = {d for kind, d, _ in events if kind == WIKI}
     reacted = {to for kind, _, to in events if kind == REACTION and to}
-    if reacted and c.execute("select 1 from staked where pubkey = ?", (who,)).fetchone():
+    if reacted and staked(c, who):
         topics.update(filter(None, [recount(c, to) for to in reacted]))
     for d in topics:
         show(c, d)
+
+
+def staked(c, who):
+    """Whether an identity has a stake, by the ledger of the events kept (back)."""
+    return bool(c.execute("select 1 from staked where pubkey = ?", (who,)).fetchone())
 
 
 def recount(c, version):
