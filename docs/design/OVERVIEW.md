@@ -166,19 +166,32 @@ bounds (`limitation`) and a refusal says why by NIP-01's prefix.
   tokens the model reads: on this box, under its load, 0.03 s for an ask of 30, 0.16 for 128,
   0.74 to 1 for 512. Of an ask it reads the first 128, sought in its first 2,048 characters (the
   longest of the 74 labeled asks is 29 tokens, 117 characters); by words the whole ask is
-  matched. Asks are matched one at a time, in the order they came, signed or not, each waiting
-  its turn on no thread of the relay's: the model takes two CPUs and one call's memory however
-  many come at once, and what is not an ask waits on none of them. The relay holds 12 asks at
-  once, every address's together, the one in its turn and those waiting for it: one more is
-  refused at once (`rate-limited:`, HTTP 429 over `/api`), a signed one not kept. So the last
-  ask held is answered within 12 turns, however many addresses ask at once: 2.5 to 4 s on this
-  box when each holds the 128 tokens the model reads (0.21 to 0.34 s a turn, matched by words
-  too, under a load of 5 to 10), inside the 5 s an HTTP client waits by default (httpx). An
-  ask is matched on a read of the store, a signed one before it is kept, so the model's time
-  holds no write. A version's vector is made once, by the first ask that weighs it, about a
-  second for a page of 512 tokens or more, and kept after the ask's read, in a write of its
-  own; an ask weighs 30 versions at most, so an address's 30 events, each a version no ask
-  weighed, hold the asks' turn about half a minute, once.
+  matched. Asks are matched one at a time, signed or not, each waiting its turn on no thread
+  of the relay's: the model takes two CPUs and one call's memory however many come at once,
+  and what is not an ask waits on none of them. The turn is shared by fair queuing (Nagle,
+  RFC 970, as Linux's `sfq` does it): an ask waits in its address's line and the turn goes
+  round the lines, to the first of each, a new line last, so an address that asks faster
+  than the turn answers waits on itself, and another's ask on one turn of each line ahead.
+  The relay holds 12 asks at once, every address's together, the one in its turn and those
+  waiting for it: one more, and the newest ask of the address with the most waiting is
+  refused (`rate-limited:`, HTTP 429 over `/api`), a signed one not kept, RFC 970's "the one
+  that would be transmitted last"; of addresses with as many, the one whose turn comes last.
+  So an address alone holds all 12, its 10 calls answered at once among them, two hold six
+  each, and 12 addresses one each, whichever asks most; one more address is then refused its
+  own. An ask signed by an identity with a stake waits in that identity's line, wherever it
+  is sent from, and of lines as long a free one's ask is refused before it: with each place
+  held by another address, which free keys from addresses enough can do, such an ask is
+  still held, and an identity that asks more than the others has no more than its share. A
+  signed ask the store already keeps, sent again by anyone, is a duplicate as any event and
+  waits for no turn. An address's first ask held is answered within 12 turns, however many
+  addresses ask at once: 2.5 to 4 s on this box when each holds the 128 tokens the model
+  reads (0.21 to 0.34 s a turn, matched by words too, under a load of 5 to 10), inside the 5
+  s an HTTP client waits by default (httpx); one behind others of its own address waits a round
+  of the lines for each of them. An ask is matched on a read of the store, a signed one before
+  it is kept, so the model's time holds no write. A version's vector is made once, by the first
+  ask that weighs it, about a second for a page of 512 tokens or more, and kept after the ask's
+  read, in a write of its own; an ask weighs 30 versions at most, so an address's 30 events,
+  each a version no ask weighed, hold the asks' turn about half a minute, once.
 - **Versions**: every version of a topic is kept, and which one it shows is a row of the store,
   set again as the relay keeps an event that can change it: a version, a deletion request, a
   reaction by an identity with a stake, and a stake, an unstake, a buy, a sell or a back, by

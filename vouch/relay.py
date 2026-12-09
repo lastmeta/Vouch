@@ -57,9 +57,10 @@ OPEN = 100  # WebSockets the relay holds at once, every address's together, a co
 # 173 MB of the relay's memory the 100 here, and each is a kept event's time, looked up in its
 # filters on the event loop, 55 to 66 ms the 100 at their 200
 ASKS = 12  # asks the relay holds at once, every address's together, one in its turn and the rest
-# waiting for it: the last is answered within 12 turns, 4 s at a turn's most on this box (0.34 s,
-# an ask of 128 tokens, under its load), inside the 5 s an HTTP client waits by default (httpx),
-# and the 10 calls one address has answered at once, each an ask, fit
+# waiting for it, each in its address's line (Turn): an address's first is answered within 12
+# turns, 4 s at a turn's most on this box (0.34 s, an ask of 128 tokens, under its load), inside
+# the 5 s an HTTP client waits by default (httpx), and the 10 calls one address has answered at
+# once, each an ask, fit while no other address asks
 client = contextvars.ContextVar("client", default=None)  # the address being served (address()),
 # set as its WebSocket or HTTP call comes in; None is this process's own caller, not bounded
 
@@ -152,6 +153,60 @@ class Held:
             del self.now[address]
 
 
+class Turn:
+    """One turn, shared by fair queuing (Nagle, RFC 970, as Linux's sfq): whoever waits for it
+    waits in a line, its address's or, an identity with a stake, its own, and the turn goes
+    round the lines, to the first of each, a new line last. The turn and the lines hold most
+    at once: one more, and the newest of the longest line is refused, "the one that would be
+    transmitted last"; of lines as long a free one before an identity's, then the one whose
+    turn comes last."""
+    def __init__(self, most):
+        self.most, self.taken = most, False
+        self.lines = {}  # (whether an identity's, whose) to those waiting, the first to come
+        # first, in the order the turn goes round them
+
+    async def take(self, whose, last=False):
+        """Waits for the turn in whose line, an identity with a stake's when last, till give
+        hands it on; Refused when it gives way to one more."""
+        if not self.taken:
+            self.taken = True
+            return
+        key, mine = (last, whose), asyncio.get_running_loop().create_future()
+        self.lines.setdefault(key, collections.deque()).append(mine)
+        if 1 + sum(map(len, self.lines.values())) > self.most:
+            longest = max(reversed(self.lines), key=lambda k: (len(self.lines[k]), not k[0]))
+            self.leave(longest, self.lines[longest][-1]).set_exception(Refused(
+                f"rate-limited: Vouch holds {self.most} asks at once, answered one at a time,"
+                " and whoever has the most waiting gives up its newest: again once one is"
+                " answered"))
+        try:
+            await asyncio.shield(mine)  # so one ended as it waits is still in its line, or out
+        except asyncio.CancelledError:
+            if not mine.done():
+                self.leave(key, mine)
+            elif not mine.exception():  # given the turn meanwhile
+                self.give()
+            raise
+
+    def leave(self, key, waiter):
+        """A waiter out of its line, an empty line gone: the waiter."""
+        self.lines[key].remove(waiter)
+        if not self.lines[key]:
+            del self.lines[key]
+        return waiter
+
+    def give(self):
+        """The turn given on, to the first of the line whose it is next, which goes behind the
+        others; free when none waits."""
+        if not self.lines:
+            self.taken = False
+            return
+        line = self.lines.pop(key := next(iter(self.lines)))
+        line.popleft().set_result(None)
+        if line:
+            self.lines[key] = line
+
+
 def again(why, wait=1):
     """The answer to one too many, an HTTP call or a WebSocket's upgrade: HTTP 429, why, and
     Retry-After, the seconds till it may come again."""
@@ -171,11 +226,11 @@ class Relay:
         self.growth = Buckets("bytes", *GROWTH)  # ALL's alone: the relay's own
         self.open, self.answered = Held("WebSockets", OPEN), Held("calls answered", ANSWERED)
         self.lock = threading.Lock()  # one write at a time: a version's supersession is atomic
-        self.asks = anyio.CapacityLimiter(1)  # one ask matched at a time, the rest waiting their
-        # turn, in the order they came, on no thread: the model takes near.THREADS CPUs and one
-        # call's memory however many come at once (ONNX runs each call on its caller's thread
-        # beside its own), and what is not an ask waits on none
-        self.asking = 0  # asks held now, the one in its turn and those waiting: ASKS at most
+        self.asks = Turn(ASKS)  # one ask matched at a time, the rest waiting their turn on no
+        # thread: the model takes near.THREADS CPUs and one call's memory however many come at
+        # once (ONNX runs each call on its caller's thread beside its own), and what is not an
+        # ask waits on none
+        self.thread = anyio.CapacityLimiter(1)  # the turn's own, none of those the reads share
         db.init(path)
         on = self.onchain()
         with db.connect(path) as c:  # a store from before its shares were kept, or a backup's:
@@ -214,22 +269,19 @@ class Relay:
                     f" address's events together, {round(60 / self.growth.every)} back each"
                     f" minute, and {last}: again in {math.ceil(wait)} s")
 
-    async def turn(self, fn, *args):
-        """fn(*args) on a thread in the asks' turn; Refused at once when the relay holds ASKS
-        already, counted here: the limiter takes an ask a pass of the event loop after it came,
-        so its own count of those waiting lets through every ask that came in the pass."""
-        if self.asking >= ASKS:
-            raise Refused(f"rate-limited: Vouch holds {ASKS} asks at once, answered one at a"
-                          " time: again once one is answered")
-        self.asking += 1
+    async def turn(self, staked, fn, *args):
+        """fn(*args) on a thread in the asks' turn, waited for in the line of the address
+        served, or of staked, an identity with a stake, when given; Refused when it gives
+        way to one more (Turn)."""
+        await self.asks.take(staked or client.get(), bool(staked))
         try:
-            return await anyio.to_thread.run_sync(fn, *args, limiter=self.asks)
+            return await anyio.to_thread.run_sync(fn, *args, limiter=self.thread)
         finally:
-            self.asking -= 1
+            self.asks.give()
 
     async def match(self, text):
         """The topics that answer an ask's text, in its turn."""
-        return await self.turn(self._match, text)
+        return await self.turn(None, self._match, text)
 
     def _match(self, text):
         """The topics that answer an ask's text, as the store stands (kb.match), by meaning
@@ -272,14 +324,19 @@ class Relay:
     async def publish(self, e):
         """(ok, message) for an event, as its OK says; a new one pushed to each subscription it
         matches, and an ask's answer after it. Each takes of its address's events by its
-        size (events). An ask is matched, then kept with its answer, in its turn."""
+        size (events). An ask is matched, then kept with its answer, in its turn, waited for
+        in its identity's line when that has a stake; one the store keeps already is a
+        duplicate, as any event, and waits for none, whoever sends it again."""
         n = events(e)
         if wait := self.writes.take(client.get(), n=n):
             return False, self.writes.why(wait, n, f"{EVENT} bytes")
         ask = isinstance(e, dict) and e.get("kind") == 1 and not nostr.problem(e) and kb.is_ask(e)
+        kept, staked = await self.read(lambda c: (
+            store.has(c, e["id"]), store.staked(c, e["pubkey"]))) if ask else (False, False)
         try:
-            ok, why, made = await (self.turn(self._accept, e, True) if ask else
-                                   anyio.to_thread.run_sync(self._accept, e))
+            ok, why, made = await (
+                self.turn(staked and e["pubkey"], self._accept, e, True) if ask and not kept
+                else anyio.to_thread.run_sync(self._accept, e))
         except Refused as refused:
             return False, str(refused)
         for new in map(New, made):
