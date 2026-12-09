@@ -26,7 +26,8 @@ create table if not exists events (     -- each event accepted, whole (NIP-01), 
     defers integer,                     -- a topic's version: 1 when it defers to another's
     target text,                        -- a reaction's: the event it reacts to
     plus integer,                       -- a reaction's: 1 when it is a + or empty
-    root text                           -- a note's: the thread it replies in (NIP-10)
+    root text,                          -- a note's: the thread it replies in (NIP-10)
+    topic text                          -- a comment's: the topic it is on (NIP-22)
 );
 create index if not exists events_kind on events (kind, created_at);
 create index if not exists events_author on events (pubkey, kind, created_at);
@@ -41,6 +42,9 @@ create index if not exists events_reactions on events (
 -- a thread's replies, the earliest first, and who wrote each (ledger.World.replies)
 create index if not exists events_replies on events (
     root, created_at, id, pubkey) where root is not null;
+-- a topic's comments, the oldest first (kb.topic)
+create index if not exists events_comments on events (
+    topic, created_at, id) where topic is not null;
 create table if not exists tags (       -- each single-letter tag's first value, for #x filters
     event text not null references events(id),
     name text not null,

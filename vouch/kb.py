@@ -8,7 +8,7 @@ import unicodedata
 from vouch import nostr, store
 
 WIKI = store.WIKI  # NIP-54's article
-COMMENT = 1111  # NIP-22's
+COMMENT = store.COMMENT  # NIP-22's
 REACTION = store.REACTION  # NIP-25's
 RELEVANT = 0.5  # by words alone, a topic is named when its BM25 score is at least this share of
 # the best match's
@@ -165,18 +165,18 @@ def answer_of(c, ask_id):
 
 def topic(c, name):
     """A topic by name: its shown version, every version with its author, how many identities
-    reacted + to it and the shares behind it, and the comments on any of them (NIP-22, scoped by
-    A to the topic's address); None if it shows none."""
+    reacted + to it and the shares behind it, and the comments on it (NIP-22: those whose A
+    names an address of the topic, any version's), oldest first, found in their index (db.py);
+    None if it shows none."""
     d = normalize(name)
     if not (now := store.get(c, store.shown(c, d))):
         return None
     every = versions(c, d)
     plus = store.plus(c, [v["id"] for v in every])
     shares = store.backed(c, d)
-    comments = [e for e in map(store.event, c.execute(
-        "select distinct e.* from events e join tags t on t.event = e.id where e.kind = ? and"
-        " e.hidden_by is null and t.name = 'A' and t.value like ? order by e.created_at, e.id",
-        (COMMENT, f"{WIKI}:%"))) if any(t[1].split(":", 2)[2:] == [d] for t in nostr.tags(e, "A"))]
+    comments = [store.event(r) for r in c.execute(
+        "select * from events indexed by events_comments where topic = ? and hidden_by is null"
+        " order by created_at, id", (d,))]
     return {"topic": d, "shown": {**card(now), "event": now, "plus": plus[now["id"]],
                                   "shares": shares.get(now["id"], 0)},
             "versions": [{"id": v["id"], "author": v["pubkey"], "npub": nostr.npub(v["pubkey"]),

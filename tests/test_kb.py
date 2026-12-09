@@ -6,7 +6,7 @@ import pytest
 
 from vouch import db, kb, nostr, store
 from vouch.relay import MAX_MESSAGE
-from conftest import VOUCH
+from conftest import VOUCH, Who, stored
 
 T = 1_700_000_000
 
@@ -72,20 +72,73 @@ def test_a_topic_whose_current_version_its_author_deleted_shows_none(c, ann):
     assert kb.topic(c, "fred-api") is None
 
 
+def comment(who, on, text, at, scope=None):
+    """A NIP-22 comment on a version, as the CLI signs one: scoped to its address by A, or by
+    the A tags given in its place."""
+    where = nostr.address(on)
+    return who.sign(1111, text, [*(scope or [["A", where]]), ["K", "30818"], ["P", on["pubkey"]],
+                                 ["a", where], ["e", on["id"], "", on["pubkey"]],
+                                 ["k", "30818"], ["p", on["pubkey"]]], at)
+
+
 def test_a_topic_gathers_the_comments_on_any_of_its_versions(c, ann, bob):
     a, b = ann.topic("fred-api", "ann's", at=T), bob.topic("fred-api", "bob's", at=T + 1)
     other = ann.topic("fred-api-v2", "else", at=T + 2)
     kept(c, a, b, other)
-
-    def comment(on, text, at):
-        where = nostr.address(on)
-        return bob.sign(1111, text, [["A", where], ["K", "30818"], ["P", on["pubkey"]],
-                                     ["a", where], ["e", on["id"], "", on["pubkey"]],
-                                     ["k", "30818"], ["p", on["pubkey"]]], at)
-    c1, c2, c3 = comment(a, "on ann's", T + 3), comment(b, "on bob's", T + 4), \
-        comment(other, "elsewhere", T + 5)
+    c1, c2, c3 = comment(bob, a, "on ann's", T + 3), comment(bob, b, "on bob's", T + 4), \
+        comment(bob, other, "elsewhere", T + 5)
     kept(c, c1, c2, c3)
     assert kb.topic(c, "fred-api")["comments"] == [c1, c2]
+
+
+def test_a_topics_comments_are_found_by_their_topic_and_none_on_another_is_read(
+        monkeypatch, ann, bob, carl):
+    """OVERVIEW.md, "What the relay takes" (Answers): a comment is on the topic its A tag
+    names, its root scope (NIP-22): the d of a 30818 address, read of the comment once, as it
+    is kept. A topic's read finds its comments in the index of them by topic, oldest first
+    with no sort, and reads whole its own events alone: the same ones, for the same answer,
+    whether 20 free keys each sent another topic a comment of 100 KB or none did. A comment
+    whose first A names no topic's address, or a name longer than a topic has, is on none."""
+    whole = []
+    event = store.event
+    monkeypatch.setattr(store, "event", lambda row: whole.append(row["id"]) or event(row))
+    a, b = ann.topic("fred-api", "ann's", at=T), bob.topic("fred-api", "bob's", at=T + 1)
+    other = ann.topic("sec-edgar", "else", at=T + 2)
+    at = nostr.address(a)
+    on = [comment(bob, b, "on bob's", T + 3), comment(carl, a, "on ann's", T + 4),
+          carl.sign(1111, "by its A alone, whoever it names", [["A", "30818:x:fred-api"]], T + 5)]
+    elsewhere = [comment(carl, other, "elsewhere", T + 3),
+                 comment(carl, a, "its root scope is its first A", T + 4,
+                         [["A", nostr.address(other)], ["A", at]])]
+    hidden = comment(carl, a, "taken back", T + 6)
+    none = [carl.sign(1111, text, tags, T + 3) for text, tags in (
+        ("an article's", [["A", f"30023:{ann.pubkey}:fred-api"]]),
+        ("no address", [["A", "30818:fred-api"]]),
+        ("its parent alone", [["a", at], ["e", a["id"]]]),
+        ("a name no topic has", [["A", f"30818:{ann.pubkey}:{'x' * 256}"]]))]
+
+    def read(n):
+        free = [comment(Who(f"free key {i}"), other, "x" * 100_000, T + 8) for i in range(n)]
+        c = stored([a, b, other, *on, *elsewhere, hidden, carl.sign(5, "", [["e", hidden["id"]]],
+                                                                    T + 7), *none, *free])
+        assert dict(c.execute("select id, topic from events where kind = 1111 and id not in"
+                              f" ({','.join('?' * n)})", [e["id"] for e in free])) == {
+            **{e["id"]: "fred-api" for e in (*on, hidden)},
+            **{e["id"]: "sec-edgar" for e in elsewhere}, **{e["id"]: None for e in none}}
+        assert kb.topic(c, "sec-edgar")["comments"][:2] == elsewhere
+        del whole[:]
+        reads = []
+        c.set_trace_callback(reads.append)
+        got = kb.topic(c, "fred-api")
+        c.set_trace_callback(None)
+        (found,) = [sql for sql in reads if "topic = " in sql]
+        plan = [r["detail"] for r in c.execute(f"explain query plan {found}")]
+        assert len(plan) == 1 and "USING INDEX events_comments" in plan[0], plan
+        return got, set(whole)
+
+    got, read_whole = read(0)
+    assert got["comments"] == on and read_whole == {e["id"] for e in (a, b, *on)}
+    assert read(20) == (got, read_whole)
 
 
 def test_an_ask_is_answered_at_once_by_vouchs_key_with_the_topics_that_match(client, ann, bob,
@@ -253,21 +306,23 @@ def test_what_a_topic_shows_is_found_in_the_indexes_and_an_ask_reads_no_event_fo
     assert asked(0) == asked(2000) == [kb.WIKI]
 
 
-ROOT = "drop index events_replies; alter table events drop column root;"
+TOPIC = "drop index events_comments; alter table events drop column topic;"
+ROOT = TOPIC + " drop index events_replies; alter table events drop column root;"
 
 
 @pytest.mark.parametrize("before", [
-    ROOT, ROOT + " drop index events_topic; drop index events_reactions;"
+    TOPIC, ROOT, ROOT + " drop index events_topic; drop index events_reactions;"
     " alter table events drop column defers; alter table events drop column target;"
     " alter table events drop column plus;"
     " create index events_topic on events (kind, d, created_at, id) where d is not null"])
 def test_a_store_from_before_its_rows_said_what_is_derived_of_an_event_has_them_filled(
         before, tmp_path, ann, bob, carl, dave, erin):
-    """A store, or a backup put back, from before an event's row said the thread a note replies
-    in (its index and column dropped, that change's undo), or from before it said that, whether
-    a version defers and what a reaction reacts to (the two indexes and three columns dropped
-    too, that change's undo), has each filled as it is opened (db.init): its rows say what
-    those of a store that kept the same events say, and its topics show the same."""
+    """A store, or a backup put back, from before an event's row said the topic a comment is on
+    (its index and column dropped, that change's undo), or from before it said that and the
+    thread a note replies in (theirs dropped too), or from before it said those, whether a
+    version defers and what a reaction reacts to (the two indexes and three columns dropped
+    too), has each filled as it is opened (db.init): its rows say what those of a store that
+    kept the same events say, and its topics show the same."""
     path = tmp_path / "events.db"
     db.init(path)
     bobs, events = shown_by_few([], "-", ann, bob, carl, dave, erin)
@@ -276,20 +331,27 @@ def test_a_store_from_before_its_rows_said_what_is_derived_of_an_event_has_them_
              carl.sign(1, "to bob", [["e", bobs["id"]], ["e", ask["id"], "", "root"]], T + 2),
              dave.sign(1, "the older form", [["e", ask["id"]], ["e", bobs["id"]]], T + 3),
              erin.sign(1, "no id", [["e", "fred"]], T + 4)]
-    derived = "select id, defers, target, plus, root from events order by id"
+    comments = [comment(erin, bobs, "its key is free", T + 5),
+                erin.sign(1111, "on no topic", [["A", f"30023:{bob.pubkey}:fred-api"]], T + 6)]
+    derived = "select id, defers, target, plus, root, topic from events order by id"
     with db.connect(path) as c:
-        kept(c, *events, *notes)
+        kept(c, *events, *notes, *comments)
         rows = c.execute(derived).fetchall()
         assert {r["id"]: r["root"] for r in rows if r["root"]} == {
             e["id"]: ask["id"] for e in notes[1:4]}
+        assert {r["id"]: r["topic"] for r in rows if r["topic"] is not None} == {
+            comments[0]["id"]: "fred-api"}
         c.executescript(before)
     db.init(path)
-    late = erin.sign(1, "kept since", [["e", ask["id"], "", "root"]], T + 5)
+    late = [erin.sign(1, "kept since", [["e", ask["id"], "", "root"]], T + 7),
+            comment(dave, bobs, "kept since too", T + 8)]
     with db.connect(path) as c:
         assert c.execute(derived).fetchall() == rows
-        kept(c, late)  # its columns in the schema's order
-        assert tuple(c.execute("select defers, target, plus, root from events where id = ?",
-                               (late["id"],)).fetchone()) == (None, None, None, ask["id"])
+        kept(c, *late)  # their columns in the schema's order
+        assert [tuple(c.execute("select defers, target, plus, root, topic from events where"
+                                " id = ?", (e["id"],)).fetchone()) for e in late] == [
+            (None, None, None, ask["id"], None), (None, None, None, None, "fred-api")]
+        assert kb.topic(c, "fred-api")["comments"] == [comments[0], late[1]]
         assert store.shown(c, "fred-api") == bobs["id"]
         assert store.plus(c, [e["id"] for e in events[:5]]) == {
             events[0]["id"]: 0, bobs["id"]: 2, events[2]["id"]: 4, events[3]["id"]: 1,

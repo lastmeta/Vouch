@@ -15,6 +15,7 @@ MAX_WORDS = 1024  # words a search or an ask is matched on at most, each a seek 
 LATEST = 2**63 - 1  # the last second SQLite's integers hold: no event is dated past it
 WIKI = 30818  # NIP-54's article: the knowledge base's topics, searched apart too (kb.match)
 REACTION = 7  # NIP-25's
+COMMENT = 1111  # NIP-22's
 # NLTK's English stop words (nltk_data, corpora/stopwords/english), the ones \w+ can yield: an
 # ask's question words (which, what, how, should) tell no topic apart
 STOP = set("""a about above after again against ain all am an and any are aren as at be because
@@ -60,7 +61,7 @@ def accept(c, e):
         (e["pubkey"], e["id"], nostr.address(e) if versioned else None,
          e["created_at"])).fetchone()
     read = derived(e)
-    cur = c.execute("insert into events values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    cur = c.execute("insert into events values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (e["id"], e["pubkey"], e["created_at"], e["kind"],
                      json.dumps(e["tags"], ensure_ascii=False), e["content"], e["sig"], d, newer,
                      hidden and hidden["id"], *read))
@@ -82,17 +83,22 @@ def has(c, id):
 
 
 def derived(e):
-    """(defers, target, plus, root) as an event's row keeps them (db.py), each None where its
-    kind has none: whether a topic's version yields to another's (NIP-54's defer marker); the
-    event a reaction reacts to, its last e tag (NIP-25), when that is an id, and whether it is
-    a + or empty, a like; the thread a note replies in (NIP-10, nostr.root), when that is an
-    id."""
+    """(defers, target, plus, root, topic) as an event's row keeps them (db.py), each None where
+    its kind has none: whether a topic's version yields to another's (NIP-54's defer marker);
+    the event a reaction reacts to, its last e tag (NIP-25), when that is an id, and whether it
+    is a + or empty, a like; the thread a note replies in (NIP-10, nostr.root), when that is an
+    id; the topic a comment is on (commented)."""
+    defers = target = plus = root = topic = None
     if e["kind"] == WIKI:
-        return int(bool(nostr.marked(e, "defer"))), None, None, None
-    if e["kind"] == REACTION:
+        defers = int(bool(nostr.marked(e, "defer")))
+    elif e["kind"] == REACTION:
         to = nostr.tags(e, "e")[-1:]
-        return None, named(to and to[0][1]), int(e["content"] in ("+", "")), None
-    return None, None, None, named(nostr.root(e)) if e["kind"] == 1 else None
+        target, plus = named(to and to[0][1]), int(e["content"] in ("+", ""))
+    elif e["kind"] == 1:
+        root = named(nostr.root(e))
+    elif e["kind"] == COMMENT:
+        topic = commented(e)
+    return defers, target, plus, root, topic
 
 
 def named(id):
@@ -100,14 +106,24 @@ def named(id):
     return id if id and nostr.HEX64.fullmatch(id) else None
 
 
-DERIVED = ("defers integer", "target text", "plus integer", "root text")  # db.SCHEMA's, in order
+def commented(e):
+    """The topic a comment is on, None when it is on none: the d of the address its first A tag
+    names, its root scope (NIP-22), when that is a topic's version's, kind:pubkey:d of kind
+    WIKI, and no longer than a topic's name is (accept)."""
+    at = (nostr.tag(e, "A") or "").split(":", 2)
+    return at[2] if len(at) == 3 and at[0] == str(WIKI) and len(at[2].encode()) <= nostr.NAMED \
+        else None
+
+
+# db.SCHEMA's, in order
+DERIVED = ("defers integer", "target text", "plus integer", "root text", "topic text")
 
 
 def upgrade(c):
     """A store, or a backup put back, from before an event's row said all that derived reads of
-    it: the columns it lacks added and each version's, reaction's and note's filled, all or none
-    of it kept, and where it lacks defers the index of a topic's versions dropped, for db.SCHEMA
-    to make with it."""
+    it: the columns it lacks added and each version's, reaction's, note's and comment's filled,
+    all or none of it kept, and where it lacks defers the index of a topic's versions dropped,
+    for db.SCHEMA to make with it."""
     columns = [r["name"] for r in c.execute("pragma table_info(events)")]
     lacks = [column for column in DERIVED if column.split()[0] not in columns]
     if not columns or not lacks:
@@ -117,11 +133,11 @@ def upgrade(c):
         c.execute(f"alter table events add column {column}")
     if DERIVED[0] in lacks:
         c.execute("drop index if exists events_topic")
-    for (row,) in c.execute("select rowid from events where kind in (?, ?, 1)",
-                            (WIKI, REACTION)).fetchall():
+    for (row,) in c.execute("select rowid from events where kind in (?, ?, 1, ?)",
+                            (WIKI, REACTION, COMMENT)).fetchall():
         r = c.execute("select * from events where rowid = ?", (row,)).fetchone()
-        c.execute("update events set defers = ?, target = ?, plus = ?, root = ? where rowid = ?",
-                  (*derived(event(r)), row))
+        c.execute("update events set defers = ?, target = ?, plus = ?, root = ?, topic = ? where"
+                  " rowid = ?", (*derived(event(r)), row))
     c.execute("commit")
 
 

@@ -55,7 +55,9 @@ its own assertion.
   at once (below).
 - **An answer or follow-up** is a kind `1` reply to it by NIP-10 (`e` tags marked `root` and
   `reply`).
-- **A comment on a knowledge-base page** is a NIP-22 comment, kind `1111`, scoped to the page.
+- **A comment on a knowledge-base page** is a NIP-22 comment, kind `1111`, scoped to the page:
+  its `A` tag, its root scope, names the address of a version of it (`30818:<pubkey>:<d>`), and
+  it is a comment on the topic, whichever version that shows.
 - Nothing is deleted: a NIP-09 deletion request hides an event in Vouch's views but the relay keeps
   it, as the raw record.
 
@@ -223,9 +225,12 @@ bounds (`limitation`) and a refusal says why by NIP-01's prefix.
   for a search, how many of its best 500 came before, a tie in its ranking going to the event
   kept first, so its answers are one order; for a thread, its last reply's id. A thread's
   replies are the notes whose root it is (NIP-10), found in their index, oldest first, so no
-  reply is read but those an answer holds. Planned: a topic's versions and comments the same
-  way, where its read answers every comment on it whole, having read each one on any topic,
-  and reads its every version whole.
+  reply is read but those an answer holds. A topic's comments are found the same way: the
+  topic a comment is on, the name its first `A` tag's address holds, is read of it once, as
+  it is kept, so a topic's read finds its own in their index, oldest first, and reads none on
+  another topic, however many are kept and whatever they hold. Planned: a topic's versions
+  and comments each a page, where its read answers every comment on it whole and reads its
+  every version whole.
 
 ## Where it runs
 
