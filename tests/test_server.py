@@ -10,7 +10,7 @@ from starlette.testclient import TestClient
 
 import time
 
-from vouch import ledger, nostr, relay, server
+from vouch import db, ledger, nostr, relay, server, store
 from vouch.ledger import AWARD, BACK, BOUNTY, BUY, GRANT, STAKE, UNIT
 from conftest import VOUCH
 
@@ -86,6 +86,61 @@ def test_a_topic_published_then_asked_for_by_text_by_event_and_read(api, ann, bo
     assert topic["shown"]["version"] == fred["id"] and topic["shown"]["plus"] == 0
     assert api.api("topic", {"name": "FRED API"}) == (200, topic)
     assert [e["id"] for e in api.ok("search", query="unemployment")["events"]] == [fred["id"]]
+
+
+def test_a_search_and_a_thread_are_answered_a_page_at_a_time(api, tmp_path, ann, bob):
+    """An answer is one body, so it holds a page of what it lists (OVERVIEW.md, "What the relay
+    takes"): at most 500 events, 1 MiB of them and the one that passes it, and next, the cursor
+    the same call reads on with, where a search answered up to 500 events of 128 KB whole and a
+    thread every reply that names its root. A thread's replies are the notes whose root it is
+    (NIP-10), found in their index, as the ledger finds a bounty's."""
+    at = 1_700_000_000
+    ask, other = ann.ask("which pin for a hinge?", at), ann.sign(1, "another thread", at=at)
+
+    def reply(n, words):
+        return bob.sign(1, words, [["e", ask["id"], "", "root", ann.pubkey]], at + 1 + n)
+    fat = [reply(n, f"needle {n} " + "x" * 120_000) for n in range(12)]
+    small = [reply(100 + n, f"thimble {n}") for n in range(505)]
+    aside = bob.sign(1, "thimble aside", [["e", other["id"], "", "root"], ["e", ask["id"]]], at)
+    with db.connect(tmp_path / "events.db") as c:
+        for e in (ask, other, aside, *fat, *small):
+            assert store.accept(c, e)[2]
+    ids = [e["id"] for e in (*fat, *small)]
+
+    def pages(call, **args):
+        """Each answer of a call read to its end: (the ids its list holds, its next), in order."""
+        got, cursor = [], ""
+        while cursor is not None:
+            r = api.http.post(f"/api/{call}", json={**args, "cursor": cursor})
+            assert r.status_code == 200 and len(r.content) < 1.3 * 2**20, r.text[:300]
+            said = r.json()
+            cursor = said.get("next")
+            got.append(([e["id"] for e in said["events" if call == "search" else "replies"]],
+                        cursor))
+        return got
+    assert pages("thread", id=ask["id"]) == [  # 9 of 120 KB pass 1 MiB, then 500, then the rest
+        (ids[:9], ids[8]), (ids[9:509], ids[508]), (ids[509:], None)]
+    first = api.ok("thread", id=ask["id"])
+    assert first == api.api("thread", {"id": ask["id"]})[1] and first["next"] == ids[8]
+    assert first["event"] == first["root"] == ask and first["replies"][0]["to"] == ask["id"]
+    assert pages("thread", id=small[0]["id"])[0][0] == ids[:9]  # a reply's thread is its root's
+    assert api.api("thread", {"id": ask["id"], "cursor": "ab" * 32}) == (404, {
+        "error": f"no event {'ab' * 32}: a cursor is an answer's next"})
+
+    found = pages("search", query="needle", limit=500)
+    assert [(len(got), cursor) for got, cursor in found] == [(9, "9"), (3, None)]
+    assert sorted(sum((got for got, _ in found), [])) == sorted(ids[:12])
+    found = pages("search", query="thimble", limit=200)  # 506 hold it: the best 500 are a search's
+    assert [(len(got), cursor) for got, cursor in found] == [
+        (200, "200"), (200, "400"), (100, None)]
+    assert len(set(sum((got for got, _ in found), []))) == 500
+    assert [(len(got), cursor) for got, cursor in pages("search", query="thimble")[:2]] == [
+        (20, "20"), (20, "40")]
+    assert api.ok("search", query="thimble", limit=0) == {"events": []}
+    assert api.ok("search", query="thimble", cursor="499")["events"][0]["id"] == found[2][0][-1]
+    for cursor in ("x", "-1", "1000", "\u0663"):
+        assert api.api("search", {"query": "thimble", "cursor": cursor}) == (400, {
+            "error": "invalid: a search's cursor is an answer's next"})
 
 
 def test_a_refusal_says_why_both_ways(api, ann):

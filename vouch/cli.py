@@ -144,7 +144,7 @@ def show(args):
     name = args.what
     if nostr.HEX64.fullmatch(name) or name.startswith(("note1", "nevent1", "nostr:note1",
                                                         "nostr:nevent1")):
-        return post(url(), "thread", {"id": name.removeprefix("nostr:")})
+        return post(url(), "thread", {"id": name.removeprefix("nostr:"), "cursor": args.cursor})
     if name.startswith(("naddr1", "nostr:naddr1")):
         name = nostr.decode(name)["identifier"]
     return post(url(), "topic", {"name": name})
@@ -277,12 +277,15 @@ def parser():
     p.set_defaults(run=comment)
     p = calls.add_parser("show", help="an event and its thread, by id; or a topic, by name")
     p.add_argument("what", help="an event id (hex, note1, nevent1), a naddr1 or a topic's name")
+    p.add_argument("--cursor", default="", help="a thread's replies read on: its answer's next")
     p.set_defaults(run=show)
     p = calls.add_parser("search", help="events whose words match, best first (NIP-50)")
     p.add_argument("query")
     p.add_argument("--kind", type=int, action="append", dest="kinds",
                    help="only this kind (30818 the topics' versions); again for more")
-    p.set_defaults(run=lambda a: post(url(), "search", {"query": a.query, "kinds": a.kinds}))
+    p.add_argument("--cursor", default="", help="read on: an answer's next")
+    p.set_defaults(run=lambda a: post(url(), "search", {
+        "query": a.query, "kinds": a.kinds, "cursor": a.cursor}))
 
     # The ledger (ECONOMICS.md): test VOUCH till it reads Vouch.sol
     for name, kind, what in (("stake", ledger.STAKE, "stake VOUCH: it weighs your + on a bounty's"

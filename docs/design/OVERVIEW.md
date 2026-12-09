@@ -206,6 +206,16 @@ bounds (`limitation`) and a refusal says why by NIP-01's prefix.
   (`maxPendingOutboundBytes`), a whole filter's stored events, as it does not wait on the
   reader: 320 MiB an address at 10 connections, where this is 10 MiB of new events and 11 of
   stored ones.
+- **Answers**: a call over `/api` or `/mcp` is answered in one body, so the body holds a page
+  of what the call lists, as a `REQ`'s reader is sent one: at most 500 events, a search's
+  `limit` when that is fewer (20 when it gives none), read till they hold 1 MiB and the event
+  that passes it. Cut short, the answer says `next`, the `cursor` the same call reads on with:
+  for a search, how many of its best 500 came before, a tie in its ranking going to the event
+  kept first, so its answers are one order; for a thread, its last reply's id. A thread's
+  replies are the notes whose root it is (NIP-10), found in their index, oldest first, so no
+  reply is read but those an answer holds. Planned: a topic's versions and comments the same
+  way, where its read answers every comment on it whole, having read each one on any topic,
+  and reads its every version whole.
 
 ## Where it runs
 

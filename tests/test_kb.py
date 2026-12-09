@@ -450,7 +450,7 @@ def test_an_ask_is_matched_on_the_words_that_tell_topics_apart(c, ann, bob):
     assert kb.match(c, "Which one should I pick, and how?") == []
     assert kb.match(c, "investing example") == []
     assert [t["topic"] for t in kb.match(c, "which filings data")] == ["edgar"]
-    assert [e["content"] for e in store.query(c, {"search": "investing"})] == []
+    assert store.query(c, {"search": "investing"}) == ([], None)
 
 
 def test_a_topic_is_named_only_when_it_holds_two_of_the_asks_words_or_all_of_a_shorter_ask(c, ann):

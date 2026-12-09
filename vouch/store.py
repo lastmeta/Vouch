@@ -372,7 +372,8 @@ def ids(c, f):
         if not (said := words(f["search"])):
             return []
         sql = ("select e.id from words w join events e on e.rowid = w.rowid where words match ?"
-               f" and {' and '.join(where)} order by bm25(words) limit ?")
+               f" and {' and '.join(where)} order by bm25(words), w.rowid limit ?")  # a tie to
+        # the event kept first, so a search's answers, read on by a cursor, are one order
         args = [match(said), *args, limit]
     else:
         sql = (f"select e.id from events e where {' and '.join(where)}"
@@ -398,9 +399,32 @@ def page(c, ids, most):
     return got, ids[n:]
 
 
-def query(c, f):
-    """The events a filter holds, whole and in its order (ids)."""
-    return page(c, ids(c, f), math.inf)[0]
+def cut(c, ids, limit, most):
+    """(events, taken): the first of ids' events as an answer in one body holds them (OVERVIEW.md,
+    "What the relay takes"), at most limit of them and most bytes (page), and how many of ids
+    that took: fewer than ids holds when more are left for the answer after."""
+    events, left = page(c, ids[:limit], most)
+    return events, len(ids[:limit]) - len(left)
+
+
+def query(c, f, skip=0, most=math.inf):
+    """(events, next): the events a filter holds, whole and in its order (ids), past the first
+    skip of them, at most its limit and most bytes (cut), and how many to skip to read on, None
+    when no more are left of the MAX_LIMIT it holds at most."""
+    limit = f.get("limit", MAX_LIMIT)
+    left = ids(c, {**f, "limit": skip + limit + 1})[skip:]
+    events, taken = cut(c, left, limit, most)
+    return events, skip + taken if 0 < taken < len(left) else None
+
+
+def position(c, cursor):
+    """Where a list kept oldest first is read on from: the (created_at, id) of the event a
+    cursor names, the last one an answer held, or what comes before every event with none."""
+    if not cursor:
+        return -1, ""
+    if not (row := c.execute("select created_at from events where id = ?", (cursor,)).fetchone()):
+        raise LookupError(f"no event {cursor}: a cursor is an answer's next")
+    return row["created_at"], cursor
 
 
 def match(said):

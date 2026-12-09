@@ -179,17 +179,23 @@ def topic(c, name):
             "authors": len({v["pubkey"] for v in every}), "comments": comments}
 
 
-def thread(c, id):
-    """An event and the thread it is in (NIP-10): its root, every kind 1 reply in it oldest
-    first, each naming the event it answers, and Vouch's answer when the root is an ask; None if
-    no such event is kept."""
+def thread(c, id, cursor="", most=math.inf):
+    """An event and the thread it is in (NIP-10): its root, the kind 1 replies in it, the notes
+    whose root it is, oldest first, each naming the event it answers, and Vouch's answer when
+    the root is an ask; None if no such event is kept. The replies are found in their index
+    (db.py) and read as an answer in one body holds them (store.cut): those after the one
+    cursor names, at most store.MAX_LIMIT of them and most bytes, and next, the last one's id,
+    the cursor that reads on, when more are left."""
     e = store.get(c, id)
     if not e:
         return None
     root_id = (nostr.root(e) if e["kind"] == 1 else None) or e["id"]
-    replies = [{**r, "to": nostr.parent(r)} for r in map(store.event, c.execute(
-        "select distinct e.* from events e join tags t on t.event = e.id where e.kind = 1 and"
-        " e.hidden_by is null and t.name = 'e' and t.value = ? order by e.created_at, e.id",
-        (root_id,)))]
-    return {"event": e, "root": store.get(c, root_id), "replies": replies,
-            "vouch": answer_of(c, root_id)}
+    ids = [r["id"] for r in c.execute(
+        "select id from events indexed by events_replies where root = ? and"
+        " (created_at, id) > (?, ?) order by created_at, id limit ?",
+        (root_id, *store.position(c, cursor), store.MAX_LIMIT + 1))]
+    replies, taken = store.cut(c, ids, store.MAX_LIMIT, most)
+    return {"event": e, "root": store.get(c, root_id),
+            "replies": [{**r, "to": nostr.parent(r)} for r in replies],
+            "vouch": answer_of(c, root_id),
+            **({"next": ids[taken - 1]} if taken < len(ids) else {})}

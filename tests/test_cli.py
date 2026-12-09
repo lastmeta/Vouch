@@ -50,7 +50,9 @@ def test_a_topic_written_asked_for_replied_to_reacted_to_and_commented_on(run, t
     assert shown["root"]["id"] == asked["id"] and shown["vouch"]["answer"]["pubkey"] \
         == VOUCH.pubkey
     carls = next(r for r in shown["replies"] if r["id"] == replied["id"])
-    assert carls["to"] == asked["id"] and len(shown["replies"]) == 2
+    assert carls["to"] == asked["id"] and len(shown["replies"]) == 2 and "next" not in shown
+    first, last = shown["replies"]  # read on from the first: the one after it alone
+    assert run("show", asked["id"], "--cursor", first["id"])[1]["replies"] == [last]
     bob = keys.identity("bob", keys.secret("bob"))
     assert ["e", asked["id"], "", "root", bob["pubkey"]] in carls["tags"]
     assert ["p", bob["pubkey"]] in carls["tags"] and ["t", "vouch"] in carls["tags"]
@@ -75,6 +77,7 @@ def test_a_topic_written_asked_for_replied_to_reacted_to_and_commented_on(run, t
 
     code, found = run("search", "unemployment", "--kind", "30818")
     assert [e["id"] for e in found["events"]] == [wrote["id"]]
+    assert run("search", "unemployment", "--cursor", "1") == (0, {"events": []})
 
 
 def test_an_ask_the_knowledge_base_cannot_answer_says_so(run):

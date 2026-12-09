@@ -17,7 +17,7 @@ from starlette.responses import JSONResponse, PlainTextResponse
 from starlette.routing import WebSocketRoute
 
 from vouch import chain, db, kb, keys, ledger, nostr, port, store
-from vouch.relay import MAX_MESSAGE, MAX_SUBS, Relay, address, client
+from vouch.relay import MAX_MESSAGE, MAX_SUBS, UNSENT, Relay, address, client
 
 NIPS = [1, 9, 10, 11, 22, 25, 50, 54]
 READS = ("search", "topic", "thread", "balance", "day", "shares", "owed")
@@ -64,13 +64,19 @@ def calls(relay):
         got = await relay.read(kb.answer_of, event["id"])
         return {"ask": event["id"], "text": got["answer"]["content"], **got}
 
-    async def search(query: str, kinds: list[int] | None = None, limit: int = 20) -> dict:
+    async def search(query: str, kinds: list[int] | None = None, limit: int = 20,
+                     cursor: str = "") -> dict:
         """Events whose words match a query, best match first (NIP-50: BM25 over their content,
-        and an article's title and summary); kinds narrows it, 30818 the topics' versions."""
+        and an article's title and summary); kinds narrows it, 30818 the topics' versions. An
+        answer holds at most limit of them and 1 MiB; next, when more match, is the cursor that
+        reads on, up to the best 500."""
         f = {"search": query, "limit": limit, **({} if kinds is None else {"kinds": kinds})}
         if why := store.refusal(f):
             raise Refused(f"invalid: {why}")
-        return {"events": await relay.read(store.query, f)}
+        if (skip := nostr.whole(cursor or "0", 3)) is None:
+            raise Refused("invalid: a search's cursor is an answer's next")
+        events, more = await relay.read(store.query, f, skip, UNSENT)
+        return {"events": events, **({} if more is None else {"next": str(more)})}
 
     async def topic(name: str) -> dict:
         """A topic by its name (normalized as NIP-54 says): the version shown, every version with
@@ -79,10 +85,12 @@ def calls(relay):
             raise LookupError(f"no topic {kb.normalize(name)!r} yet")
         return found
 
-    async def thread(id: str) -> dict:
+    async def thread(id: str, cursor: str = "") -> dict:
         """An event by its id (hex, note1 or nevent1) and the thread it is in: its root, each
-        reply oldest first, and Vouch's answer with the topics it named when the root is an ask."""
-        found = await relay.read(kb.thread, _event_id(id))
+        reply oldest first, and Vouch's answer with the topics it named when the root is an ask.
+        An answer holds at most 500 replies and 1 MiB of them; next, when more are left, is the
+        cursor that reads on."""
+        found = await relay.read(kb.thread, _event_id(id), cursor, UNSENT)
         if found is None:
             raise LookupError(f"no event {id}")
         return found
