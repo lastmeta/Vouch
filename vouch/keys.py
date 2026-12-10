@@ -1,5 +1,5 @@
 """Identities' keys in this box's one key file: VOUCH_KEY_<NAME>, a secp256k1 secret that is both
-the identity's Nostr key (its x-only pubkey) and its Ethereum key (its Base address)."""
+the identity's Nostr key (its x-only pubkey) and its Ethereum key (its address on any EVM chain)."""
 import fcntl
 import os
 import re
@@ -40,7 +40,7 @@ def secret(name, make=True):
 
 
 def identity(name, key):
-    """What one key is to the world: its Nostr pubkey, as hex and npub, and its Base address."""
+    """What one key is to the world: its Nostr pubkey, as hex and npub, and its Ethereum address."""
     pub = nostr.pubkey(key)
     return {"name": name, "pubkey": pub, "npub": nostr.npub(pub),
             "address": Account.from_key(key).address}

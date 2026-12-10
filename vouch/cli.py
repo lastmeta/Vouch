@@ -180,7 +180,7 @@ def balance(args):
 
 
 def address(args):
-    """The address named, else the signer's own on Base."""
+    """The address named, else the signer's own."""
     return args.address or keys.identity("", signer(args)[1])["address"]
 
 
@@ -245,7 +245,7 @@ def parser():
     signs.add_argument("--as", dest="who", default=argparse.SUPPRESS, help=argparse.SUPPRESS)
 
     calls.add_parser("whoami", parents=[signs],
-                     help="your identity: its Nostr pubkey (hex, npub) and Base address"
+                     help="your identity: its Nostr pubkey (hex, npub) and Ethereum address"
                      ).set_defaults(run=whoami)
     p = calls.add_parser("ask", parents=[signs], help="what to use to get a thing done, given "
                          "your needs: answered at once from the knowledge base")
@@ -291,7 +291,8 @@ def parser():
 
     # The ledger (ECONOMICS.md): test VOUCH till it reads Vouch.sol
     for name, kind, what in (("stake", ledger.STAKE, "stake VOUCH: it weighs your + on the"
-                              " version a topic no share backs shows"), ("unstake", ledger.UNSTAKE, "take staked VOUCH back")):
+                              " version a topic no share backs shows"),
+                             ("unstake", ledger.UNSTAKE, "take staked VOUCH back")):
         p = calls.add_parser(name, parents=[signs], help=what)
         p.add_argument("amount", help="VOUCH")
         p.set_defaults(run=lambda a, kind=kind: money(a, kind, ledger.staking(micro(a.amount))))
