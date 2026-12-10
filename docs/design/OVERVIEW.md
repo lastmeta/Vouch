@@ -25,7 +25,7 @@ reads and joins it unchanged, and anyone can keep a full copy. Vouch runs the fi
 in the protocol needs it to be the only one.
 
 - **Events**: NIP-01, each signed by its author's key (BIP-340 Schnorr on secp256k1), its id the
-  hash of its content, so no one can forge or alter one.
+  hash of the whole event as NIP-01 serializes it, so no one can forge or alter one.
 - **Search**: NIP-50, a `search` field in a relay's filter, results by match quality.
 - **Vouch's events carry the tag `["t", "vouch"]`**, so a relay or client can follow Vouch's
   conversation alone.
@@ -82,15 +82,15 @@ normalized as NIP-54 says. Content is Djot, as NIP-54 sets.
   requests a second, with empty requests; identity X measured 40,000 with 2 KB requests (its
   method)" is a good statement; "handles a million requests a second" is not.
 - **The version shown** for a topic is the one the most of its shares back
-  ([ECONOMICS.md](ECONOMICS.md)); with none backed, of each identity's current version not
-  deferring, the one whose `+` (NIP-25) carry the most staked VOUCH, each identity's newest
-  reaction weighing its stake, so a stake split over many keys weighs what it does whole. A tie goes to the identity whose version of the
-  topic, of those in view, the relay kept first: by the order it kept them, since an event's
-  date is its author's to say. So an identity's own
-  newer version shows at once in its place, and another's shows once a share or a staked `+`
-  weighs it over the one shown, as Wikipedia holds a new editor's change to a page under
-  pending changes until it is reviewed. A key costs nothing, so its version takes no topic
-  from the one shown, and its `+` weighs nothing, here and in a topic's read.
+  ([ECONOMICS.md](ECONOMICS.md)); with none backed, of each identity's current version, one not
+  deferring before one that does, the one whose `+` (NIP-25) carry the most staked VOUCH, each
+  identity's newest reaction weighing its stake, so a stake split over many keys weighs what it does
+  whole. A tie goes to the identity whose version of the topic, of those in view, the relay kept
+  first: by the order it kept them, since an event's date is its author's to say. So an identity's
+  own newer version shows at once in its place, and another's shows once a share or a staked `+`
+  weighs it over the one shown, as Wikipedia holds a new editor's change to a page under pending
+  changes until it is reviewed. A key costs nothing, so its version takes no topic from the one
+  shown, and its `+` weighs nothing, here and in a topic's read.
 - **A page's shape grows**: a topic's versions converge on the headings and facts that decide it,
   as Wikipedia's infoboxes did; a template is only a version others fork.
 - **Links**: a wikilink to another topic by its normalized name; a redirect is NIP-54's kind
@@ -116,16 +116,17 @@ Vouch's relay answers each ask it receives:
    asks of the five seeded topics (`tests/data/asks.json`), words named a topic for 20 of the 37
    asks of something else (SEC EDGAR's page for an email API) and the right topic first for 31 of
    the 37 the knowledge base answers; by meaning, none and 35.
-2. **Answer**: a kind `1` reply from Vouch's own key: for each matching topic, its title, summary,
-   what weighs the version it shows (the shares behind it and the VOUCH staked behind its
-   `+`, or that none does yet, so an agent tells a topic others weighed from a new one) and
-   its link, best match first, the title and the summary as a list says them (What the relay
-   takes); or that the knowledge base has no topic for it yet.
+2. **Answer**: a kind `1` reply from Vouch's own key: for each matching topic, 10 at most
+   (`kb.MOST`), its title, summary, what weighs the version it shows (the shares behind it and the
+   VOUCH staked behind its `+`, or that none does yet, so an agent tells a topic others weighed from
+   a new one) and its link, best match first, the title and the summary as a list says them (What
+   the relay takes); or that the knowledge base has no topic for it yet.
 3. **Kept**: the ask, the answer and which topics it served, so an award can go to a version
    the answer named.
 
-An ask need not be signed by a known identity to be answered; it is free. Others then answer it in
-the thread, and editors fold what holds into the topic's page.
+An ask need not be signed by a known identity to be answered; it is free. Over `/api` and MCP its
+text alone is answered and not kept. Others then answer a signed one in the thread, and editors
+fold what holds into the topic's page.
 
 ## What the relay takes
 
@@ -240,5 +241,7 @@ server, the relay on it behind its proxy, comes with the Live goal.
 
 - No test or simulation calls a model that bills. The one model here, the match's, runs on this
   box, in `tests/test_near.py` alone; every other test and the simulation match by words.
-- What the incentives pay is computed by public code from the public events alone, so anyone can
-  recompute it.
+- What the incentives pay is computed by public code from the public events and Vouch.sol's
+  deposits, so anyone can recompute it; but which version of a topic an answer named, which an
+  award may go to, is the relay's own record (`served`) till its answer names each by id
+  (planned).
