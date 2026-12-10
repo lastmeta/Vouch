@@ -63,18 +63,25 @@ def whole_json(path, tries=5):
 def backup(path, now=None):
     """The events (SQLite's online backup, whole while Vouch writes) in backups/<UTC time>/
     beside them, the newest KEEP (VOUCH_KEEP) kept, with vouch-chain's state (chain.json beside
-    the events) where there is one. A file there is backed up as it is, never migrated first, so a
-    change that migrates is undone from it; none there is made first, so a first start has its
-    backup too."""
+    the events) where there is one. It is written in backups/.part-<UTC time>/, a name nothing
+    takes for a backup, and named so once whole; one that fails is removed. A file there is
+    backed up as it is, never migrated first, so a change that migrates is undone from it; none
+    there is made first, so a first start has its backup too."""
     if not path.exists():
         db.init(path)
     dest = backups(path) / stamp(time.time() if now is None else now)
-    dest.mkdir(parents=True)
-    src, out = sqlite3.connect(path), sqlite3.connect(dest / path.name)
-    src.backup(out)
-    out.close(), src.close()
-    if (state := path.with_name(CHAIN_STATE)).exists():
-        (dest / CHAIN_STATE).write_text(whole_json(state))
+    part = dest.with_name(f".part-{dest.name}")
+    part.mkdir(parents=True)
+    try:
+        src, out = sqlite3.connect(path), sqlite3.connect(part / path.name)
+        src.backup(out)
+        out.close(), src.close()
+        if (state := path.with_name(CHAIN_STATE)).exists():
+            (part / CHAIN_STATE).write_text(whole_json(state))
+        part.rename(dest)
+    except BaseException:
+        shutil.rmtree(part)
+        raise
     for _, old in made_backups(path)[:-int(os.environ.get("VOUCH_KEEP") or KEEP)]:
         shutil.rmtree(old)
     return dest

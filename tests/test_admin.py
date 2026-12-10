@@ -53,6 +53,18 @@ def test_a_backup_holds_the_events_as_they_were(index, ann):
     assert events(dest / "events.db") == 1 and events(index) == 2
 
 
+def test_a_backup_that_fails_is_removed_so_the_newest_is_still_whole(index):
+    """A backup the disk fills under (each file capped here at 16 KB, a store far more) leaves no
+    folder that check, the rotation, pull-backups.sh or a restore would take for a backup."""
+    whole = admin.backup(index, now=T)
+    failed = subprocess.run([sys.executable, "-c", "import resource, sys\n"
+                             "from vouch import admin\n"
+                             "resource.setrlimit(resource.RLIMIT_FSIZE, (1 << 14, 1 << 14))\n"
+                             "sys.exit(admin.main(['backup']))"], cwd=REPO, capture_output=True)
+    assert failed.returncode == 1
+    assert [p.name for p in (index.parent / "backups").iterdir()] == [whole.name]
+
+
 def test_the_first_start_makes_the_events_file_and_backs_it_up(index):
     dest = admin.backup(index, now=T)
     assert events(index) == 0 and events(dest / "events.db") == 0
