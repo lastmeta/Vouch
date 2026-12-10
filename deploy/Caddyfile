@@ -1,0 +1,10 @@
+# HTTPS for Vouch (Let's Encrypt, by Caddy) on VOUCH_DOMAIN, from /root/vouch/.env: its relay over
+# WebSocket at /, /api and /mcp, all one app; www sent to it.
+{$VOUCH_DOMAIN} {
+	encode gzip
+	reverse_proxy web:8790
+}
+
+www.{$VOUCH_DOMAIN} {
+	redir https://{$VOUCH_DOMAIN}{uri} permanent
+}

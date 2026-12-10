@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# Once, on a fresh Ubuntu 24.04 box, as root (RUNBOOK.md, "A new box"): Docker, 2 GB of swap, the
+# firewall (ssh, 80, 443), Vouch's data folder and /root/vouch/.env with its domain and Vouch's
+# key. The key comes first on stdin, the dev box key file's line, which bash runs as the assignment
+# it is, so it is never in argv, git or a log; it signs the seeded topics, so the server's is the
+# dev box's (keys.NO_VOUCH: the relay never makes one). Run again, it changes only what is missing.
+# From the repository root:
+#
+#     { grep '^VOUCH_KEY_VOUCH=' ~/.config/agent-keys/keys.env; cat deploy/setup.sh; } | deploy/box.sh "bash -s <domain>"
+set -euo pipefail
+domain=${1:?usage: setup.sh <domain>}
+command -v docker >/dev/null || curl -fsSL https://get.docker.com | sh
+if [ ! -e /swapfile ]; then
+  fallocate -l 2G /swapfile && chmod 600 /swapfile && mkswap -q /swapfile && swapon /swapfile
+  echo '/swapfile none swap sw 0 0' >> /etc/fstab
+fi
+ufw allow OpenSSH >/dev/null && ufw allow 80/tcp >/dev/null && ufw allow 443 >/dev/null
+ufw --force enable >/dev/null
+mkdir -p /root/vouch
+install -d -o 1000 -g 1000 /shared/vouch
+if [ ! -e /root/vouch/.env ]; then
+  [[ ${VOUCH_KEY_VOUCH:-} =~ ^0x[0-9a-f]{64}$ ]] \
+    || { echo "!! no Vouch key before the script on stdin (its header)" >&2; exit 1; }
+  (umask 077; cat > /root/vouch/.env <<ENV
+# /root/vouch/.env (RUNBOOK.md): ship.sh sets TAG; the rest is set here once
+TAG=
+VOUCH_DOMAIN=$domain
+VOUCH_KEY_VOUCH=$VOUCH_KEY_VOUCH
+ENV
+  )
+fi
+echo "set up: $(docker --version), swap $(swapon --show=SIZE --noheadings), ufw $(ufw status | head -1)"

@@ -1,0 +1,101 @@
+# Vouch on its server
+
+Vouch's production: its relay on our own server under a domain, neither chosen yet (The box,
+below). The pattern is Lit's (`/code/lit/deploy/RUNBOOK.md`): the commit's source shipped and built
+on the box, its image tagged by the commit, what ran before kept for a rollback, the box's host key
+pinned, a live check after every ship, HTTPS by Caddy.
+
+    compose.yml    -> /root/vouch/compose.yml   (ship.sh copies it)
+    Caddyfile      -> /root/vouch/Caddyfile     (ship.sh copies it)
+    up.sh          -> /root/vouch/up.sh         (ship.sh copies it: up, Caddy reloaded, the relay
+                                                waited for)
+    setup.sh       -> /root/vouch/.env, once    (Vouch's key sent there, never in git)
+
+`caddy` (80, 443) proxies to `web` (the relay, `python -m vouch.server`, uid 1000) on the compose
+network, whose subnet is fixed so the relay believes the address Caddy forwards and no other
+(`FORWARDED_ALLOW_IPS`, `server.settings`). `backup` makes a backup each day. Data is in
+`/shared/vouch`, the dev box's path, so the relay's config is the same as there: the events
+(`events.db`), their backups and the match's model, 67 MB, downloaded from Hugging Face at web's
+first start before it serves (`near.model()`), so no step copies it and it comes over the
+server's link, not the dev box's capped one. No contract is named, so the ledger is test VOUCH.
+
+## The box
+
+None yet: the server and its domain are asked of prime (the vouch owner's tree, Live). `box.sh`
+reaches the box `known_hosts` pins, empty till then.
+
+## A new box
+
+Ubuntu 24.04, this box's ssh key on root. Pin its host key, then set it up, Vouch's key sent first
+on ssh's stdin (setup.sh's header), and point the domain's records at it (DNS, below):
+
+    ssh-keyscan -t ed25519 <ip> > deploy/known_hosts   # check it against the droplet's console
+    { grep '^VOUCH_KEY_VOUCH=' ~/.config/agent-keys/keys.env; cat deploy/setup.sh; } | deploy/box.sh "bash -s <domain>"
+
+The relay starts from the dev box's events, which Vouch's key signs: ship, then put the newest
+backup on it as Backups says for a box lost.
+
+## Ship
+
+From any checkout of Vouch, the commit pushed first (origin/main by default):
+
+    deploy/ship.sh [commit]
+
+It builds `vouch-web:<tag>`; keeps `.env`, `compose.yml` and `Caddyfile` in
+`/root/vouch/before-<tag>/`; moves `.env`'s TAG; brings the stack up; reloads Caddy on the
+Caddyfile, which keeps the last one if the new one is bad; waits for the relay's NIP-11 document;
+keeps the newest 5 images and `before-<tag>/` (a rollback needs the newest) and removes the rest,
+with dangling images and build cache unused for a day; then check-live.sh. The web container
+makes a backup each time it starts, before the relay.
+
+## After every ship
+
+    deploy/check-live.sh [tag]
+
+The NIP-11 document over HTTPS on the domain, http and www sent there, a REQ over wss answered to
+its EOSE, `/api/ask` answering, `/mcp` listing its tools, the tag on the box, the box's disk under
+80% full, and `vouch.admin check` in web quiet. ✓ or ✗ each, exit 1 on any ✗. The vouch owner's
+daily CHECK runs it with `-q`.
+
+## If a check fails
+
+Put back what ran before the tag, then check-live again:
+
+    deploy/box.sh "cd /root/vouch && bash -s <failed tag>" < deploy/rollback.sh
+
+A ship that changed the events (a migration) and must be undone with them: stop web, restore the
+backup it made as it started (`vouch.admin restore`), roll back:
+
+    deploy/box.sh "cd /root/vouch && docker compose stop web && docker compose run --rm -T web python -m vouch.admin restore <backup>"
+
+## Secrets
+
+`/root/vouch/.env` (mode 600), made by setup.sh: `VOUCH_KEY_VOUCH`, Vouch's key, the dev box's,
+which signs its answers and the seeded topics; without it the relay refuses to start
+(`keys.NO_VOUCH`). Edit it on the box; a ship keeps all but TAG. A change takes effect at `docker
+compose up -d web`.
+
+## DNS
+
+The domain and `www.` are A records to the box; Caddy gets and renews the certificates itself once
+they resolve. The records' tool comes with the domain.
+
+## Backups
+
+The box keeps its newest 30 in `/shared/vouch/backups` (`admin.KEEP`), one each day and one at
+each start of web. Off the box, the vouch owner's daily CHECK pulls each new one into the dev box's
+`/shared/vouch-live/backups`, the newest 30 kept, and says when the newest there is over 26 hours
+old:
+
+    deploy/pull-backups.sh
+
+The box lost: a new one (A new box), shipped, then the newest backup put back on it and restored:
+
+    tar -C /shared/vouch-live/backups -cz <backup> | deploy/box.sh "tar -xz -C /shared/vouch/backups"
+    deploy/box.sh "cd /root/vouch && docker compose stop web && docker compose run --rm -T web python -m vouch.admin restore <backup> && docker compose up -d web"
+
+## Operations
+
+    deploy/box.sh "cd /root/vouch && docker compose ps"
+    deploy/box.sh "cd /root/vouch && docker compose logs --tail 50 web"
+    deploy/box.sh "ls /shared/vouch/backups"

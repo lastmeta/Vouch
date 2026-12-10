@@ -59,5 +59,7 @@ keeps no issues list.
 - Check: `.venv/bin/python -m vouch.admin check` (a REQ over WebSocket answered to its EOSE, a
   backup within a day, and where the relay reads Vouch.sol, its root the ledger at the last day's
   end, asked of the relay's `owed`) prints each problem on a line, nothing when all is well.
+- Production: none yet. Its server's deploy is `deploy/`, as Lit's (`deploy/RUNBOOK.md`): a commit
+  shipped with `deploy/ship.sh`, which ends with `deploy/check-live.sh`.
 - Test: `.venv/bin/pytest -q`; no test or simulation calls a model that bills (the match's model
   runs here, in `tests/test_near.py`). OVERVIEW.md says what is built and what is planned.
