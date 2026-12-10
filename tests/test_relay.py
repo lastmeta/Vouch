@@ -47,8 +47,8 @@ def behind(freely, monkeypatch):
 @pytest.fixture
 def unread(tmp_path):
     """A connection to a relay, the sockets between them holding little, so what it does not
-    read waits in the relay, and another to the same relay; named after what sets the relay's
-    bounds."""
+    read waits in the relay, another to the same relay, and the relay served; named after what
+    sets the relay's bounds."""
     listening, reading = socket.socket(), socket.socket()
     listening.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 4096)  # each it accepts, as small
     listening.bind(("127.0.0.1", 0))
@@ -56,7 +56,7 @@ def unread(tmp_path):
     reading.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4096)
     reading.connect(("127.0.0.1", vouch.port))
     slow, other = vouch.ws(sock=reading, max_queue=1, compression=None), vouch.ws()
-    yield slow, other
+    yield slow, other, vouch
     slow.close(), other.close()
     vouch.stop()
 
@@ -592,37 +592,20 @@ def test_the_relay_holds_so_many_websockets_at_once_whoever_opened_them(
     each holds of the relay's memory, about 30 KB idle and a page of stored events read by no
     one, and of every kept event's time, which is looked up in its filters, so both grew with
     the addresses that opened one. The relay now holds OPEN at once, every address's together
-    (OVERVIEW.md, "What the relay takes"): one more is refused as its upgrade comes, HTTP 429
-    (rate-limited:), from an address that holds fewer than its own or none, and an address
-    that holds its own is told that, where it was HTTP 403 and no word of why. None held is
-    ended for it: each is served on, a call waits on none of them, and a place is free once
-    one closes."""
+    (OVERVIEW.md, "What the relay takes"): with no address holding two more than the one that
+    comes, one more is refused as its upgrade comes, HTTP 429 (rate-limited:), where it was
+    HTTP 403 and no word of why. Each held is served on, a call waits on none of them, and a
+    place is free once one closes."""
     monkeypatch.setattr(relay, "CONNECTIONS", 2)
     monkeypatch.setattr(relay, "OPEN", 3)
     vouch, held = Served(tmp_path / "events.db"), []
-
-    def opened(source):
-        """A WebSocket from the address source."""
-        s = socket.socket()
-        s.bind((source, 0))
-        s.connect(("127.0.0.1", vouch.port))
-        held.append(vouch.ws(sock=s))
-
-    def refused(source):
-        """Why a WebSocket from the address source is refused: HTTP 429, again in a second."""
-        with pytest.raises(InvalidStatus) as e:
-            opened(source)
-        said = e.value.response
-        assert (said.status_code, said.headers["retry-after"]) == (429, "1")
-        return json.loads(said.body)["error"]
+    opened, refused = websockets(vouch, held)
     try:
-        for source in ("127.0.0.2", "127.0.0.2", "127.0.0.3"):
+        for source in ("127.0.0.2", "127.0.0.3", "127.0.0.4"):
             opened(source)
         full = ("rate-limited: Vouch has 3 WebSockets at once, every address's together: again"
                 " once one ends")
-        assert refused("127.0.0.3") == refused("127.0.0.4") == refused("127.0.0.1") == full
-        assert refused("127.0.0.2") == ("rate-limited: an address has 2 WebSockets at once:"
-                                        " again once one ends")
+        assert refused("127.0.0.3") == refused("127.0.0.5") == refused("127.0.0.1") == full
         e = ann.sign(1, "kept with every WebSocket held")
         assert held[0].publish(e)[2] is True and held[2].req("s", {}) == [e]
         asked = urllib.request.Request(f"{vouch.url}/api/search", b'{"query": "held"}')
@@ -630,7 +613,7 @@ def test_the_relay_holds_so_many_websockets_at_once_whoever_opened_them(
         held.pop().close()
         for _ in range(100):  # once the relay has seen it close
             try:
-                opened("127.0.0.4")
+                opened("127.0.0.5")
                 break
             except InvalidStatus:
                 time.sleep(0.05)
@@ -640,6 +623,112 @@ def test_the_relay_holds_so_many_websockets_at_once_whoever_opened_them(
         for c in held:
             c.close()
         vouch.stop()
+
+
+def websockets(vouch, held):
+    """(opened, refused) of a relay's WebSockets: opened(source) one from the address source,
+    kept in held; refused(source) why one is refused, HTTP 429, again in a second."""
+    def opened(source):
+        s = socket.socket()
+        s.bind((source, 0))
+        s.connect(("127.0.0.1", vouch.port))
+        held.append(c := vouch.ws(sock=s))
+        return c
+
+    def refused(source):
+        with pytest.raises(InvalidStatus) as e:
+            opened(source)
+        said = e.value.response
+        assert (said.status_code, said.headers["retry-after"]) == (429, "1")
+        return json.loads(said.body)["error"]
+    return opened, refused
+
+
+def test_with_every_websocket_held_the_address_holding_most_gives_its_longest_silent_up(
+        tmp_path, monkeypatch, turn, ann):
+    """With the relay's OPEN held none was ended for one more, so ten addresses with ten idle
+    WebSockets each kept every other address's off the relay for as long as they liked. Now
+    one held gives way to the one that comes, as the asks' turn does (Turn: the newest of the
+    longest line is refused): while an address holds two more than the one that comes, of
+    those holding the most the WebSocket whose client has gone longest without a message is
+    told why by a NOTICE and closed 1013, Try Again Later (RFC 6455), and one the relay is
+    making something for, an ask in its turn, is never ended. An address that would then hold
+    as many as the most is refused as before, so addresses holding one each end no one's."""
+    monkeypatch.setattr(relay, "CONNECTIONS", 3)
+    monkeypatch.setattr(relay, "OPEN", 4)
+    vouch, held = Served(tmp_path / "events.db"), []
+    opened, refused = websockets(vouch, held)
+    gave = ["NOTICE", "rate-limited: Vouch has 4 WebSockets at once, every address's together,"
+            " and this one gave its place to one that came: its address held the most and it"
+            " had gone longest without a message: again once one ends"]
+
+    def ended(c):
+        """Whether c was told it gave its place up, then closed 1013."""
+        assert c.read() == gave
+        with pytest.raises(ConnectionClosed) as e:
+            c.read()
+        return e.value.rcvd.code == 1013
+    try:
+        a, b, c = (opened("127.0.0.2") for _ in range(3))
+        d = opened("127.0.0.3")
+        ask = ann.ask("what sends email")
+        b.send("EVENT", ask)
+        assert turn.reading.wait(5)  # b's ask in its turn: the longest silent, being made
+        assert a.req("a", {"kinds": [0]}) == [] and c.req("c", {"kinds": [0]}) == []
+        assert refused("127.0.0.2") == ("rate-limited: an address has 3 WebSockets at once:"
+                                        " again once one ends")
+        e = opened("127.0.0.3")
+        assert ended(a)
+        turn.go.set()
+        assert b.read() == ["OK", ask["id"], True, ""]
+        f = opened("127.0.0.4")  # 127.0.0.2 and .3 hold 2 each: d silent longest
+        assert ended(d)
+        g = opened("127.0.0.5")  # 127.0.0.2 holds 2, b silent since its ask
+        assert ended(b)
+        full = ("rate-limited: Vouch has 4 WebSockets at once, every address's together: again"
+                " once one ends")
+        assert refused("127.0.0.6") == refused("127.0.0.3") == full
+        for k, s in enumerate((c, e, f, g)):
+            assert s.req(f"s{k}", {"kinds": [0]}) == []
+    finally:
+        for s in held:
+            s.close()
+        vouch.stop()
+
+
+@pytest.fixture
+def two(monkeypatch):
+    """The relay holds 2 WebSockets at once; named before unread, so set before it starts."""
+    monkeypatch.setattr(relay, "OPEN", 2)
+
+
+def test_a_websocket_whose_reader_left_its_sends_waiting_gives_its_place_up_unwaited_for(
+        freely, two, unread, ann):
+    """One that gives its place up is sent its NOTICE and close only if its socket takes them
+    at once: one that does not read, its sends waiting, is not waited for, or its task would
+    wait on for as long as its client likes, holding no place. Its connection is uvicorn's to
+    close once the relay is done with it."""
+    slow, other, vouch = unread
+    made = [big(ann, n) for n in range(24)]
+    for e in made:
+        assert other.publish(e)[2] is True
+    slow.send("REQ", "s", {"authors": [ann.pubkey]})
+    time.sleep(0.3)  # its stored events sent till its sockets hold no more, read by no one
+    assert other.req("o", {"kinds": [0]}) == []  # other heard since: slow the longest silent
+    tasks = vouch.server.server_state.tasks  # uvicorn's, one a connection the app serves
+    assert len(tasks) == 2
+    s = socket.socket()
+    s.bind(("127.0.0.2", 0))
+    s.connect(("127.0.0.1", vouch.port))
+    new = vouch.ws(sock=s)
+    try:
+        for _ in range(100):  # till slow's task has ended, the new one's begun
+            if len(tasks) == 2:
+                break
+            time.sleep(0.05)
+        assert len(tasks) == 2 and new.req("n", {"kinds": [1], "limit": 1}) == made[-1:]
+    finally:
+        new.close()
 
 
 @pytest.fixture
@@ -1176,7 +1265,7 @@ def test_a_store_from_before_its_stakes_were_kept_shows_what_the_staked_reacted_
 def test_a_subscriber_that_does_not_read_is_let_go_past_its_unsent_bytes(behind, unread, ann):
     """New events are kept for a subscriber till UNSENT bytes of them wait, then dropped and its
     subscriptions ended, which it reads once it reads on; it stays connected and may REQ again."""
-    slow, other = unread
+    slow, other, _ = unread
     assert slow.req("live", {"kinds": [1]}) == []
     made = [big(ann, n) for n in range(12)]
     for e in made:
@@ -1202,7 +1291,7 @@ def test_a_reqs_stored_events_are_read_a_page_at_a_time_as_their_reader_takes_th
     reader has taken the one before: a connection that does not read holds one page, where it
     held each filter's whole, 500 events of 128 KB. Each reaches it whole and in its filter's
     order, a search's best first, none twice across the REQ's filters."""
-    slow, other = unread
+    slow, other, _ = unread
     made = [big(ann, n, "needle " * (n // 2 + 1) if n % 2 == 0 else "") for n in range(24)]
     for e in made:
         assert other.publish(e)[2] is True

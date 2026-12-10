@@ -8,7 +8,8 @@ vouch.near) is given, each version a topic comes to show then given its vector i
 relay's own (Relay.weigh), else by words alone. One Relay serves every connection, the
 WebSocket's and the JSON API's, and bounds what one address takes of it, and the asks and the
 WebSockets it holds, the HTTP calls it has answered at once and what its store's file grows by,
-every address's together (OVERVIEW.md, "What the relay takes")."""
+every address's together, a WebSocket held giving way to one that comes (Relay.give_way)
+(OVERVIEW.md, "What the relay takes")."""
 import asyncio
 import collections
 import contextlib
@@ -58,6 +59,8 @@ OPEN = 100  # WebSockets the relay holds at once, every address's together, a co
 # calls', which wait on none of them: read by no one, each waits with a page of stored events,
 # 173 MB of the relay's memory the 100 here, and each is a kept event's time, looked up in its
 # filters on the event loop, 55 to 66 ms the 100 at their 200
+TRY_AGAIN = 1013  # the close code of a WebSocket that gave its place up: RFC 6455's registry,
+# "Try Again Later"
 ASKS = 12  # asks the relay holds at once, every address's together, one in its turn and the rest
 # waiting for it, each in its address's line (Turn), and a version waiting for its vector in the
 # relay's own (OWN): an address's first is answered within 12 turns, 11 asks' and at most one
@@ -226,7 +229,7 @@ class Relay:
     def __init__(self, path, secret, chain=None, near=None):
         self.path, self.secret, self.chain, self.near = path, secret, chain, near
         self.pubkey = nostr.pubkey(secret)
-        self.listeners = set()
+        self.listeners = set()  # each WebSocket held (Connection), once accepted
         self.writes, self.calls = Buckets("events", *WRITES), Buckets("requests", *CALLS)
         self.growth = Buckets("bytes", *GROWTH)  # ALL's alone: the relay's own
         self.open, self.answered = Held("WebSockets", OPEN), Held("calls answered", ANSWERED)
@@ -430,28 +433,59 @@ class Relay:
         return await run_in_threadpool(go)
 
     async def serve(self, ws):
-        """One client's WebSocket, till it closes; one past its address's CONNECTIONS or the
-        relay's OPEN is refused as its upgrade comes (again), and none held is ended for it."""
+        """One client's WebSocket, till it closes or gives its place up (give_way); one past
+        its address's CONNECTIONS, or the relay's OPEN with none held giving way, is refused as
+        its upgrade comes (again)."""
         who = ws.client and address(ws.client.host)
-        if why := self.open.take(who):
+        if why := self.open.take(who, functools.partial(self.give_way, who)):
             return await ws.send_denial_response(again(why))
         client.set(who)
-        conn = Connection(self, ws)
+        conn = Connection(self, ws, who, asyncio.current_task())
         sender = asyncio.create_task(conn.drain())
         try:
             await ws.accept()
             self.listeners.add(conn)
-            while True:
-                message = await ws.receive()
-                if message["type"] == "websocket.disconnect":
-                    break
+            while (message := await conn.wait(ws.receive))["type"] != "websocket.disconnect":
+                conn.heard = time.monotonic()
                 await conn.handle(message.get("text"))
         except WebSocketDisconnect:
             pass
+        except asyncio.CancelledError:
+            if not conn.gave:  # ended by its server, not for its place
+                raise
+            asyncio.current_task().uncancel()
+            sender.cancel()
+            await conn.leave(f"rate-limited: Vouch has {self.open.most} WebSockets at once, every"
+                             " address's together, and this one gave its place to one that"
+                             " came: its address held the most and it had gone longest without"
+                             " a message: again once one ends")
         finally:
             self.listeners.discard(conn)
             sender.cancel()
-            self.open.give(who)
+            if not conn.gave:
+                self.open.give(who)
+
+    def give_way(self, who):
+        """With the OPEN held, one gives its place to a WebSocket of the address who, as the
+        asks' turn has the newest of the longest line refused (Turn): of the addresses holding
+        the most, while that is two more than who holds, so who would still hold fewer, the
+        one whose client has gone longest without a message, of those waiting on their client
+        (Connection.wait): whether one did. Its task is cancelled where it waits (serve). One
+        the relay is making something for, on a thread or in the asks' turn, is never ended,
+        as a call's place is never taken while it is made (server.Bounded.give_way)."""
+        now = self.open.now
+        most = max((n for a, n in now.items() if a not in (who, None)), default=0)
+        if most < now[who] + 2:
+            return False
+        if not (waiting := [c for c in self.listeners
+                            if c.waits and c.who is not None and now[c.who] == most]):
+            return False
+        conn = min(waiting, key=lambda c: c.heard)
+        conn.gave = True
+        self.listeners.discard(conn)
+        self.open.give(conn.who)
+        conn.task.cancel()
+        return True
 
 
 class New:
@@ -479,16 +513,37 @@ class Subscription(collections.namedtuple("Subscription", "filters bytes")):
 
 
 class Connection:
-    def __init__(self, relay, ws):
-        self.relay, self.ws = relay, ws
+    def __init__(self, relay, ws, who=None, task=None):
+        self.relay, self.ws, self.who, self.task = relay, ws, who, task  # its address, its task
         self.subs = {}  # each subscription's Subscription
         self.queue = asyncio.Queue()  # what cannot wait on its reader, each message in parts,
         self.unsent = 0  # and their bytes
+        self.heard = time.monotonic()  # when its client's last message came, or it opened
+        self.waits = False  # whether its task waits on its client now (wait)
+        self.gave = False  # whether it gave its place up (Relay.give_way)
+
+    async def wait(self, what, *args):
+        """what(*args), awaited as its task's wait on its client: for a message, or for room
+        to send one."""
+        self.waits = True
+        try:
+            return await what(*args)
+        finally:
+            self.waits = False
 
     async def say(self, *message):
         """An answer to what it sent, as fast as it reads: a REQ's stored events reach a slow
         reader whole, and one that does not read is heard no further."""
-        await self.ws.send_text(json.dumps(list(message), ensure_ascii=False))
+        await self.wait(self.ws.send_text, json.dumps(list(message), ensure_ascii=False))
+
+    async def leave(self, why):
+        """A NOTICE of why and a close, TRY_AGAIN, sent as it gives its place up, if its socket
+        takes them at once: asyncio.timeout(0) ends only what waits, so one that does not read
+        is not waited for, and uvicorn closes it as the relay is done with it."""
+        with contextlib.suppress(TimeoutError, WebSocketDisconnect):
+            async with asyncio.timeout(0):
+                await self.ws.send_text(json.dumps(["NOTICE", why]))
+                await self.ws.close(TRY_AGAIN, "rate-limited: gave its place to one that came")
 
     def queue_up(self, *parts):
         """A message that cannot wait on its reader, its JSON in parts: sent by drain, counted in

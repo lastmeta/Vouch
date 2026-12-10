@@ -143,7 +143,7 @@ bounds (`limitation`) and a refusal says why by NIP-01's prefix.
 | Growth | the relay's own bucket of its store's file's growth: 12 MB, 400 KB back a minute | `relay.GROWTH` | `rate-limited:`, the seconds till | nginx's example, a server's beside an address's |
 | Reserve | the last 1.2 MB of it, for identities with a stake | `relay.RESERVE` | a free key's `rate-limited:` | PostgreSQL's `superuser_reserved_connections` |
 | Requests | 60 an address, one back a second: each WebSocket message, each HTTP call | `relay.CALLS` | `rate-limited:`; HTTP 429, `Retry-After` | a token bucket |
-| WebSockets | 10 an address, 100 in all, a count apart from the calls', so `/api` and `/mcp` answer on | `relay.CONNECTIONS`, `relay.OPEN` | HTTP 429 at the upgrade, `Retry-After` | nginx's `limit_conn`, `perserver 100` |
+| WebSockets | 10 an address, 100 in all, a count apart from the calls', so `/api` and `/mcp` answer on | `relay.CONNECTIONS`, `relay.OPEN` | HTTP 429 at the upgrade, `Retry-After`, or one held gives way, `NOTICE` and closed 1013 | nginx's `limit_conn`, `perserver 100`; RFC 970's fair queuing |
 | HTTP calls | 10 an address answered at once, 100 in all, each till its reader has taken its answer | `relay.CONNECTIONS`, `relay.ANSWERED` | HTTP 429, or one held gives way, HTTP 408 | nginx's `limit_conn`; RFC 4987's backlog |
 | Subscriptions | 20 a connection | `relay.MAX_SUBS` | `CLOSED` `error:` | NIP-11's `max_subscriptions` |
 | Filters | 10 a `REQ` | `relay.MAX_FILTERS` | `CLOSED` `invalid:` | |
@@ -166,10 +166,13 @@ bounds (`limitation`) and a refusal says why by NIP-01's prefix.
 - **Reserve**: a free key's event is kept while the bucket holds more than `RESERVE`, a staked
   identity's while it holds anything, so with addresses enough to take the rest, an identity
   with a stake still writes. An event refused still takes its address's events.
-- **Who gives way**: with the 100 WebSockets held none is ended, since an open one that says
-  nothing is a subscriber waiting, and ending the oldest would have subscribers end each other.
-  With the 100 calls held, the one longest waiting on its client gives way (its body not come,
-  HTTP 408; its answer not taken, closed); one the relay is making never does.
+- **Who gives way**: with the 100 WebSockets held, while an address holds two more than the
+  one that comes, of those holding the most the one whose client has gone longest without a
+  message gives way (a `NOTICE`, then closed 1013, Try Again Later), as the asks' turn refuses
+  the newest of the longest line: so a few addresses do not keep the rest off, and addresses
+  holding one each end no one's. With the 100 calls held, the one longest waiting on its client gives way (its body not come,
+  HTTP 408; its answer not taken, closed); one the relay is making never does, nor
+  a WebSocket it is making something for.
 - **The asks' turn** goes round the lines, an address's or a staked identity's own wherever it
   sends from, to the first of each, a new line last. With 12 held the newest of the longest line
   is refused, a free one's before a staked one's, then the one whose turn comes last. A signed
@@ -198,7 +201,7 @@ bounds (`limitation`) and a refusal says why by NIP-01's prefix.
 - **Planned**: an `owed` call's ledger one of those the relay carries (Chain's Owed of the
   carried); a bound on one identity with a stake sending from many addresses, which takes the
   reserve too (Chain's Reserve shared); the reverse proxy's write timeout, for what uvicorn
-  holds once a call is answered or has given way (Live's Deploy).
+  holds once a call is answered or a call or a WebSocket has given way (Live's Deploy).
 
 ## Where it runs
 
