@@ -320,7 +320,7 @@ def test_words_and_link_targets_are_read_as_the_regexes_read_them():
     20,000 longer ones."""
     def words(text):
         text = re.sub(r"\S+:\S+", " ", text.lower())
-        return list(dict.fromkeys(w for w in re.findall(r"\w+", text) if w not in store.STOP))
+        return list(dict.fromkeys(w for w in re.findall(r"[^\W_]+", text) if w not in store.STOP))
     linked = re.compile(r"\]\([^)\s]*\)|^\[[^\]\n]+\]:[ \t]*\S+[ \t]*$", re.M)
     rng = random.Random(0)
     for was, now, few, most, many in (
