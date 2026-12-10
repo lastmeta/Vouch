@@ -91,9 +91,10 @@ def match(c, text, near=None):
     with its count; its length and the totals), with Lucene's IDF, which stays above zero where
     FTS5's own bm25 sets a word in over half the topics to nearly nothing, so a small knowledge
     base of related topics ranked by noise. Then by meaning, as the relay does (relay.match):
-    near (near.named) keeps, of the CONSIDERED best by words, those near the ask in meaning,
-    nearest first, each one's score its nearness. With no near (a test, the simulation, whose
-    words are made up), words alone: those scoring at least RELEVANT of the best's."""
+    near (near.named) keeps, of the CONSIDERED best by words, those whose vector is kept and
+    near the ask in meaning, nearest first, each one's score its nearness. With no near (a test,
+    the simulation, whose words are made up), words alone: those scoring at least RELEVANT of
+    the best's."""
     if not (said := store.stems(c, " ".join(store.words(text)))):
         return []
     tf = {}  # a shown version's row -> term -> column -> count

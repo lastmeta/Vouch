@@ -3,18 +3,22 @@ sentence-embedding model run on this box (fastembed's default, BAAI/bge-small-en
 on the CPU). It is the second stage search engines put after BM25: words find the candidates
 (kb.match), meaning says which of them the ask is about, since no count of shared words tells an
 ask a page answers from one that only shares its common words. A version's vector is made once,
-by the first ask that weighs it (about a second), and kept in the store by its id and the
-model's name; the model's files, 67 MB downloaded once, are kept in /shared/vouch/models
-(VOUCH_MODELS when set), whatever store is served, so a throwaway one downloads none. What an
-ask takes of the model is bounded (OVERVIEW.md, "What the relay takes"): it reads an ask's
-first ASK tokens, and the relay matches one ask at a time (relay.match)."""
+as its topic comes to show it, in a line of the relay's own in the asks' turn
+(relay.Relay.weigh), and kept in the store by its id and the model's name; an ask weighs the
+versions whose vector is kept alone, so its turn is its own embedding, and one still waiting is
+named by meaning once its vector is made, as a search engine's new page is found once its index
+is next refreshed (Lucene's near-real-time reader). The model's files, 67 MB downloaded once,
+are kept in /shared/vouch/models (VOUCH_MODELS when set), whatever store is served, so a
+throwaway one downloads none. What an ask takes of the model is bounded (OVERVIEW.md, "What the
+relay takes"): it reads an ask's first ASK tokens, and the relay matches one ask at a time
+(relay.match)."""
 import os
 import threading
 from pathlib import Path
 
 import numpy as np
 
-from vouch import nostr
+from vouch import nostr, store
 
 MODEL = "BAAI/bge-small-en-v1.5"
 NEAR = 0.64  # a topic is named when its nearness to the ask is at least this, of this model's
@@ -62,35 +66,49 @@ def embed(text, ask=False):
     return next(iter(made)).astype(np.float32)
 
 
-def vector(c, version, made):
-    """A version's vector: its title, summary and content as one passage; as the store keeps
-    it, else made here and put in made by the version's id, to be kept (keep)."""
-    row = c.execute("select vector from vectors where event = ? and model = ?",
-                    (version["id"], MODEL)).fetchone()
-    if row:
-        return np.frombuffer(row["vector"], dtype=np.float32)
-    made[version["id"]] = embed(
-        f"{nostr.tag(version, 'title') or nostr.tag(version, 'd') or ''}:"
-        f" {nostr.tag(version, 'summary') or ''}\n\n{version['content']}")
-    return made[version["id"]]
+def vector(version):
+    """A version's vector: its title, summary and content as one passage."""
+    return embed(f"{nostr.tag(version, 'title') or nostr.tag(version, 'd') or ''}:"
+                 f" {nostr.tag(version, 'summary') or ''}\n\n{version['content']}")
 
 
-def keep(c, made):
-    """Vectors made (named's), kept in the store, each by its version's id and the model's
-    name."""
-    c.executemany("insert or ignore into vectors values (?, ?, ?)",
-                  [(id, MODEL, v.tobytes()) for id, v in made.items()])
+def waits(c):
+    """Each version a topic shows whose vector by MODEL is not kept put to wait for it (db.py,
+    unweighed), as the relay starts: a store's from before, or of another model. A version
+    waits from as its topic comes to show it (store.index) till it shows it no more or its
+    vector is kept."""
+    c.execute("insert or ignore into unweighed select shown from topics t where shown is not"
+              " null and not exists (select 1 from vectors where event = t.shown and model = ?)",
+              (MODEL,))
 
 
-def named(c, text, versions, made=None):
-    """Of the versions, those near enough to the ask's text in meaning, nearest first, each
-    (its nearness, the version). A vector made for it is kept on c; or, given made, a dict,
-    put there by its version's id, for a caller whose c only reads to keep after (keep)."""
-    if not versions:
+def waiting(c):
+    """The version that has waited longest for its vector, (its id, it whole, or None when its
+    vector is kept already, as one shown again); None when none waits."""
+    row = c.execute("select event, exists (select 1 from vectors v where v.event = u.event and"
+                    " model = ?) as kept from unweighed u order by rowid limit 1",
+                    (MODEL,)).fetchone()
+    return row and (row["event"], None if row["kept"] else store.get(c, row["event"]))
+
+
+def keep(c, id, vector):
+    """A version's vector kept by its id and the model's name, when one is made, and the
+    version waits for it no more."""
+    if vector is not None:
+        c.execute("insert or ignore into vectors values (?, ?, ?)", (id, MODEL, vector.tobytes()))
+    c.execute("delete from unweighed where event = ?", (id,))
+
+
+def named(c, text, versions):
+    """Of the versions, those whose vector is kept and near enough to the ask's text in
+    meaning, nearest first, each (its nearness, the version): the model embeds the ask alone,
+    and not even it when none of them has a vector yet."""
+    kept = dict(c.execute(
+        f"select event, vector from vectors where model = ? and event in"
+        f" ({','.join('?' * len(versions))})", (MODEL, *(v["id"] for v in versions))))
+    if not kept:
         return []
-    new = {} if made is None else made
     ask = embed(text, ask=True)
-    by = sorted(((float(ask @ vector(c, v, new)), v) for v in versions), key=lambda n: -n[0])
-    if made is None:
-        keep(c, new)
+    by = sorted(((float(ask @ np.frombuffer(kept[v["id"]], dtype=np.float32)), v)
+                 for v in versions if v["id"] in kept), key=lambda n: -n[0])
     return [(n, v) for n, v in by if n >= NEAR]

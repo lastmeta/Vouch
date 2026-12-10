@@ -101,8 +101,10 @@ Vouch's relay answers each ask it receives:
    in common names nothing). Then by meaning: of the 30 best
    by words, those whose nearness to the ask is at least 0.64, nearest first, the nearness the
    cosine of the ask's and the version's embeddings by a small model run on the relay's own box
-   (`vouch/near.py`: BAAI/bge-small-en-v1.5, each version's vector kept in the store), which
-   reads the first 128 tokens of an ask and the first 512 of a version. Words
+   (`vouch/near.py`: BAAI/bge-small-en-v1.5), which reads the first 128 tokens of an ask and
+   the first 512 of a version. A version's vector is made as its topic comes to show it and
+   kept in the store: one is named by meaning once its vector is made, the longest waiting
+   first, as a search engine's new page is found once its index is next refreshed. Words
    alone cannot tell an ask a page answers from one that shares its common words: on 74 labeled
    asks of the five seeded topics (`tests/data/asks.json`), words named a topic for 20 of the 37
    asks of something else (SEC EDGAR's page for an email API) and the right topic first for 31 of
@@ -136,7 +138,7 @@ bounds (`limitation`) and a refusal says why by NIP-01's prefix.
 | A filter's tag | `#` and one letter, a to z or A to Z | `nostr.letter` | `CLOSED` `invalid:` | NIP-01 |
 | Words | a search or an ask matched on 1,024 different ones, stop words aside, each read once | `store.MAX_WORDS` | `invalid:`, the ask not kept | Lucene's `maxClauseCount` |
 | An ask's tokens | the model reads its first 128, sought in its first 2,048 characters, and a version's first 512 | `near.ASK`, `near.SPAN` | read no further | |
-| Asks held | 12, every address's together, one matched at a time on 2 CPUs | `relay.ASKS`, `near.THREADS` | `rate-limited:`, HTTP 429 | RFC 970's fair queuing |
+| Asks held | 12, every address's together, a version waiting for its vector one of them, one matched at a time on 2 CPUs | `relay.ASKS`, `near.THREADS` | `rate-limited:`, HTTP 429 | RFC 970's fair queuing |
 | Writes | an address's bucket of 30 events, one back a minute; an event takes one for each 4 KB | `relay.WRITES`, `relay.EVENT` | `rate-limited:`, how many it takes, the seconds till | a token bucket |
 | Growth | the relay's own bucket of its store's file's growth: 12 MB, 400 KB back a minute | `relay.GROWTH` | `rate-limited:`, the seconds till | nginx's example, a server's beside an address's |
 | Reserve | the last 1.2 MB of it, for identities with a stake | `relay.RESERVE` | a free key's `rate-limited:` | PostgreSQL's `superuser_reserved_connections` |
@@ -159,7 +161,7 @@ bounds (`limitation`) and a refusal says why by NIP-01's prefix.
   address's bytes kept and through them the store's, a note one, a page several.
 - **Growth** is charged what the store's file grew by (SQLite's `page_count`), read under the
   relay's one write lock before an event's transaction and after its commit, so what the store
-  derives of it, Vouch's answer and an ask's vectors are in it; pages say it only once
+  derives of it, Vouch's answer and a version's vector are in it; pages say it only once
   committed, so the bucket may owe one commit's. Vouch.sol's deposits are paid for on their chain.
 - **Reserve**: a free key's event is kept while the bucket holds more than `RESERVE`, a staked
   identity's while it holds anything, so with addresses enough to take the rest, an identity
@@ -171,10 +173,13 @@ bounds (`limitation`) and a refusal says why by NIP-01's prefix.
 - **The asks' turn** goes round the lines, an address's or a staked identity's own wherever it
   sends from, to the first of each, a new line last. With 12 held the newest of the longest line
   is refused, a free one's before a staked one's, then the one whose turn comes last. A signed
-  ask kept already is a duplicate and waits for none.
-- **An ask** is matched on a read, so the model holds no write: the topics' index, then the 30
-  best by words weighed by meaning (`kb.CONSIDERED`). A version's vector is made by the first
-  ask that weighs it and kept in a write of its own.
+  ask kept already is a duplicate and waits for none. The relay's own line, a version waiting
+  for its vector, is one of the 12 and never refused.
+- **An ask** is matched on a read, so the model holds no write: the topics' index, then of the
+  30 best by words (`kb.CONSIDERED`) those whose vector is kept weighed by meaning, the model
+  embedding the ask alone. A version's vector is made as its topic comes to show it, the longest
+  waiting first, a turn each in the relay's own line, on a read, and kept in a write of its own;
+  the versions waiting are a table the topics' index moves with, read by one seek.
 - **Versions**: which version a topic shows is a row, set again as an event that can change it
   is kept (a version, a deletion request, a staked reaction, a money event), found by one seek
   of an index in the order one shows, and an author's current, first and hidden ones are index

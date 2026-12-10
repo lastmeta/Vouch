@@ -20,12 +20,21 @@ ON = [(ask, set(topics)) for ask, topics in DATA["asks"] if topics]
 OFF = [ask for ask, topics in DATA["asks"] if not topics]
 
 
+def weighed(c):
+    """c, each version waiting for its vector given it, made by the model, as the relay's own
+    line in the asks' turn makes them (relay.Relay.weigh)."""
+    while waits := near.waiting(c):
+        id, version = waits
+        near.keep(c, id, version and near.vector(version))
+    return c
+
+
 @pytest.fixture
 def topics(c):
     for e in DATA["topics"]:
         ok, why, _ = store.accept(c, e)
         assert ok, why
-    return c
+    return weighed(c)
 
 
 def seeded(path):
@@ -71,20 +80,32 @@ def test_the_nearest_is_first_and_its_score_the_nearness(topics):
     assert all(near.NEAR <= t["score"] <= 1 for t in got)
 
 
-def test_a_versions_vector_is_made_once_and_kept(topics, monkeypatch):
-    kb.match(topics, "daily macro data for a trading model", near=near.named)
-    kept = topics.execute("select event, model from vectors").fetchall()
-    assert {r["event"] for r in kept} <= {e["id"] for e in DATA["topics"]} and kept
-    assert {r["model"] for r in kept} == {near.MODEL}
-    monkeypatch.setattr(near.model(), "passage_embed", None)  # a second ask embeds no version
-    assert kb.match(topics, "daily macro data for a trading model", near=near.named)
+def test_a_shown_versions_vector_is_made_once_and_an_ask_makes_none(c, monkeypatch):
+    """Each version a topic shows waits for its vector till the model makes it, once; an ask
+    weighs the vectors kept and embeds itself alone, nothing when none is kept."""
+    for e in DATA["topics"]:
+        assert store.accept(c, e)[2]
+    monkeypatch.setattr(near.model(), "query_embed", None)
+    assert kb.match(c, "daily macro data for a trading model", near=near.named) == []
+    monkeypatch.undo()
+    kept = weighed(c).execute("select event, model from vectors").fetchall()
+    assert {r["event"] for r in kept} == {e["id"] for e in DATA["topics"]}
+    assert {r["model"] for r in kept} == {near.MODEL} and near.waiting(c) is None
+    monkeypatch.setattr(near.model(), "passage_embed", None)
+    assert kb.match(c, "daily macro data for a trading model", near=near.named)
 
 
 def test_the_relay_answers_by_meaning_when_given_the_measure(tmp_path, ann):
     """Both ways an ask comes: its text alone, answered and not kept, and signed, kept with
     Vouch's answer."""
     email = "What should I use to send transactional email from an agent?"
-    with TestClient(server.app(seeded(tmp_path / "events.db"), VOUCH.secret, near=near)) as http:
+    path = seeded(tmp_path / "events.db")
+    with TestClient(server.app(path, VOUCH.secret, near=near)) as http:
+        for _ in range(600):  # the relay makes the five vectors as it starts, a second or so each
+            with db.connect(path) as c:
+                if not near.waiting(c):
+                    break
+            time.sleep(0.1)
         def call(name, **body):
             r = http.post(f"/api/{name}", json=body)
             assert r.status_code == 200, r.text
@@ -121,6 +142,7 @@ def test_asks_at_once_are_matched_one_at_a_time_and_hold_no_thread_of_the_relays
     once took 40 threads' CPU, each its own memory, and every thread the relay answers on: a
     note waited on them all. Each ask, signed or not, now waits its turn on no thread."""
     served = relay.Relay(seeded(tmp_path / "events.db"), VOUCH.secret, near=near)
+    asyncio.run(served.weigh())
     real, running, most, done = near.model().query_embed, [], [], []
 
     def counted(text):
@@ -148,32 +170,36 @@ def test_asks_at_once_are_matched_one_at_a_time_and_hold_no_thread_of_the_relays
     assert done[0] == "note" and len(done) == 9
 
 
-def test_an_ask_is_matched_under_no_lock_and_the_vectors_made_for_it_kept_after(
-        tmp_path, monkeypatch, ann, bob):
-    """Both ways an ask comes, the model reads for about a second a version no ask weighed
-    before: no write waits on it, a signed ask's own among them, where the relay kept the ask
-    and matched it under its one write lock; and an event kept meanwhile refuses the ask
-    nothing, where an ask by its text alone wrote the vector in its read, which SQLite
-    refuses, database is locked, a read that has seen another's write."""
+def test_the_model_holds_no_write_and_a_vector_made_is_kept_after(tmp_path, monkeypatch, ann,
+                                                                  bob):
+    """The model reads a version for about a second, an ask for a tenth: no write waits on
+    either, a signed ask's own among them, where the relay kept the ask and matched it under its
+    one write lock; and an event kept meanwhile refuses a vector nothing, where one written in
+    the read that made it SQLite refuses, database is locked, a read that has seen another's
+    write."""
     path = seeded(tmp_path / "events.db")
     served = relay.Relay(path, VOUCH.secret, near=near)
-    real, held = near.model().passage_embed, []
+    held = []
 
-    def meanwhile(texts):
-        held.append(served.lock.locked())
-        if not held[-1]:  # a note kept as the model reads
-            assert served._accept(bob.sign(1, f"a note, {len(held)}"))[0]
-        return real(texts)
-    monkeypatch.setattr(near.model(), "passage_embed", meanwhile)
+    def meanwhile(real):
+        def embed(texts):
+            held.append(served.lock.locked())
+            if not held[-1]:  # a note kept as the model reads
+                assert served._accept(bob.sign(1, f"a note, {len(held)}"))[0]
+            return real(texts)
+        return embed
+    for read in ("passage_embed", "query_embed"):
+        monkeypatch.setattr(near.model(), read, meanwhile(getattr(near.model(), read)))
+    asyncio.run(served.weigh())
+    with db.connect(path) as c:
+        assert c.execute("select count(*) from vectors").fetchone()[0] == len(held) == len(
+            DATA["topics"])
     stocks, macro = "How do I get free daily stock prices?", "daily macro data for a model"
     assert asyncio.run(served.match(stocks))[0]["topic"] == "yahoo-finance-chart-api"
     signed = ann.ask(macro)
     ok, why = asyncio.run(served.publish(signed))
     assert ok, why
-    assert held and not any(held)
+    assert len(held) == len(DATA["topics"]) + 2 and not any(held)
     with db.connect(path) as c:
         assert kb.answer_of(c, signed["id"])["topics"][0]["topic"] == (
             "daily-macro-data-for-a-trading-model")
-        assert c.execute("select count(*) from vectors").fetchone()[0] == len(held)
-    monkeypatch.setattr(near.model(), "passage_embed", None)  # each was kept: none is made again
-    assert asyncio.run(served.match(stocks)) and asyncio.run(served.match(macro))

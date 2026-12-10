@@ -142,6 +142,9 @@ create table if not exists vectors (    -- each topic version's embedding, made 
     vector blob not null,               -- float32s, unit length
     primary key (event, model)
 );
+create table if not exists unweighed (  -- each version a topic shows that waits for its vector,
+    event text primary key references events(id)  -- the longest waiting first (near.waiting)
+);
 create table if not exists deposits (   -- each Deposited log of Vouch.sol read: VOUCH in
     contract text not null,             -- its address, lowercase
     block integer not null,

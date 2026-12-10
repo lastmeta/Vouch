@@ -13,10 +13,12 @@ import time
 import types
 import urllib.request
 
+import numpy as np
 import pytest
+from starlette.testclient import TestClient
 from websockets.exceptions import ConnectionClosed, InvalidStatus
 
-from vouch import db, kb, ledger, nostr, relay, server, store
+from vouch import db, kb, ledger, near, nostr, relay, server, store
 from conftest import VOUCH, Served, Who
 
 
@@ -462,15 +464,13 @@ def test_the_store_grows_by_so_much_whoever_sends_and_an_identity_with_a_stake_i
     assert client.publish(late)[2:] == [True, ""]
 
 
-def test_the_relays_bucket_is_charged_what_the_stores_file_grew_by(grown, tmp_path, ann, bob):
+def test_the_relays_bucket_is_charged_what_the_stores_file_grew_by(grown, tmp_path, monkeypatch,
+                                                                    ann, bob):
     """The relay's bucket is charged the file's growth as the relay's one write lock is given
     back, whatever was written under it: an event, Vouch's answer kept with an ask, and the
-    vectors an ask's match made, by text alone too, where nothing counted any of them."""
-    near = types.SimpleNamespace(  # the model's stand-in: a vector of 30 KB each version
-        named=lambda c, text, versions, made: [
-            (1.0, v) for v in versions if not made.update({v["id"]: b"v" * 30_000})],
-        keep=lambda c, made: c.executemany(
-            "insert or ignore into vectors values (?, 'stand-in', ?)", list(made.items())))
+    vector made of a version a topic shows, where nothing counted any of them."""
+    monkeypatch.setattr(near, "embed", lambda text, ask=False: np.full(  # 30 KB a vector
+        7_500, 7_500 ** -0.5, np.float32))
     served = relay.Relay(tmp_path / "events.db", VOUCH.secret, near=near)
     began, grew = file(served.path), []
 
@@ -481,10 +481,84 @@ def test_the_relays_bucket_is_charged_what_the_stores_file_grew_by(grown, tmp_pa
     assert charged() and grew == [0]
     topic = ann.topic("fred", "FRED macro rates series " + "x " * 5000)
     assert asyncio.run(served.publish(topic)) == (True, "") and charged()
-    assert [t["version"] for t in asyncio.run(served.match("FRED macro rates"))] == [topic["id"]]
+    asyncio.run(served.weigh())
     assert charged() and grew[2] - grew[1] > 28_000  # its vector
+    assert [t["version"] for t in asyncio.run(served.match("FRED macro rates"))] == [topic["id"]]
     ask = bob.ask("which FRED series for macro rates?" + " please" * 3000)
     assert asyncio.run(served.publish(ask)) == (True, "") and charged() and grew[3] > grew[2]
+
+
+def counted(monkeypatch):
+    """The model's stand-in, near.embed: the same vector of every text, so each version an ask
+    weighs is named; what it was asked to embed, in order, each "ask" or "version"."""
+    made = []
+
+    def embed(text, ask=False):
+        made.append("ask" if ask else "version")
+        return np.full(4, 0.5, np.float32)
+    monkeypatch.setattr(near, "embed", embed)
+    return made
+
+
+def test_an_ask_weighs_the_vectors_kept_and_a_shown_versions_is_made_in_a_line_of_its_own(
+        tmp_path, monkeypatch, ann, bob):
+    """An ask's turn made the vector of each version it weighed that no ask had before, a
+    second or so each, of kb.CONSIDERED: a free key's address writes 30 new topics a minute, each
+    holding an ask's words, and every ask after it waited 30 s of the model in the one turn. A
+    version's vector is now made as its topic comes to show it, in the asks' turn, in a line of
+    the relay's own (Relay.weigh), and an ask weighs the versions whose vector is kept alone,
+    making its own embedding and no other, none when none is kept: one waiting is named by
+    meaning once it is made, as a search engine's new page is found once its index is next
+    refreshed. A version shown no longer before its vector was made waits no more."""
+    made = counted(monkeypatch)
+    served = relay.Relay(tmp_path / "events.db", VOUCH.secret, near=near)
+    first = [ann.topic(f"rates-{n}", "FRED macro rates series", at=int(time.time()) - 10)
+             for n in range(3)]
+    shown = [ann.topic("rates-0", "FRED macro rates series, revised"), *first[1:]]
+    for e in (*first, shown[0]):
+        assert asyncio.run(served.publish(e)) == (True, "")
+    assert asyncio.run(served.match("FRED macro rates")) == [] and made == []
+    asyncio.run(served.weigh())
+    assert made == ["version"] * 3
+    with db.connect(served.path) as c:
+        assert {r["event"] for r in c.execute("select event from vectors")} == {
+            e["id"] for e in shown}
+    assert {t["version"] for t in asyncio.run(served.match("FRED macro rates"))} == {
+        e["id"] for e in shown}
+    assert made[3:] == ["ask"]
+    ask = bob.ask("which FRED series for macro rates?")
+    assert asyncio.run(served.publish(ask)) == (True, "") and made[4:] == ["ask"]
+    asyncio.run(served.weigh())
+    assert made[5:] == []  # its version shown again, its vector kept: none made
+
+
+def test_the_relay_makes_each_vector_waiting_from_its_start_and_as_a_version_comes_to_be_shown(
+        tmp_path, monkeypatch, ann):
+    """As the app starts, the relay makes the vector of each version a topic shows that has
+    none, a store's from before or of another model, and then of each a topic comes to show,
+    woken by the write that kept it, no ask needed: what the relay's start and its writes run
+    (server.app's lifespan, Relay.weighing)."""
+    made, path = counted(monkeypatch), tmp_path / "events.db"
+    db.init(path)
+    with db.connect(path) as c:
+        for n in range(2):
+            assert store.accept(c, ann.topic(f"before-{n}", "FRED macro rates series"))[0]
+        c.execute("delete from unweighed")  # as a store from before them
+
+    def vectors(n):
+        """Whether the store keeps n vectors within 5 s."""
+        for _ in range(500):
+            with db.connect(path) as c:
+                if c.execute("select count(*) from vectors").fetchone()[0] >= n:
+                    return True
+            time.sleep(0.01)
+    with TestClient(server.app(path, VOUCH.secret, near=near)) as http:
+        assert vectors(2) and made == ["version"] * 2
+        new = ann.topic("after", "FRED macro rates series")
+        assert http.post("/api/publish", json={"event": new}).json()["message"] == ""
+        assert vectors(3) and made == ["version"] * 3
+    with db.connect(path) as c:
+        assert c.execute("select count(*) from unweighed").fetchone()[0] == 0
 
 
 def test_an_addresss_bucket_of_requests_then_rate_limited(tight, client, ann):
@@ -688,7 +762,17 @@ def test_the_turn_goes_round_the_lines_and_the_longest_lines_newest_gives_way():
         assert said == ["d1"] and [whose for _, whose in turn.lines] == ["e"]
         e.cancel()
         assert await given(turn, said) == [] and not turn.taken
-    for scene in (round_the_lines, one_more, ended):
+    async def own():
+        """The relay's own line, where it makes vectors (relay.OWN), is one of the most held
+        and never the one that gives way."""
+        turn, said = relay.Turn(3), []
+        await come(turn, said, ("a1", "a"), ("v1", relay.OWN, True), ("b1", "b"))
+        for one, refused in ((("c1", "c"), "c1"),  # each line one: the last in turn but the own
+                             (("v2", relay.OWN, True), "b1")):  # it came, the last other gives
+            await come(turn, said, one)
+            assert said.pop() == f"{refused} refused" and said == ["a1"], one
+        assert await given(turn, said) == ["v1", "v2"]
+    for scene in (round_the_lines, one_more, ended, own):
         asyncio.run(scene())
 
 
@@ -1027,8 +1111,8 @@ def test_a_store_from_before_what_its_topics_show_was_kept_has_it_made_as_the_re
     """A store, or a backup put back, from before the topics' rows and the shares behind their
     versions were kept (the two tables dropped, which is this change's undo) has the rows made
     of its events as it is opened (db.init) and the shares of its ledger as the relay starts:
-    what a store that kept the same events holds. A topic whose every version is hidden shows
-    none."""
+    what a store that kept the same events holds, the versions waiting for their vector those
+    shown. A topic whose every version is hidden shows none."""
     path = tmp_path / "events.db"
     now = int(time.time()) - 60
     a, b = ann.topic("fred", "ann's", at=now), bob.topic("fred", "bob's", at=now + 1)
@@ -1042,12 +1126,14 @@ def test_a_store_from_before_what_its_topics_show_was_kept_has_it_made_as_the_re
 
     def rows():
         with sqlite3.connect(path) as c:
-            return [c.execute(f"select * from {table} order by 1, 2").fetchall()
-                    for table in ("topics", "backed")]
+            return [c.execute(f"select * from {table} order by 1").fetchall()
+                    for table in ("topics", "backed", "unweighed")]
     was = rows()
-    assert was == [[("fred", a["id"], 2, 2), ("gone", None, 0, 0)], [("fred", a["id"], 2)]]
+    assert was == [[("fred", a["id"], 2, 2), ("gone", None, 0, 0)], [("fred", a["id"], 2)],
+                   [(a["id"],)]]
     with sqlite3.connect(path) as c:
         c.executescript("drop table topics; drop table backed")
+        c.execute("insert into unweighed values (?)", (b["id"],))  # as one shown in a backup
     relay.Relay(path, VOUCH.secret)
     assert rows() == was
 

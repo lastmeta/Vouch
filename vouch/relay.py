@@ -3,11 +3,12 @@ match and EOSE, then each new match pushed live till CLOSE; an ask answered at o
 own key (kb.answer); a money event refused when the ledger would refuse it (ledger.refusal), the
 ledger with Vouch.sol's deposits when a chain.Reader is given, else of test VOUCH, each one
 carried on from the last day fixed (Relay.carried), and the shares it leaves behind each version
-kept for what a topic shows (store.back); an ask matched
-by meaning when near (the module, vouch.near) is given, else by words alone. One Relay serves every
-connection, the WebSocket's and the JSON API's, and bounds what one address takes of it, and
-the asks and the WebSockets it holds, the HTTP calls it has answered at once and what its
-store's file grows by, every address's together (OVERVIEW.md, "What the relay takes")."""
+kept for what a topic shows (store.back); an ask matched by meaning when near (the module,
+vouch.near) is given, each version a topic comes to show then given its vector in a line of the
+relay's own (Relay.weigh), else by words alone. One Relay serves every connection, the
+WebSocket's and the JSON API's, and bounds what one address takes of it, and the asks and the
+WebSockets it holds, the HTTP calls it has answered at once and what its store's file grows by,
+every address's together (OVERVIEW.md, "What the relay takes")."""
 import asyncio
 import collections
 import contextlib
@@ -58,10 +59,11 @@ OPEN = 100  # WebSockets the relay holds at once, every address's together, a co
 # 173 MB of the relay's memory the 100 here, and each is a kept event's time, looked up in its
 # filters on the event loop, 55 to 66 ms the 100 at their 200
 ASKS = 12  # asks the relay holds at once, every address's together, one in its turn and the rest
-# waiting for it, each in its address's line (Turn): an address's first is answered within 12
-# turns, 4 s at a turn's most on this box (0.34 s, an ask of 128 tokens, under its load), inside
-# the 5 s an HTTP client waits by default (httpx), and the 10 calls one address has answered at
-# once, each an ask, fit while no other address asks
+# waiting for it, each in its address's line (Turn), and a version waiting for its vector in the
+# relay's own (OWN): an address's first is answered within 12 turns, 11 asks' and at most one
+# version's, whose 512 tokens the model reads in about ten times an ask's 128 (near.ASK), and
+# the 10 calls one address has answered at once, each an ask, fit while no other address asks
+OWN = object()  # whose line that is
 client = contextvars.ContextVar("client", default=None)  # the address being served (address()),
 # set as its WebSocket or HTTP call comes in; None is this process's own caller, not bounded
 
@@ -160,7 +162,8 @@ class Turn:
     round the lines, to the first of each, a new line last. The turn and the lines hold most
     at once: one more, and the newest of the longest line is refused, "the one that would be
     transmitted last"; of lines as long a free one before an identity's, then the one whose
-    turn comes last."""
+    turn comes last. The relay's own line (OWN) is one of them, its version waiting for its
+    vector one of the most held, and never the one refused."""
     def __init__(self, most):
         self.most, self.taken = most, False
         self.lines = {}  # (whether an identity's, whose) to those waiting, the first to come
@@ -174,8 +177,9 @@ class Turn:
             return
         key, mine = (last, whose), asyncio.get_running_loop().create_future()
         self.lines.setdefault(key, collections.deque()).append(mine)
-        if 1 + sum(map(len, self.lines.values())) > self.most:
-            longest = max(reversed(self.lines), key=lambda k: (len(self.lines[k]), not k[0]))
+        if 1 + sum(map(len, self.lines.values())) > self.most and (longest := max(
+                (k for k in reversed(self.lines) if k[1] is not OWN), default=None,
+                key=lambda k: (len(self.lines[k]), not k[0]))):
             self.leave(longest, self.lines[longest][-1]).set_exception(Refused(
                 f"rate-limited: Vouch holds {self.most} asks at once, answered one at a time,"
                 " and whoever has the most waiting gives up its newest: again once one is"
@@ -233,12 +237,16 @@ class Relay:
         # ask waits on none
         self.thread = anyio.CapacityLimiter(1)  # the turn's own, none of those the reads share
         self.since = None  # the ledger at the last day fixed, which each is carried on from
+        self.loop, self.unweighed = None, asyncio.Event()  # weighs' loop while it runs, and set
+        # there as a write leaves a version waiting for its vector (write)
         db.init(path)
         on = self.onchain()
         with db.connect(path) as c:  # a store from before its shares were kept, or a backup's:
             since = self.carried(on, c)  # the ledger of every event kept, as ledger.refusal's
             store.back(c, ledger.state(
                 c, self.pubkey, int(time.time()) + ledger.TIMELY_S, *on, since))
+            if near:
+                near.waits(c)
 
     def onchain(self):
         """The ledger's params and chain: the contract's, read up to date, or test VOUCH's."""
@@ -276,12 +284,15 @@ class Relay:
         """The store, to write to, one write at a time, committed as the block ends; what its
         file grew by is then taken of the relay's bucket, whatever that holds: pages say what
         a write grew the file by only once it is kept (FTS5 merges its index as some event
-        commits), so the bucket may owe, one write's growth at most."""
+        commits), so the bucket may owe, one write's growth at most. One that leaves a version
+        waiting for its vector wakes weighs."""
         with self.lock, db.connect(self.path) as c:
             was = db.size(c)
             yield c
             c.commit()
             self.growth.owe(ALL, db.size(c) - was)
+            if self.loop and c.execute("select 1 from unweighed limit 1").fetchone():
+                self.loop.call_soon_threadsafe(self.unweighed.set)
 
     def refuse(self, c, e):
         """Why an event new to the store is not kept, None when it is (store.accept's refuse):
@@ -297,11 +308,11 @@ class Relay:
                     f" address's events together, {round(60 / self.growth.every)} back each"
                     f" minute, and {last}: again in {math.ceil(wait)} s")
 
-    async def turn(self, staked, fn, *args):
+    async def turn(self, line, fn, *args):
         """fn(*args) on a thread in the asks' turn, waited for in the line of the address
-        served, or of staked, an identity with a stake, when given; Refused when it gives
-        way to one more (Turn)."""
-        await self.asks.take(staked or client.get(), bool(staked))
+        served, or of line, an identity with a stake or the relay's own (OWN), when given;
+        Refused when it gives way to one more (Turn)."""
+        await self.asks.take(line or client.get(), bool(line))
         try:
             return await anyio.to_thread.run_sync(fn, *args, limiter=self.thread)
         finally:
@@ -314,15 +325,54 @@ class Relay:
     def _match(self, text):
         """The topics that answer an ask's text, as the store stands (kb.match), by meaning
         when the relay was given near: on a read of its own under no lock, so the model's time
-        holds no write. A vector the model made for it is kept after, in a write of its own:
-        SQLite refuses a read's write once an event was kept since the read began."""
-        made = {}
+        holds no write."""
         with db.connect(self.path) as c:
-            topics = kb.match(c, text, self.near and functools.partial(self.near.named, made=made))
-        if made:
-            with self.write() as c:
-                self.near.keep(c, made)
-        return topics
+            return kb.match(c, text, self.near and self.near.named)
+
+    @contextlib.asynccontextmanager
+    async def weighing(self):
+        """Each version a topic shows given its vector (weighs) while the block runs, when the
+        relay was given near: the app's lifespan (server.app)."""
+        if not self.near:
+            yield
+            return
+        self.loop = asyncio.get_running_loop()
+        task = asyncio.create_task(self.weighs())
+        try:
+            yield
+        finally:
+            self.loop = None
+            task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await task
+
+    async def weighs(self):
+        """Each version waiting for its vector given it (weigh), at once and then each time a
+        write leaves one waiting (write), as it comes to be shown: woken, never polling."""
+        while True:
+            self.unweighed.clear()
+            await self.weigh()
+            await self.unweighed.wait()
+
+    async def weigh(self):
+        """Each version waiting for its vector given it, the longest waiting first, a turn
+        each in the relay's own line in the asks' turn, till none waits: fair queuing gives it
+        one turn a round, whatever waits, and each ask keeps its own."""
+        while await self.turn(OWN, self._weigh):
+            pass
+
+    def _weigh(self):
+        """Whether a version waited for its vector: the one waiting longest given it (near.py),
+        made on a read of its own, so the model's time holds no write, and kept in a write of
+        its own: SQLite refuses a read's write once an event was kept since the read began."""
+        with db.connect(self.path) as c:
+            if not (waits := self.near.waiting(c)):
+                return False
+        id, version = waits
+        made = None if version is None else self.near.vector(version)
+        with self.write() as c:
+            self.near.keep(c, id, made)
+        return True
 
     def _accept(self, e, ask=False):
         """(ok, message, the events it made) for an event; ask as publish found it."""

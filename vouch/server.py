@@ -3,6 +3,7 @@ document, and for agents that do not speak Nostr each call an MCP tool at /mcp (
 streamable HTTP) and the same call as JSON at POST /api/<call>, on the SDK's one app. Run:
 `python -m vouch.server`, as services.sh does."""
 import asyncio
+import contextlib
 import functools
 import inspect
 import json
@@ -278,6 +279,13 @@ def app(path=None, secret=None, reader=None, near=None):
                                      transport_security=TransportSecuritySettings(
                                          enable_dns_rebinding_protection=False))
     served.routes.insert(0, Route("/mcp", no_stream, methods=["GET"]))  # before the SDK's own
+    sdk = served.router.lifespan_context
+
+    @contextlib.asynccontextmanager
+    async def lifespan(app):  # the SDK's, and the relay's giving each version its vector
+        async with sdk(app), relay.weighing():
+            yield
+    served.router.lifespan_context = lifespan
     served.routes.append(WebSocketRoute("/", relay.serve))
     served.add_middleware(RequestBodyLimitMiddleware, max_body_size=MAX_MESSAGE)  # /api's too
     served.add_middleware(Bounded, relay=relay)
