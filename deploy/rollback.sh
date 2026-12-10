@@ -6,7 +6,7 @@
 #     deploy/box.sh "cd /root/vouch && bash -s <failed tag>" < deploy/rollback.sh
 #
 # The events are not put back: a deploy's own backup is the newest in /shared/vouch/backups, made
-# as its web started (RUNBOOK.md, "If a check fails").
+# by up.sh before its web started (RUNBOOK.md, "If a check fails").
 set -euo pipefail
 b=before-${1:?usage: rollback.sh <failed tag>}
 [ -e "$b/.env" ] || { echo "!! no $b/.env: nothing ran before that tag" >&2; exit 1; }

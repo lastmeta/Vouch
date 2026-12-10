@@ -75,6 +75,13 @@ def test_the_newest_30_backups_are_kept_and_the_old_indexs_never_rotated_out(ind
     assert sorted(p.name for p in (index.parent / "backups").iterdir()) == [old.name, *made[2:]]
 
 
+def test_vouch_keep_names_how_many_are_kept(index, monkeypatch):
+    """The server keeps fewer (deploy/compose.yml's backup); the dev box, KEEP."""
+    monkeypatch.setenv("VOUCH_KEEP", "3")
+    made = [admin.backup(index, now=T + hour * 3600).name for hour in range(5)]
+    assert sorted(p.name for p in (index.parent / "backups").iterdir()) == made[2:]
+
+
 def test_a_restore_brings_the_backup_back_and_keeps_what_it_replaced(index, ann):
     dest = admin.backup(index, now=T)
     write(index, ann)

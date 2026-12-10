@@ -3,6 +3,7 @@ checked, and its day's ledger published to Vouch.sol. Usage: python -m vouch.adm
 restore <backup> | check | publish"""
 import argparse
 import json
+import os
 import re
 import shutil
 import sqlite3
@@ -17,7 +18,7 @@ import vouch
 from vouch import chain, cli, db, keys, ledger
 
 BACKUP_S = 26 * 3600  # a daily backup, and two hours' grace
-KEEP = 30  # backups kept, the newest
+KEEP = 30  # backups kept, the newest; VOUCH_KEEP when set, as the server's (deploy/compose.yml)
 CHAIN_STATE = "chain.json"  # vouch-chain's state, beside the events (services.sh)
 STAMP = "%Y%m%d-%H%M%S"  # a backup's folder: when it was made, UTC
 PUBLISHED_S = 16 * 60 + chain.WAIT_S  # after a UTC midnight, by when the day's publish has posted:
@@ -61,9 +62,10 @@ def whole_json(path, tries=5):
 
 def backup(path, now=None):
     """The events (SQLite's online backup, whole while Vouch writes) in backups/<UTC time>/
-    beside them, the newest KEEP kept, with vouch-chain's state (chain.json beside the events)
-    where there is one. A file there is backed up as it is, never migrated first, so a change that
-    migrates is undone from it; none there is made first, so a first start has its backup too."""
+    beside them, the newest KEEP (VOUCH_KEEP) kept, with vouch-chain's state (chain.json beside
+    the events) where there is one. A file there is backed up as it is, never migrated first, so a
+    change that migrates is undone from it; none there is made first, so a first start has its
+    backup too."""
     if not path.exists():
         db.init(path)
     dest = backups(path) / stamp(time.time() if now is None else now)
@@ -73,7 +75,7 @@ def backup(path, now=None):
     out.close(), src.close()
     if (state := path.with_name(CHAIN_STATE)).exists():
         (dest / CHAIN_STATE).write_text(whole_json(state))
-    for _, old in made_backups(path)[:-KEEP]:
+    for _, old in made_backups(path)[:-int(os.environ.get("VOUCH_KEEP") or KEEP)]:
         shutil.rmtree(old)
     return dest
 

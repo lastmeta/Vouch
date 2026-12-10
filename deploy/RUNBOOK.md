@@ -63,11 +63,11 @@ From any checkout of Vouch, the commit pushed first (origin/main by default):
     deploy/ship.sh [commit]
 
 It builds `vouch-web:<tag>`; keeps `.env`, `compose.yml` and `Caddyfile` in
-`/root/vouch/before-<tag>/`; moves `.env`'s TAG; brings the stack up; reloads Caddy on the
-Caddyfile, which keeps the last one if the new one is bad; waits for the relay's NIP-11 document;
+`/root/vouch/before-<tag>/`; moves `.env`'s TAG; stops web and makes a backup, so every deploy (a
+rollback too) has one before it, and a restart of web none; brings the stack up; reloads Caddy on
+the Caddyfile, which keeps the last one if the new one is bad; waits for the relay's NIP-11 document;
 keeps the newest 5 images and `before-<tag>/` (a rollback needs the newest) and removes the rest,
-with dangling images and build cache unused for a day; then check-live.sh. The web container
-makes a backup each time it starts, before the relay.
+with dangling images and build cache unused for a day; then check-live.sh.
 
 ## After every ship
 
@@ -85,7 +85,7 @@ Put back what ran before the tag, then check-live again:
     deploy/box.sh "cd /root/vouch && bash -s <failed tag>" < deploy/rollback.sh
 
 A ship that changed the events (a migration) and must be undone with them: stop web, restore the
-backup it made as it started (`vouch.admin restore`), roll back:
+backup it made before it, the newest (`vouch.admin restore`), roll back:
 
     deploy/box.sh "cd /root/vouch && docker compose stop web && docker compose run --rm -T web python -m vouch.admin restore <backup>"
 
@@ -103,10 +103,12 @@ they resolve. The records' tool comes with the domain.
 
 ## Backups
 
-The box keeps its newest 30 in `/shared/vouch/backups` (`admin.KEEP`), one each day and one at
-each start of web. Off the box, the vouch owner's daily CHECK pulls each new one into the dev box's
-`/shared/vouch-live/backups`, the newest 30 kept, and says when the newest there is over 26 hours
-old:
+The box keeps its newest 3 in `/shared/vouch/backups` (`VOUCH_KEEP`, compose.yml's backup), one
+each day and one before each deploy: each is a whole copy of a store `relay.GROWTH` lets grow 576 MB
+a day, so more would fill its disk before check-live's 80% can say so. Off the box, the vouch
+owner's daily CHECK pulls each new one into the dev box's `/shared/vouch-live/backups`, the history:
+the newest 30, the oldest going while they take more than 10 GB of its shared disk. It says when one
+went so, or the newest there is over 26 hours old:
 
     deploy/pull-backups.sh
 

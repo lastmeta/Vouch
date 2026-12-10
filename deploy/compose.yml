@@ -1,9 +1,9 @@
 # Vouch on its server (RUNBOOK.md), at /root/vouch with its .env: Caddy (HTTPS) -> web (the relay,
-# python -m vouch.server); backup, a backup each day, as services.sh does on the dev box. Its data
-# in /shared/vouch, the dev box's path, so the relay's config is the same: the events, their
-# backups and the match's model, downloaded there at web's first start (vouch/near.py). No
-# contract is named, so its ledger is test VOUCH. Images are built on the box from the commit's
-# source (ship.sh), so this file names tags, not build contexts.
+# python -m vouch.server); backup, a backup each day, and up.sh one before each deploy, as
+# services.sh does on the dev box. Its data in /shared/vouch, the dev box's path, so the relay's
+# config is the same: the events, their backups and the match's model, downloaded there at web's
+# first start (vouch/near.py). No contract is named, so its ledger is test VOUCH. Images are
+# built on the box from the commit's source (ship.sh), so this file names tags, not build contexts.
 name: vouch
 
 # a log kept to 3 x 10 MB per service, rotated
@@ -40,8 +40,7 @@ services:
       # X-Forwarded-For believed from this network alone (server.settings): a call's address is
       # the rightmost not of it, the one Caddy adds, whatever a client sent
       FORWARDED_ALLOW_IPS: 172.16.79.0/24
-    # a backup before each start, so every deploy has one before it (services.sh)
-    command: sh -c "python -m vouch.admin backup && exec python -m vouch.server"
+    command: python -m vouch.server  # up.sh backs up before it: a restart of it makes no backup
     # its most with every bound full at once about 700 MB, with room: 510 MB with its 100 calls
     # held (vouch 80e96d3), 173 MB more with its 100 WebSockets (vouch 6c4329e); past it the
     # kernel ends it and compose starts it again
@@ -50,6 +49,11 @@ services:
   backup:
     <<: *web
     command: sh -c "while true; do sleep 86400; python -m vouch.admin backup; done"
+    environment:
+      # the newest 3 kept: each is a whole copy of a store that grows up to 576 MB a day
+      # (relay.GROWTH), so 30 would fill the disk days before check-live's 80% says so; the history
+      # is the dev box's (pull-backups.sh)
+      VOUCH_KEEP: 3
 
 networks:
   default:
