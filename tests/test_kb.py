@@ -55,6 +55,24 @@ def test_the_version_shown_has_the_most_distinct_plus_reactions_ties_to_who_wrot
     assert store.shown(c, "fred-api") == b2["id"]
 
 
+def test_an_identitys_share_of_the_stakes_is_kept_as_its_stake_comes_grows_and_goes(c, ann, bob):
+    """Its share of the relay's reserve (OVERVIEW.md, "What the relay takes"): its stake over
+    every identity's, by the ledger of the events kept (store.back)."""
+    kept(c, *(VOUCH.sign(ledger.GRANT, "", ledger.granting(w.pubkey, ledger.UNIT), T)
+              for w in (ann, bob)),
+         ann.sign(ledger.STAKE, "", ledger.staking(1), T + 1),
+         bob.sign(ledger.STAKE, "", ledger.staking(3), T + 1))
+
+    def shares(at):
+        store.back(c, ledger.state(c, VOUCH.pubkey, at))
+        return store.share(c, ann.pubkey), store.share(c, bob.pubkey)
+    assert shares(T + 10) == (0.25, 0.75)
+    kept(c, ann.sign(ledger.STAKE, "", ledger.staking(2), T + 11))
+    assert shares(T + 20) == (0.5, 0.5)
+    kept(c, bob.sign(ledger.UNSTAKE, "", ledger.staking(3), T + 21))
+    assert shares(T + 30) == (1, 0)
+
+
 def test_a_plus_counts_only_by_an_identity_with_a_stake_so_a_free_key_steers_nothing(
         c, ann, bob, carl):
     """OVERVIEW.md, "The knowledge base": of a topic no share backs, the + of an identity with

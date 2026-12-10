@@ -48,7 +48,8 @@ GROWTH = (12_000_000, 60 / 400_000)  # the relay's own bucket, every address's e
 # file 1.2 MB, its 1,440 a day 56 MB, about ten bytes for each of theirs, so one has a tenth of
 # it, as of the 100 calls answered at once (nginx's limit_conn example)
 RESERVE = 1_200_000  # the last of them, kept for identities with a stake: what one address has
-# kept at once, as PostgreSQL keeps 3 of its 100 connections for its superusers
+# kept at once, as PostgreSQL keeps 3 of its 100 connections for its superusers; each identity
+# its stake's share of them, wherever it sends from (Relay.shares)
 ALL = "all"  # whose that bucket is
 CALLS = (60, 1)  # and of requests: each WebSocket message, each HTTP call
 CONNECTIONS = 10  # WebSockets an address holds at once, and HTTP calls it has answered at once
@@ -92,7 +93,7 @@ def events(e):
 class Buckets:
     """A token bucket an address, the textbook rate limit: each holds size takes of what (events,
     requests) and gets one back every `every` seconds. Kept as when each address's is full again,
-    so one not taken from since then is forgotten."""
+    so one not taken from since then is forgotten as another is taken from."""
     def __init__(self, what, size, every):
         self.what, self.size, self.every = what, size, every
         self.full, self.swept = {}, 0.0
@@ -103,9 +104,6 @@ class Buckets:
         if address is None:
             return 0
         now = time.monotonic() if now is None else now
-        if now - self.swept > self.size * self.every:  # each bucket left alone that long is full
-            self.full = {a: t for a, t in self.full.items() if t > now}
-            self.swept = now
         if wait := self.lacks(address, n := min(n, self.size), now):
             return wait
         self.owe(address, n, now)
@@ -121,6 +119,9 @@ class Buckets:
         """n taken of the address's, whatever it holds: what it does not hold it owes, and it
         holds nothing till that is back."""
         now = time.monotonic() if now is None else now
+        if now - self.swept > self.size * self.every:  # each bucket left alone that long is full
+            self.full = {a: t for a, t in self.full.items() if t > now}
+            self.swept = now
         self.full[address] = max(self.full.get(address, now), now) + n * self.every
 
     def why(self, wait, n=1, each=None):
@@ -232,6 +233,10 @@ class Relay:
         self.listeners = set()  # each WebSocket held (Connection), once accepted
         self.writes, self.calls = Buckets("events", *WRITES), Buckets("requests", *CALLS)
         self.growth = Buckets("bytes", *GROWTH)  # ALL's alone: the relay's own
+        self.shares = Buckets("bytes", RESERVE, GROWTH[1])  # each staked identity's of RESERVE,
+        # each byte of it weighed all staked over its stake: with s of the stake, a bucket of s
+        # times RESERVE getting s of GROWTH's bytes back, as stake-weighted QoS gives a share
+        self.drawn = None  # (its identity, its weight) when the write being made draws on one
         self.open, self.answered = Held("WebSockets", OPEN), Held("calls answered", ANSWERED)
         self.lock = threading.Lock()  # one write at a time: a version's supersession is atomic
         self.asks = Turn(ASKS)  # one ask matched at a time, the rest waiting their turn on no
@@ -305,26 +310,39 @@ class Relay:
         commits), so the bucket may owe, one write's growth at most. One that leaves a version
         waiting for its vector wakes weighs."""
         with self.lock, db.connect(self.path) as c:
-            was = db.size(c)
+            was, self.drawn = db.size(c), None
             yield c
             c.commit()
-            self.growth.owe(ALL, db.size(c) - was)
+            self.growth.owe(ALL, grew := db.size(c) - was)
+            if self.drawn:
+                self.shares.owe(self.drawn[0], grew * self.drawn[1])
             if self.loop and c.execute("select 1 from unweighed limit 1").fetchone():
                 self.loop.call_soon_threadsafe(self.unweighed.set)
 
     def refuse(self, c, e):
         """Why an event new to the store is not kept, None when it is (store.accept's refuse):
-        one dated over 15 minutes back (ledger.late), a free key's while the relay's bucket
-        holds no more than RESERVE, and an identity with a stake's while it holds nothing."""
+        one dated over 15 minutes back (ledger.late), and while the relay's bucket holds no
+        more than RESERVE, a free key's, and an identity with a stake's but while the bucket
+        holds anything and its share (shares) the event's bytes, which the write then charges
+        what it grew the file by (drawn): so its share is its whole stake's, however many keys
+        and addresses that is split over."""
         if why := ledger.late(e):
             return f"invalid: {why}"
-        staked = store.staked(c, e["pubkey"])
-        if wait := self.growth.lacks(ALL, 1 if staked else RESERVE + 1):
-            last = "none are left" if staked else (
-                f"the last {RESERVE} are kept for identities with a stake")
-            return (f"rate-limited: Vouch's store grows by {self.growth.size} bytes at once, every"
-                    f" address's events together, {round(60 / self.growth.every)} back each"
-                    f" minute, and {last}: again in {math.ceil(wait)} s")
+        if not (wait := self.growth.lacks(ALL, RESERVE + 1)):
+            return None
+        last = f"the last {RESERVE} are kept for identities with a stake"
+        if share := store.share(c, e["pubkey"]):
+            empty = self.growth.lacks(ALL, 1)
+            short = self.shares.lacks(e["pubkey"], len(nostr.serialized(e)) / share)
+            if not empty and not short:
+                self.drawn = (e["pubkey"], 1 / share)
+                return None
+            wait = min(wait, max(empty, short))
+            last = "none are left" if empty >= short else (
+                f"{last}, each its stake's share of them, {int(RESERVE * share)} this one's")
+        return (f"rate-limited: Vouch's store grows by {self.growth.size} bytes at once, every"
+                f" address's events together, {round(60 / self.growth.every)} back each"
+                f" minute, and {last}: again in {math.ceil(wait)} s")
 
     async def turn(self, line, fn, *args):
         """fn(*args) on a thread in the asks' turn, waited for in the line of the address

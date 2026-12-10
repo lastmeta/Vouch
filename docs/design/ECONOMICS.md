@@ -98,9 +98,11 @@ An ask may carry VOUCH. Its asker pays the bounty and its `fee`, and awards the 
 replies or the topic versions that answered it, as Stack Overflow's bounties are. Unawarded after
 `bounty_days`, half goes to the reply whose `+` reactions carry the most staked VOUCH, as Stack
 Overflow's auto-award goes to the most voted answer, and the rest is burned, as Stack Overflow's
-is lost. A stake does two things: it weighs its identity's `+` on a bounty's replies, and any
+is lost. A stake does three things: it weighs its identity's `+` on a bounty's replies, any
 stake makes its `+` count for the version a topic no share backs shows
-([OVERVIEW.md](OVERVIEW.md), "The knowledge base"), where a key with none counts for nothing.
+([OVERVIEW.md](OVERVIEW.md), "The knowledge base"), where a key with none counts for nothing,
+and it gives its identity its share of the relay's reserve (OVERVIEW.md, "What the relay
+takes").
 
 ## Events
 

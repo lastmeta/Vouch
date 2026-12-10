@@ -152,11 +152,14 @@ def upgrade(c):
     each one's + (kb.versions): the index is dropped, for db.SCHEMA to make with it. One
     whose topics' rows do not count their versions (count), as none did that showed the
     newest of a tie, counted any key's + or kept no version's first (show): the rows are
-    dropped, for reshow to make again with what the versions' rows keep for them."""
+    dropped, for reshow to make again with what the versions' rows keep for them. One whose
+    identities with a stake are kept without its amount: dropped, for the relay's start to
+    keep again (back)."""
     c.execute("drop index if exists events_address")
     columns = [r["name"] for r in c.execute("pragma table_info(events)")]
     lacks = [column for column in DERIVED + KEPT if column.split()[0] not in columns]
-    for name, holds, drop in (("events_topic", "plus", "index"), ("topics", "versions", "table")):
+    for name, holds, drop in (("events_topic", "plus", "index"), ("topics", "versions", "table"),
+                              ("staked", "amount", "table")):
         held = [r["name"] for r in c.execute(f"pragma {drop}_info({name})")]
         if held and holds not in held:
             c.execute(f"drop {drop} {name}")
@@ -293,6 +296,13 @@ def staked(c, who):
     return bool(c.execute("select 1 from staked where pubkey = ?", (who,)).fetchone())
 
 
+def share(c, who):
+    """An identity's stake's share of every identity's, by the same ledger: 0 with none."""
+    row = c.execute("select amount, (select sum(amount) from staked) from staked where pubkey = ?",
+                    (who,)).fetchone()
+    return row[0] / row[1] if row else 0
+
+
 def recount(c, version):
     """A version's + counted again (plus) and kept in its row, where show reads it, as an event
     that can change it is kept: a reaction to it by an identity with a stake, hidden too, and
@@ -412,7 +422,7 @@ def reshow(c):
 
 
 def back(c, led):
-    """The shares behind each version and the identities with a stake, as a ledger has them
+    """The shares behind each version and each stake, as a ledger has them
     (ledger.Ledger.backing, staked), kept in place of the store's, and each topic shown again
     that they can change: one whose shares differ, and one an identity whose stake came or
     went reacted to a version of, that version's + counted again. The relay's are its
@@ -428,11 +438,12 @@ def back(c, led):
             c.executemany("insert into backed values (?, ?, ?)",
                           [(d, version, shares) for version, shares in now.get(d, {}).items()])
             topics.add(d)
-    had = {who for (who,) in c.execute("select pubkey from staked")}
-    staked = {who for who, n in led.staked.items() if n}
-    c.executemany("delete from staked where pubkey = ?", [(who,) for who in had - staked])
-    c.executemany("insert into staked values (?)", [(who,) for who in staked - had])
-    for who in had ^ staked:
+    had = dict(c.execute("select pubkey, amount from staked").fetchall())
+    staked = {who: n for who, n in led.staked.items() if n}
+    c.executemany("delete from staked where pubkey = ?", [(who,) for who in had.keys() - staked])
+    c.executemany("insert or replace into staked values (?, ?)",
+                  [(who, n) for who, n in staked.items() if had.get(who) != n])
+    for who in had.keys() ^ staked.keys():
         topics.update(filter(None, [recount(c, to) for (to,) in c.execute(
             "select distinct target from events where pubkey = ? and kind = ? and target is not"
             " null", (who, REACTION)).fetchall()]))

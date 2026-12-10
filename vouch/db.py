@@ -121,9 +121,10 @@ create table if not exists backed (     -- the shares behind each version that h
     shares integer not null,
     primary key (d, version)
 ) without rowid;
-create table if not exists staked (     -- each identity with a stake, by the same ledger: its +
-    pubkey text primary key             -- counts for what a topic shows (store.plus)
-) without rowid;
+create table if not exists staked (     -- each identity with a stake by the same ledger: its +
+    pubkey text primary key,            -- counts for what a topic shows (store.plus) and its
+    amount integer not null             -- stake has its share of the relay's reserve (no comma
+) without rowid;                        -- here: a test drops amount as events' columns)
 create table if not exists answered (   -- each ask and Vouch's answer to it
     ask text primary key references events(id),
     answer text not null references events(id)

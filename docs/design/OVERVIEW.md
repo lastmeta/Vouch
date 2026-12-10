@@ -144,7 +144,7 @@ bounds (`limitation`) and a refusal says why by NIP-01's prefix.
 | Asks held | 12, every address's together, a version waiting for its vector one of them, one matched at a time on 2 CPUs | `relay.ASKS`, `near.THREADS` | `rate-limited:`, HTTP 429 | RFC 970's fair queuing |
 | Writes | an address's bucket of 30 events, one back a minute; an event takes one for each 4 KB | `relay.WRITES`, `relay.EVENT` | `rate-limited:`, how many it takes, the seconds till | a token bucket |
 | Growth | the relay's own bucket of its store's file's growth: 12 MB, 400 KB back a minute | `relay.GROWTH` | `rate-limited:`, the seconds till | nginx's example, a server's beside an address's |
-| Reserve | the last 1.2 MB of it, for identities with a stake | `relay.RESERVE` | a free key's `rate-limited:` | PostgreSQL's `superuser_reserved_connections` |
+| Reserve | the last 1.2 MB of it, for identities with a stake, each its stake's share wherever it sends from | `relay.RESERVE` | a free key's `rate-limited:`, and one past its share | PostgreSQL's `superuser_reserved_connections`; Agave's stake-weighted QoS, a peer's capacity times its stake over all staked |
 | Requests | 60 an address, one back a second: each WebSocket message, each HTTP call | `relay.CALLS` | `rate-limited:`; HTTP 429, `Retry-After` | a token bucket |
 | WebSockets | 10 an address, 100 in all, a count apart from the calls', so `/api` and `/mcp` answer on | `relay.CONNECTIONS`, `relay.OPEN` | HTTP 429 at the upgrade, `Retry-After`, or one held gives way, `NOTICE` and closed 1013 | nginx's `limit_conn`, `perserver 100`; RFC 970's fair queuing |
 | HTTP calls | 10 an address answered at once, 100 in all, each till its reader has taken its answer | `relay.CONNECTIONS`, `relay.ANSWERED` | HTTP 429, or one held gives way, HTTP 408 | nginx's `limit_conn`; RFC 4987's backlog |
@@ -166,9 +166,13 @@ bounds (`limitation`) and a refusal says why by NIP-01's prefix.
   relay's one write lock before an event's transaction and after its commit, so what the store
   derives of it, Vouch's answer and a version's vector are in it; pages say it only once
   committed, so the bucket may owe one commit's. Vouch.sol's deposits are paid for on their chain.
-- **Reserve**: a free key's event is kept while the bucket holds more than `RESERVE`, a staked
-  identity's while it holds anything, so with addresses enough to take the rest, an identity
-  with a stake still writes. An event refused still takes its address's events.
+- **Reserve**: a free key's event is kept while the bucket holds more than `RESERVE`, so with
+  addresses enough to take the rest, an identity with a stake still writes. Each has its
+  stake's share of it, a bucket of its own (`Relay.shares`), whatever addresses it sends
+  from: in the reserve its event is kept while the relay's bucket holds anything and its share
+  the event's bytes, and its share is charged what the event grew the file by. Splitting a
+  stake over many keys gains none: each key's share holds its part of the stake's, and holds
+  an event's bytes before it is kept. An event refused still takes its address's events.
 - **Who gives way**: with the 100 WebSockets held, while an address holds two more than the
   one that comes, of those holding the most the one whose client has gone longest without a
   message gives way (a `NOTICE`, then closed 1013, Try Again Later), as the asks' turn refuses
@@ -207,9 +211,8 @@ bounds (`limitation`) and a refusal says why by NIP-01's prefix.
   and a topic's comments are found in their index, oldest first, a topic's versions listed as
   lines of its index and rows' heads, its counts kept in its row. Over `/mcp` an answer is that
   JSON as a text, its quotes escaped once more: at most twice `/api`'s.
-- **Planned**: a bound on one identity with a stake sending from many addresses, which takes the
-  reserve too (Chain's Reserve shared); the reverse proxy's write timeout, for what uvicorn
-  holds once a call is answered or a call or a WebSocket has given way (Live's Deploy).
+- **Planned**: the reverse proxy's write timeout, for what uvicorn holds once a call is
+  answered or a call or a WebSocket has given way (Live's Deploy).
 
 ## Where it runs
 

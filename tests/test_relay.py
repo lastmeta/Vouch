@@ -3,6 +3,7 @@ what it takes of one address (OVERVIEW.md, "What the relay takes")."""
 import asyncio
 import itertools
 import json
+import math
 import random
 import re
 import socket
@@ -410,6 +411,8 @@ def test_a_bucket_may_owe_and_holds_nothing_till_that_is_back():
     assert b.lacks("a", 10, now=0) == 0 and b.lacks("a", 11, now=0) == 2  # none taken
     b.owe("a", 25, now=0)  # 15 more than it held
     assert b.lacks("a", now=0) == 32 and b.take("a", now=31) == 1 and b.take("a", now=32) == 0
+    b.owe("b", 1, now=1000)  # an identity's share is owed into alone: the full forgotten
+    assert set(b.full) == {"b"}
 
 
 def test_the_store_grows_by_so_much_whoever_sends_and_an_identity_with_a_stake_is_refused_last(
@@ -463,6 +466,51 @@ def test_the_store_grows_by_so_much_whoever_sends_and_an_identity_with_a_stake_i
     assert client.publish(late)[3] == why(reserved, 150_001 - left())
     grown[0] += 150_001 - left()
     assert client.publish(late)[2:] == [True, ""]
+
+
+def test_an_identity_with_a_stake_has_its_stakes_share_of_the_reserve_wherever_it_sends_from(
+        grown, vouch, client, ann, bob, dave):
+    """The reserve was every staked identity's together, so one sending from many addresses, an
+    address's bucket each, took it whole and the rest were refused as free keys are. Each now
+    has its stake's share of it, a bucket of its own: an event of its is kept from the reserve
+    while its share holds the event's bytes, and charged what it grew the file by, so a stake
+    split over many keys has no more of it than whole. Bob's 1 of the 4 staked is 37,500
+    bytes of the 150,000 here: from one address writing freely, as many addresses would, he is
+    refused at his share while the bucket holds more, told the seconds till it holds his note,
+    dave's are kept, and bob's is kept the seconds on."""
+    began, now = file(vouch.path), int(time.time()) - 60
+    for who, n in ((bob, 1), (dave, 3)):
+        for e in (VOUCH.sign(ledger.GRANT, "", ledger.granting(who.pubkey, ledger.UNIT), now),
+                  who.sign(ledger.STAKE, "", ledger.staking(n), now + 1)):
+            assert client.publish(e)[2:] == [True, ""]
+    for n in itertools.count():  # a free key's, till the bucket holds the reserve alone
+        if not client.publish(ann.sign(1, f"ann's {n} " + "x" * 20_000))[2]:
+            break
+
+    def left():
+        """What the bucket holds by the file: its all, less what the file grew by, and what
+        came back."""
+        return 400_000 - (file(vouch.path) - began) + grown[0]
+    share = 150_000  # bob's bytes, each of his weighed 4: all staked over his stake
+    for n in itertools.count():
+        e, had = bob.sign(1, f"bob's {n} " + "x" * 20_000), left()
+        said = client.publish(e)
+        if share < 4 * len(nostr.serialized(e)):
+            break
+        assert said == ["OK", e["id"], True, ""]
+        share -= 4 * (had - left())
+    wait = math.ceil(min(150_001 - had, 4 * len(nostr.serialized(e)) - share))  # or no reserve
+    assert n and had > 0 and said == [
+        "OK", e["id"], False, "rate-limited: Vouch's store grows by 400000 bytes at once, every"
+        " address's events together, 60 back each minute, and the last 150000 are kept for"
+        " identities with a stake, each its stake's share of them, 37500 this one's: again in"
+        f" {wait} s"]
+    grown[0] += wait - 1
+    assert client.publish(e)[2] is False
+    grown[0] += 1
+    assert client.publish(e)[2:] == [True, ""]
+    theirs = dave.sign(1, "dave's " + "x" * 20_000)  # bob's took none of his share
+    assert client.publish(theirs)[2:] == [True, ""]
 
 
 def test_the_relays_bucket_is_charged_what_the_stores_file_grew_by(grown, tmp_path, monkeypatch,
@@ -1284,9 +1332,10 @@ def test_a_store_from_before_its_stakes_were_kept_shows_what_the_staked_reacted_
         tmp_path, ann, bob, carl, dave):
     """A store, or a backup put back, from before the identities with a stake were kept, when
     any key's + counted (their table dropped, and a topic's row, without its counts, and the
-    topics' index as that code left them): each topic's row and the index are made again as
-    it is opened (db.init), and the stakes of its ledger kept as the relay starts, so it holds
-    what a store that kept the same events does."""
+    topics' index as that code left them), or before their amounts were (the live one's, 12-10:
+    the table without its column): each topic's row and the index are made again as it is
+    opened (db.init), and the stakes of its ledger kept as the relay starts, so it holds what
+    a store that kept the same events does."""
     path = tmp_path / "events.db"
     now = int(time.time()) - 60
     a, b = ann.topic("fred", "ann's", at=now), bob.topic("fred", "bob's", at=now + 1)
@@ -1302,7 +1351,7 @@ def test_a_store_from_before_its_stakes_were_kept_shows_what_the_staked_reacted_
             return [sorted(at.execute(f"select * from {table}"))
                     for table in ("topics", "staked", "topic_terms", "topic_lengths")]
     was = rows()
-    assert was[:2] == [[("edgar", d["id"], 2, 2), ("fred", a["id"], 2, 2)], [(carl.pubkey,)]]
+    assert was[:2] == [[("edgar", d["id"], 2, 2), ("fred", a["id"], 2, 2)], [(carl.pubkey, 1)]]
     with sqlite3.connect(path) as at:  # dave's +, of a key with no stake, counted then
         doc = dict(at.execute("select id, rowid from events"))
         at.execute("update topics set shown = ? where d = 'fred'", (b["id"],))
@@ -1311,6 +1360,10 @@ def test_a_store_from_before_its_stakes_were_kept_shows_what_the_staked_reacted_
         at.execute("drop table staked")
         at.execute("alter table topics drop column versions")
         at.execute("alter table topics drop column authors")
+    relay.Relay(path, VOUCH.secret)
+    assert rows() == was
+    with sqlite3.connect(path) as at:
+        at.execute("alter table staked drop column amount")
     relay.Relay(path, VOUCH.secret)
     assert rows() == was
 
