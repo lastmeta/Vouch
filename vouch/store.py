@@ -317,11 +317,11 @@ def recount(c, version):
 
 def plus(c, ids):
     """The micro-VOUCH staked behind each version by its reactions: each identity's stake whose
-    newest reaction to it (NIP-25, its last e tag) is + (or empty, a like), as a bounty's
-    auto-award weighs a reply's + (ledger.expire). A key costs nothing, so one with no stake
-    weighs nothing, and a stake split over many keys weighs what it does whole (OVERVIEW.md,
-    "The knowledge base"); who has one, and how much, is the ledger's to say (back). Read from
-    the reactions' index, no reaction itself, and each stake by its key (db.py)."""
+    newest reaction to it (NIP-25, its last e tag) is + (or empty, a like). A key costs
+    nothing, so one with no stake weighs nothing, and a stake split over many keys weighs what
+    it does whole (OVERVIEW.md, "The knowledge base"); who has one, and how much, is the
+    ledger's to say (back). Read from the reactions' index, no reaction itself, and each stake
+    by its key (db.py)."""
     newest = {}  # an identity's reactions to a version come oldest first, so its last is kept
     for to, who, vote, amount in c.execute(
             "select target, events.pubkey, plus, amount from events join staked on"

@@ -386,108 +386,82 @@ def test_a_bounty_is_awarded_by_its_asker_to_replies_and_versions_that_answered(
     assert [led.refused.get(e["id"]) for e in early] == [wrong, wrong]
 
 
-def test_a_bounty_left_unawarded_goes_half_to_the_reply_with_the_most_stake_behind_it(
+def test_a_bounty_left_unawarded_is_burned_whole_whatever_its_replies_plus(
         ann, bob, carl, dave, erin):
-    """Each identity's newest + counts its stake; a reply's own author's does not; the rest is
-    burned."""
+    """ECONOMICS.md, Bounties: what an asker leaves of its bounty at bounty_days is burned, as
+    Stack Overflow's is lost, and no + moves it. Half had gone to the reply whose + carried the
+    most stake, not its author's: a key costs nothing, so bob's reply with his other key's
+    stake behind its + (dave's here) took it, as it would of every bounty left."""
     ask = ann.ask("which macro data?", T + 10)
     rb = bob.sign(1, "FRED", [["e", ask["id"], "", "root", ann.pubkey]], T + 20)
     rc = carl.sign(1, "ALFRED", [["e", ask["id"], "", "root", ann.pubkey]], T + 30)
     b = bounty(ann, ask, 10 * UNIT, T + 40)
     events = [ask, rb, rc, grant(ann, 11 * UNIT), b,
-              *(grant(w, n * UNIT) for w, n in ((bob, 9), (dave, 3), (erin, 2))),
-              *(stake(w, n * UNIT, T + 45) for w, n in ((bob, 9), (dave, 3), (erin, 2))),
-              bob.react(rb, at=T + 50), dave.react(rc, at=T + 51), erin.react(rb, at=T + 60),
-              erin.react(rb, "-", at=T + 61), erin.react(rc, at=T + 62)]
+              *(grant(w, n * UNIT) for w, n in ((dave, 9), (erin, 2))),
+              *(stake(w, n * UNIT, T + 45) for w, n in ((dave, 9), (erin, 2))),
+              dave.react(rb, at=T + 50), erin.react(rc, at=T + 51)]
     led = run(events, until=7 * DAY + PAID)
-    assert led.days[7]["replies"] == {carl.pubkey: 5_250_000}  # 5 VOUCH, and its 5% top-up
-    assert led.balance[carl.pubkey] == 5_250_000 and led.balance[bob.pubkey] == 0
-    assert led.days[7]["burned"] == 5 * UNIT and led.burned == 6 * UNIT  # with the fee
-    assert b["id"] not in led.bounties
-    nobody = run([e for e in events if e["kind"] != 7], until=7 * DAY + PAID)
-    assert nobody.burned == 11 * UNIT and nobody.earned == {}
+    assert led.days[7]["replies"] == {} and led.days[7]["awarded"] == 0
+    assert led.days[7]["burned"] == 10 * UNIT and led.burned == 11 * UNIT  # with the fee
+    assert led.earned == {} and b["id"] not in led.bounties
+    part = award(ann, b, rc, 4 * UNIT, T + 60)
+    led = run([*events, part], until=7 * DAY + PAID)
+    assert led.days[0]["replies"] == {carl.pubkey: 4_200_000}  # and its 5% top-up
+    assert led.days[7]["replies"] == {} and led.days[7]["burned"] == 6 * UNIT
 
 
-def test_an_expired_bountys_half_is_the_same_whatever_order_a_store_kept_the_events_in(
-        ann, bob, carl, dave, erin):
-    """The ledger is of the events alone: of two replies of one second with as much stake behind
-    each the lower id takes the half, and of an identity's two reactions of one second the
-    higher id is its newest, where each went by the order the store had kept them in."""
-    ask = ann.ask("which macro data?", T + 10)
-    rb = bob.sign(1, "FRED", [["e", ask["id"], "", "root", ann.pubkey]], T + 20)
-    rc = carl.sign(1, "ALFRED", [["e", ask["id"], "", "root", ann.pubkey]], T + 20)
-    plus, minus = erin.react(rc, at=T + 50), erin.react(rc, "-", at=T + 50)
-    events = [ask, grant(ann, 11 * UNIT), bounty(ann, ask, 10 * UNIT, T + 40),
-              *(grant(w, 3 * UNIT) for w in (dave, erin)),
-              *(stake(w, 3 * UNIT, T + 45) for w in (dave, erin)), dave.react(rb, at=T + 50)]
-    tied = max(plus, minus, key=lambda e: e["id"]) is plus
-    takes = min(rb, rc, key=lambda e: e["id"]) if tied else rb
-    for replies in ((rb, rc), (rc, rb)):
-        for reactions in ((plus, minus), (minus, plus)):
-            led = run([*events, *replies, *reactions], until=T + 8 * DAY - 1)
-            assert led.days[7]["replies"] == {takes["pubkey"]: 5_250_000}
-
-
-def test_the_ledger_at_a_time_reads_nothing_dated_after_it(ann, bob, carl, dave, erin):
+def test_the_ledger_at_a_time_reads_nothing_dated_after_it(ann, bob, carl, dave):
     """ECONOMICS.md, "A day closed": the relay keeps nothing new dated over 15 minutes back, so
     what is kept once a day has closed is dated after its end, and the day's ledger reads none
-    of it. An expired bounty's half went to a reply kept after with a bigger stake's + to it,
-    and a version's pay to the author of a version it forks, or of a note it cites, made
-    first, by its id, and dated and kept a week on."""
+    of it. A version's pay went to the author of a version it forks, or of a note it cites,
+    made first, by its id, and dated and kept a week on."""
     up = bob.topic("fred", "a b c d", at=T + 9 * DAY)
     said = carl.sign(1, "I measured it", at=T + 9 * DAY)
     v = ann.topic("fred", f"a b c d nostr:{nostr.note(said['id'])}", at=T,
                   more=[["e", up["id"], "", "fork"]])
     ask, granted = asked(dave)
     b = bounty(dave, ask, 100 * UNIT, T + 30)
-    left = bounty(dave, ask, 10 * UNIT, T + 31)  # left to expire, at the end of day 7
-    reply = [["e", ask["id"], "", "root", dave.pubkey]]
-    rb = bob.sign(1, "FRED", reply, T + 20)
-    events = [v, ask, granted, grant(dave, 11 * UNIT), b, left,
-              award(dave, b, v, 100 * UNIT, T + 40), rb,
-              *(grant(w, n * UNIT) for w, n in ((ann, 1), (erin, 9))),
-              *(stake(w, n * UNIT) for w, n in ((ann, 1), (erin, 9))), ann.react(rb, at=T + 50)]
-    due = T + 31 + 7 * DAY
-    rc = carl.sign(1, "ALFRED", reply, due)
-    after = [up, said, rc, erin.react(rc, at=due), erin.react(rb, "-", at=due),
-             bob.topic("fred", "b's own", at=T + 9 * DAY), grant(carl, UNIT, T + 9 * DAY)]
-    closed = run(events, [(ask, v)], until=7 * DAY + PAID)
+    events = [v, ask, granted, b, award(dave, b, v, 100 * UNIT, T + 40)]
+    after = [up, said, bob.topic("fred", "b's own", at=T + 9 * DAY), grant(carl, UNIT, T + 9 * DAY)]
+    closed = run(events, [(ask, v)], until=PAID)
     assert closed.days[0]["topics"][0]["editors"] == {ann.pubkey: 105 * UNIT}
     assert closed.days[0]["topics"][0]["talkers"] == {}
-    assert closed.days[7]["replies"] == {bob.pubkey: 5_250_000}
-    for until in (7 * DAY + PAID, T + 10 * DAY):  # as it was paid, and read again days on
+    for until in (PAID, T + 10 * DAY):  # as it was paid, and read again days on
         again = run([*events, *after], [(ask, v)], until=until)
-        assert again.days[:8] == closed.days[:8] and again.earned == closed.earned
-    assert vars(run([*events, *after], [(ask, v)], until=7 * DAY + PAID)) == vars(closed)
+        assert again.days[:1] == closed.days[:1] and again.earned == closed.earned
+    assert vars(run([*events, *after], [(ask, v)], until=PAID)) == vars(closed)
 
 
-def test_a_days_pay_is_spent_only_once_nothing_kept_can_move_it(ann, bob, carl, dave, erin):
+def test_a_days_pay_is_spent_only_once_nothing_kept_can_move_it(ann, bob, carl, erin):
     """ECONOMICS.md, "A day closed": the relay keeps an event of a day till 15 minutes past its
     end and takes a spend dated 15 minutes ahead, so the day's pay is credited 30 minutes past
     its end (PAID_S), and whenever the relay takes a spend of it, nothing it still keeps moves
-    it. A bounty due 2 minutes before a day's end leaves its half to bob's reply, or to carl's
-    with a bigger stake's + to it, both dated 3 minutes before that end: paid as the day ended,
-    bob's stake of the half was taken at once, and carl's reply, kept after, left it a money
-    event the relay took and the ledger refuses."""
-    end, half = T + 8 * DAY, 5_250_000
-    ask = ann.ask("which macro data?", T + 10)
-    reply = [["e", ask["id"], "", "root", ann.pubkey]]
-    rb, rc = bob.sign(1, "FRED", reply, T + 20), carl.sign(1, "ALFRED", reply, end - 180)
-    events = [ask, grant(ann, 11 * UNIT), bounty(ann, ask, 10 * UNIT, T + DAY - 120), rb,
-              *(grant(w, n * UNIT) for w, n in ((dave, 1), (erin, 9))),
-              *(stake(w, n * UNIT) for w, n in ((dave, 1), (erin, 9))), dave.react(rb, at=T + 50)]
-    moves = [rc, erin.react(rc, at=end - 180)]
+    it. A version awarded 2 minutes before a day's end pays bob as its holder, and erin's
+    shares bought 3 minutes before that end take part of his pay: paid as the day ended, bob's
+    stake of it was taken at once, and erin's buy, kept after, left it a money event the relay
+    took and the ledger refuses."""
+    end = T + DAY
+    v = carl.topic("fred", "US macro series", at=T)
+    ask, granted = asked(ann)
+    b = bounty(ann, ask, 100 * UNIT, T + 20)
+    events = [v, ask, granted, b, grant(bob, UNIT), buy(bob, "fred", 1, T + 5),
+              grant(erin, 100 * UNIT), award(ann, b, v, 100 * UNIT, end - 120)]
+    moves = [buy(erin, "fred", 100, end - 180)]
+    holders = [run([*events, *m], [(ask, v)], end + DAY).days[0]["topics"][0]["holders"]
+               for m in ((), moves)]
+    pay = holders[0][bob.pubkey]
+    assert holders[1][bob.pubkey] < pay
     for now in range(end, end + ledger.PAID_S + 60, 60):  # the relay's clock, each minute
-        c = stored(events)
-        spend = stake(bob, half, now + nostr.FUTURE_S)  # dated as far ahead as the relay takes
+        c = stored(events, [(ask, v)])
+        spend = stake(bob, pay, now + nostr.FUTURE_S)  # dated as far ahead as the relay takes
         took = not ledger.refusal(c, spend, VOUCH.pubkey, now)[0]
         kept = [spend] * took + [e for e in moves if not ledger.late(e, now)]
         for e in kept:
             assert store.accept(c, e)[0]
         led = ledger.state(c, VOUCH.pubkey, end + DAY)
         assert not led.refused, f"{now - end} s past the day's end"
-        assert took == (now >= end + ledger.TIMELY_S) and led.staked[bob.pubkey] == half * took
-        assert led.days[7]["replies"] == {(carl if rc in kept else bob).pubkey: half}
+        assert took == (now >= end + ledger.TIMELY_S) and led.staked[bob.pubkey] == pay * took
+        assert led.days[0]["topics"][0]["holders"] == holders[moves[0] in kept]
 
 
 def day(n, s=0):
@@ -503,11 +477,10 @@ def days_kept(ann, bob, carl, dave, erin):
     """What the carried tests' store keeps, 6 days whose last pay is day 10's: grants (with a
     chain each is refused, and a deposit of funds, each (who, n, at), funds the same), stakes,
     an unstake, shares bought, backed, backed again and sold, a bounty awarded to a version
-    and to a reply and its rest left to expire on day 7, another left whole till day 9, a
-    withdraw (with no chain, refused) and a stake beyond its balance: (its events, two
-    versions of a topic, a note the second cites, another topic, two asks, a reply to each and
-    a + to each reply, then the money; the (ask, version) pairs Vouch's answers named; the
-    money; funds)."""
+    and to a reply and its rest burned on day 7, another burned whole on day 9, a withdraw
+    (with no chain, refused) and a stake beyond its balance: (its events, two versions of a
+    topic, a note the second cites, another topic, two asks and a reply to each, then the
+    money; the (ask, version) pairs Vouch's answers named; the money; funds)."""
     v1 = ann.topic("fred", "a b c", at=T)
     said = erin.sign(1, "I measured 40,000 a second", at=T)
     v2 = bob.topic("fred", f"a b X nostr:{nostr.note(said['id'])}", at=T + 1,
@@ -528,8 +501,7 @@ def days_kept(ann, bob, carl, dave, erin):
              award(dave, b1, v2, 10 * UNIT, day(2, 50)), buy(bob, "fred", 1, day(3, 5)),
              withdraw(erin, UNIT, "0x" + "ab" * 20, day(3, 50)), back(dave, v1, day(4, 7)),
              stake(bob, 900 * UNIT, day(5))]
-    return ([v1, said, v2, edgar, ask, ask2, r1, r2, carl.react(r1, at=day(1, 500)),
-             carl.react(r2, at=day(2, 60)), *money], [(ask, v2)], money, funds)
+    return ([v1, said, v2, edgar, ask, ask2, r1, r2, *money], [(ask, v2)], money, funds)
 
 
 def test_a_ledger_carried_on_from_a_days_end_is_the_ledger_from_the_first_event(
@@ -553,8 +525,9 @@ def test_a_ledger_carried_on_from_a_days_end_is_the_ledger_from_the_first_event(
         last = state(day(11, ledger.PAID_S))
         assert len(last.refused) == (6 if chain else 2) and last.owed == (
             {"0x" + "ab" * 20: UNIT} if chain else {})
-        assert [d["awarded"] // UNIT for d in last.days[-12:]] == [30, 20, 10, 0, 0, 0, 0, 20,
-                                                                   0, 5, 0, 0]
+        assert [d["awarded"] // UNIT for d in last.days[-12:]] == [30, 20, 10, *[0] * 9]
+        assert [d["burned"] // UNIT for d in last.days[-12:]] == [10, 0, 1, *[0] * 4, 40, 0,
+                                                                  10, 0, 0]
         for n in range(12):
             end = day(n)  # of day n - 1, carried as the chain was read by then
             since = state(end - 1, chain=chain and replace(chain, deposits=tuple(
@@ -605,8 +578,7 @@ def test_a_ledger_carried_on_from_a_days_end_is_the_ledger_from_the_first_event(
     since = ledger.state(c, VOUCH.pubkey, day(3) - 1)
     assert {v1["id"], v2["id"], ask["id"], ask2["id"]} < set(read) and len(read) == 27
     del read[:]
-    assert ledger.state(c, VOUCH.pubkey, last.until, since=since).days[9]["replies"] == {
-        bob.pubkey: 5_250_000}
+    assert ledger.state(c, VOUCH.pubkey, last.until, since=since).days[9]["burned"] == 10 * UNIT
     assert sorted(read) == sorted(e["id"] for e in money if e["created_at"] >= day(3))
 
 
@@ -743,7 +715,7 @@ def test_the_relay_carries_each_ledger_on_from_the_last_day_fixed(
         assert due() == call(r) == after(day(8) - 1) and len(mine) == len(money) + 10
         clock[0] = day(10, 3600)  # no ledger wanted on day 9: days 8 and 9 are fixed
         assert due() == call(r) == after(day(8) - 1)
-        assert json.loads(held(r))["days"][-2]["replies"] == {bob.pubkey: 5_250_000}
+        assert json.loads(held(r))["days"][-2]["burned"] == 10 * UNIT  # the bounty left, carried
         spends(r)
         if chain:
             was = first().balance[bob.pubkey]
@@ -826,13 +798,11 @@ def test_the_ledger_reads_of_a_store_its_money_events_and_what_they_name(monkeyp
     ask, granted = asked(dave)
     reply = erin.sign(1, "use FRED", [["e", ask["id"], "", "root", dave.pubkey]], T + 20)
     second = dave.ask("and for filings?", T + 11)
-    left = carl.sign(1, "EDGAR", [["e", second["id"], "", "root", dave.pubkey]], T + 21)
     b, expires = bounty(dave, ask, 100 * UNIT, T + 30), bounty(dave, second, 10 * UNIT, T + 31)
-    money = [granted, grant(dave, 11 * UNIT, T + 11), grant(carl, UNIT), grant(ann, UNIT),
-             stake(ann, UNIT, T + 12), b, expires, buy(carl, "fred", 2, T + 32),
-             back(carl, backed, T + 33), award(dave, b, paid_, 60 * UNIT, T + 40),
-             award(dave, b, reply, 40 * UNIT, T + 50)]
-    named = [first, said, paid_, backed, ask, reply, second, left, ann.react(left, at=T + 22)]
+    money = [granted, grant(dave, 11 * UNIT, T + 11), grant(carl, UNIT), b, expires,
+             buy(carl, "fred", 2, T + 32), back(carl, backed, T + 33),
+             award(dave, b, paid_, 60 * UNIT, T + 40), award(dave, b, reply, 40 * UNIT, T + 50)]
+    named = [first, said, paid_, backed, ask, reply, second]
 
     def unnamed(n):
         for who in (Who(f"other {i}") for i in range(n)):
@@ -858,7 +828,7 @@ def test_the_ledger_reads_of_a_store_its_money_events_and_what_they_name(monkeyp
     assert t["talkers"] == {erin.pubkey: 12_600_000} and set(t["holders"]) == {carl.pubkey}
     assert set(t["editors"]) == {ann.pubkey, bob.pubkey}
     assert led.days[0]["replies"] == {erin.pubkey: 42 * UNIT}
-    assert led.days[7]["replies"] == {carl.pubkey: 5_250_000}  # the half of the one left
+    assert led.days[7]["replies"] == {} and led.days[7]["burned"] == 10 * UNIT  # the one left
     assert read_whole == {e["id"] for e in (*money, paid_, first, ask, second)}
     assert read(40) == read(1) == (led, read(1)[1], read_whole)
 
@@ -867,11 +837,10 @@ def test_a_bountys_replies_are_found_by_their_root_and_none_is_read(monkeypatch,
                                                                     dave, erin):
     """OVERVIEW.md, "What the relay takes" (Ledger): a reply to an ask is a kind 1 note whose
     root the ask is (NIP-10), and the ledger finds a bounty's in the index of the notes by their
-    root (db.py), for an award to one and for the half an expired bounty leaves the one with the
-    most stake behind it: each such read a covering index's entries, no reply read. So it is the
-    same ledger, of the same events read whole, the money and the asks, whether 20 free keys
-    each sent a bountied ask a reply, a note that names it under another root, a comment and a
-    reaction that name it, 100 KB each, or none did."""
+    root (db.py), for an award to one: such a read a covering index's entries, no reply read.
+    So it is the same ledger, of the same events read whole, the money and the asks, whether 20
+    free keys each sent a bountied ask a reply, a note that names it under another root, a
+    comment and a reaction that name it, 100 KB each, or none did."""
     whole = []
     event = store.event
     monkeypatch.setattr(store, "event", lambda row: whole.append(row["id"]) or event(row))
@@ -881,9 +850,9 @@ def test_a_bountys_replies_are_found_by_their_root_and_none_is_read(monkeypatch,
     bobs = bob.sign(1, "EDGAR", [["e", second["id"], "", "root", dave.pubkey]], T + 21)
     carls = carl.sign(1, "EDGAR's XBRL facts", [["e", second["id"]]], T + 22)  # the older form
     b, expires = bounty(dave, ask, 100 * UNIT, T + 30), bounty(dave, second, 10 * UNIT, T + 31)
-    money = [granted, grant(dave, 11 * UNIT, T + 11), grant(ann, UNIT), stake(ann, UNIT, T + 12),
-             b, expires, award(dave, b, awarded, 40 * UNIT, T + 50)]
-    named = [ask, second, awarded, bobs, carls, ann.react(carls, at=T + 23)]
+    money = [granted, grant(dave, 11 * UNIT, T + 11), b, expires,
+             award(dave, b, awarded, 40 * UNIT, T + 50)]
+    named = [ask, second, awarded, bobs, carls]
     fat = "x" * 100_000
 
     def free_keys(n):
@@ -906,15 +875,15 @@ def test_a_bountys_replies_are_found_by_their_root_and_none_is_read(monkeypatch,
         c.set_trace_callback(None)
         plans = [[r["detail"] for r in c.execute(f"explain query plan {sql}")]
                  for sql in reads if "root = " in sql]
-        assert len(plans) == 3, reads  # the award's reply, and each bounty's as it expires
+        assert len(plans) == 1, reads  # the award's reply
         assert all(any("USING COVERING INDEX events_replies" in p for p in plan)
                    for plan in plans), plans
         return led, set(whole)
 
     led, read_whole = read(0)
     assert not led.refused and led.days[0]["replies"] == {erin.pubkey: 42 * UNIT}
-    assert led.days[7]["replies"] == {carl.pubkey: 5_250_000}  # ann's stake behind her +
-    assert led.days[7]["burned"] == 65 * UNIT  # the 60 no reply took, and the other half
+    assert led.days[7]["replies"] == {}
+    assert led.days[7]["burned"] == 70 * UNIT  # what each bounty left
     assert read_whole == {e["id"] for e in (*money, ask, second)}
     assert read(20) == (led, read_whole)
 

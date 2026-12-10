@@ -102,10 +102,9 @@ def test_a_plus_counts_only_by_an_identity_with_a_stake_so_a_free_key_steers_not
 def test_a_plus_weighs_its_identitys_stake_so_a_stake_split_over_many_keys_weighs_what_it_does_whole(
         c, ann, bob, carl):
     """OVERVIEW.md, "The knowledge base": of a topic no share backs, the version shown is the
-    one whose + carry the most staked VOUCH, as a bounty's auto-award weighs a reply's +
-    (ledger.expire): carl's + with 10 micro-VOUCH staked holds the first version against
-    three keys' with 1 each, and as his stake changes, without coming or going, the version
-    shown follows it (store.back)."""
+    one whose + carry the most staked VOUCH: carl's + with 10 micro-VOUCH staked holds the
+    first version against three keys' with 1 each, and as his stake changes, without coming
+    or going, the version shown follows it (store.back)."""
     a, b = ann.topic("fred-api", "ann's", at=T), bob.topic("fred-api", "bob's", at=T + 10)
     keys = [Who(f"split-{n}") for n in range(3)]
     kept(c, a, b, *(VOUCH.sign(ledger.GRANT, "", ledger.granting(w.pubkey, ledger.UNIT), T + 11)

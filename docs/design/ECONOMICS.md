@@ -95,14 +95,14 @@ less `exit_tax`, which stays in the curve. A share is in a topic, never a person
 ## Bounties
 
 An ask may carry VOUCH. Its asker pays the bounty and its `fee`, and awards the bounty to the
-replies or the topic versions that answered it, as Stack Overflow's bounties are. Unawarded after
-`bounty_days`, half goes to the reply whose `+` reactions carry the most staked VOUCH, as Stack
-Overflow's auto-award goes to the most voted answer, and the rest is burned, as Stack Overflow's
-is lost. A stake does three things: it weighs its identity's `+` on a bounty's replies and on
-the version a topic no share backs shows ([OVERVIEW.md](OVERVIEW.md), "The knowledge base"),
-where a key with none weighs nothing, and it gives its identity its share of what the relay
-keeps for stakes, its reserve and one line more of the asks' turn (OVERVIEW.md, "What the relay
-takes").
+replies or the topic versions that answered it, as Stack Overflow's bounties are. What is left
+unawarded after `bounty_days` is burned, as Stack Overflow's is lost. Stack Overflow's
+auto-award, half to the most voted answer, is not taken: a key costs nothing, so a reply's
+author's other key, its stake behind the reply's `+`, would take half of every bounty left. A
+stake does two things: it weighs its identity's `+` on the version a topic no share backs
+shows ([OVERVIEW.md](OVERVIEW.md), "The knowledge base"), where a key with none weighs
+nothing, and it gives its identity its share of what the relay keeps for stakes, its reserve
+and one line more of the asks' turn (OVERVIEW.md, "What the relay takes").
 
 ## Events
 
@@ -115,7 +115,7 @@ whole number of at most 15.
 | Kind | Is | Tags | Signed by |
 |---|---|---|---|
 | 3870 | grant, **test only** | `p` the identity, `amount` | Vouch's key alone, where the ledger reads no contract |
-| 3871 | stake, weighing its `+` on bounties' replies and on the version an unbacked topic shows | `amount` | anyone, from its balance |
+| 3871 | stake, weighing its `+` on the version an unbacked topic shows | `amount` | anyone, from its balance |
 | 3872 | unstake | `amount` | a staker, from its stake |
 | 3873 | buy shares | `d` the topic, `shares` a whole number | anyone, from its balance |
 | 3874 | sell shares | `d`, `shares` | a holder, of its shares |
@@ -139,8 +139,7 @@ How the ledger reads them (`vouch/ledger.py`, its tests the worked cases):
   once its watermark has passed, Flink's default), so nothing kept after that is dated in the
   day. And the ledger at a time reads nothing dated after it: what a money event names (a buy's
   topic, a back's version, a bounty's ask, an award's reply or version) is dated at or before
-  it, the version a paid one forks and the notes it cites at or before that version, an expired
-  bounty's replies and their reactions before it was due. Till then a day's split may still
+  it, and the version a paid one forks and the notes it cites at or before that version. Till then a day's split may still
   move, by an event dated in its last 15 minutes. So a day's pay is credited 30 minutes past
   its end (`PAID_S`), as a window's result goes out once its watermark has passed: the relay
   takes a spend dated 15 minutes ahead, so it takes a spend of a day's pay only once it keeps
@@ -170,10 +169,7 @@ How the ledger reads them (`vouch/ledger.py`, its tests the worked cases):
   so the parent was made before it. Its date is its author's to say, though, so a parent or a
   cited note counts only dated at or before the version: one dated a week on, and kept then,
   would move what the version was paid. A copy that names no fork is its author's alone.
-- **Expiry**: at `bounty_days`, half what is left goes, as an award that day, to the reply (not the
-  asker's or Vouch's) whose `+` reactions before then, each identity's newest (of one second's,
-  the highest id) and not the reply author's, carry the most stake, ties to the earliest, then
-  the lowest id; the rest, or all with none, is burned.
+- **Expiry**: at `bounty_days`, what is left is burned.
 
 ## Parameters
 

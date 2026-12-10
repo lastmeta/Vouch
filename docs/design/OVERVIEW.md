@@ -78,8 +78,7 @@ normalized as NIP-54 says. Content is Djot, as NIP-54 sets.
 - **The version shown** for a topic is the one the most of its shares back
   ([ECONOMICS.md](ECONOMICS.md)); with none backed, of each identity's current version not
   deferring, the one whose `+` (NIP-25) carry the most staked VOUCH, each identity's newest
-  reaction weighing its stake, as a bounty's auto-award weighs a reply's, so a stake split
-  over many keys weighs what it does whole. A tie goes to the identity whose version of the
+  reaction weighing its stake, so a stake split over many keys weighs what it does whole. A tie goes to the identity whose version of the
   topic, of those in view, the relay kept first: by the order it kept them, since an event's
   date is its author's to say. So an identity's own
   newer version shows at once in its place, and another's shows once a share or a staked `+`

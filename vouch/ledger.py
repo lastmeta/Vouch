@@ -166,8 +166,8 @@ class Bounty:
 
 @dataclass
 class Award:
-    """VOUCH a bounty awarded (or its expiry did): when, to what (a reply or a version) and how
-    much; paid with its top-up PAID_S past its day's end."""
+    """VOUCH a bounty awarded: when, to what (a reply or a version) and how much; paid with its
+    top-up PAID_S past its day's end."""
     at: int
     to: str
     n: int
@@ -269,10 +269,10 @@ class Ledger:
 class World:
     """What the ledger reads of a store: its money events, whole (those dated after since, a
     ledger carried on, when given: compute), and of the rest (the versions, the conversation's
-    notes and comments, reactions, the versions an ask's answer named) what a money event
-    names, each found in the store's indexes as the ledger comes to it, so an event no money
-    names is never read (OVERVIEW.md, "What the relay takes"). An event counts hidden or not:
-    a deletion request moves no money."""
+    notes and comments, the versions an ask's answer named) what a money event names, each
+    found in the store's indexes as the ledger comes to it, so an event no money names is
+    never read (OVERVIEW.md, "What the relay takes"). An event counts hidden or not: a
+    deletion request moves no money."""
     def __init__(self, c, since=None):
         self.c = c
         self.money = [store.event(r) for r in c.execute(
@@ -320,29 +320,15 @@ class World:
                              " created_at <= ?", (id, kb.COMMENT, by)).fetchone()
         return row and row["pubkey"]
 
-    def replies(self, ask):
-        """The kind 1 notes in an ask's thread (NIP-10: its id their root), the earliest first,
-        then by id: (id, who, when), from the index of the notes by their root (db.py), no
-        note read."""
-        return self.c.execute("select id, pubkey, created_at from events where root = ?"
-                              " order by created_at, id", (ask,)).fetchall()
-
     def replied(self, ask, id, by):
         """Who wrote a note in an ask's thread dated by then at the latest, by its id; None
-        when it is none of them: its date from the head of its row, then its entry in the same
-        index, so no note is read."""
+        when it is none of them: its date from the head of its row, then its entry in the index
+        of the notes by their root (NIP-10, db.py), so no note is read."""
         row = self.c.execute(
             "select pubkey from events indexed by events_replies where root = ? and"
             " created_at = (select created_at from events where id = ? and created_at <= ?)"
             " and id = ?", (ask, id, by, id)).fetchone()
         return row and row["pubkey"]
-
-    def reactions(self, id):
-        """Each reaction to an event (NIP-25, its last e tag), an identity's oldest first, then
-        by id: (who, when, whether it is a + or empty), from the reactions' index (db.py), no
-        reaction read."""
-        return self.c.execute("select pubkey, created_at, plus from events where target = ?"
-                              " order by pubkey, created_at, id", (id,)).fetchall()
 
     def served(self, ask):
         """The versions Vouch's answer to an ask named."""
@@ -483,7 +469,7 @@ def compute(w, vouch, until, params=PARAMS, chain=None, since=None):
             elif why := apply(led, w, m, day):
                 led.refused[m["id"]] = why
             pending = next(moves, None)
-        expire(led, w, day, end)
+        expire(led, end)
         led.days.append(close(led, w, day, ended := end == (d + 1) * DAY))
         if ended:
             prune(led, d * DAY)
@@ -515,29 +501,14 @@ class Day:
     awards: list = field(default_factory=list)
 
 
-def expire(led, w, day, end):
-    """Each bounty bounty_days old by end: half what is left, as an award that day, to the reply
-    whose + reactions carry the most stake (not the asker's or Vouch's reply, not its author's +),
-    as Stack Overflow's auto-award; the rest, or all with none, burned, as Stack Overflow's is
-    lost."""
+def expire(led, end):
+    """Each bounty bounty_days old by end: what is left of it burned, as Stack Overflow's is
+    lost. No + moves it: a key costs nothing, so a reply's author's other key, its stake behind
+    the reply's +, would take of every bounty left (ECONOMICS.md, Bounties)."""
     for b in list(led.bounties.values()):
-        if (due := b.at + led.params.bounty_days * DAY) >= end:
-            continue
-        del led.bounties[b.id]
-        best, most = None, 0
-        for reply, by, when in w.replies(b.ask):
-            if by in (b.by, led.vouch) or when >= due:
-                continue
-            plus = {}  # each identity's newest reaction before then
-            for who, at, vote in w.reactions(reply):
-                if at < due and who != by:
-                    plus[who] = vote
-            if (n := sum(led.staked[who] for who, ok in plus.items() if ok)) > most:
-                best, most = reply, n
-        half = b.left // 2 if best else 0
-        if half:
-            day.awards.append(Award(due, best, half))
-        led.burned += b.left - half
+        if b.at + led.params.bounty_days * DAY < end:
+            del led.bounties[b.id]
+            led.burned += b.left
 
 
 def close(led, w, day, ended):

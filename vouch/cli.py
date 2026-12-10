@@ -290,8 +290,8 @@ def parser():
         "query": a.query, "kinds": a.kinds, "cursor": a.cursor}))
 
     # The ledger (ECONOMICS.md): test VOUCH till it reads Vouch.sol
-    for name, kind, what in (("stake", ledger.STAKE, "stake VOUCH: it weighs your + on a bounty's"
-                              " replies and on the version a topic no share backs shows"), ("unstake", ledger.UNSTAKE, "take staked VOUCH back")):
+    for name, kind, what in (("stake", ledger.STAKE, "stake VOUCH: it weighs your + on the"
+                              " version a topic no share backs shows"), ("unstake", ledger.UNSTAKE, "take staked VOUCH back")):
         p = calls.add_parser(name, parents=[signs], help=what)
         p.add_argument("amount", help="VOUCH")
         p.set_defaults(run=lambda a, kind=kind: money(a, kind, ledger.staking(micro(a.amount))))

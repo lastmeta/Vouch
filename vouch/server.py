@@ -124,9 +124,8 @@ def calls(relay):
 
     async def balance(identity: str) -> dict:
         """An identity's VOUCH (by its pubkey, hex or npub; test VOUCH where test is true): its
-        balance, its stake (which weighs its + on a bounty's replies and on the version a topic
-        no share backs shows), its shares in each topic and the version each
-        backs, and all it has earned."""
+        balance, its stake (which weighs its + on the version a topic no share backs shows),
+        its shares in each topic and the version each backs, and all it has earned."""
         who = _pubkey(identity)
         led = await relay.read(relay.held)
         return {"identity": who, "npub": nostr.npub(who), **money(led),
