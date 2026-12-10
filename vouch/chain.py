@@ -117,14 +117,17 @@ class Reader:
             return self.params, ledger.Chain(self.id, self.first, self.deposits)
 
     def _kept(self, path):
+        """The block the store says is read to, then its deposits to that block alone: one
+        another process's Reader keeps after it is read again, never skipped."""
         with db.connect(path) as c:
+            row = c.execute("select block from chain_read where contract = ?",
+                            (self.contract,)).fetchone()
+            self.read_to = row["block"] if row else self.start - 1
             self.deposits = tuple(ledger.Deposit(r["identity"], r["amount"], r["at"])
                                   for r in c.execute(
                                       "select identity, amount, at from deposits where contract = ?"
-                                      " order by block, log", (self.contract,)))
-            row = c.execute("select block from chain_read where contract = ?",
-                            (self.contract,)).fetchone()
-        self.read_to = row["block"] if row else self.start - 1
+                                      " and block <= ? order by block, log",
+                                      (self.contract, self.read_to)))
 
     def _catch_up(self, path):
         """Each window's Deposited logs, in the chain's order, its identity (the indexed bytes32, a

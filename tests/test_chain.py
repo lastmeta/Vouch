@@ -273,6 +273,19 @@ def test_two_readers_of_one_store_each_read_every_deposit_once(anvil, tmp_path, 
         assert c.execute("select block from chain_read").fetchone()[0] == head(url)
 
 
+def test_a_reader_takes_the_deposits_kept_to_the_block_the_store_says_is_read(tmp_path, ann, bob):
+    """Another process's window committed as a Reader starts: the Reader takes the block read to
+    first and the deposits to it alone, so a deposit kept past it is read again, never skipped."""
+    path, contract = store(tmp_path), "0x" + "11" * 20
+    with db.connect(path) as c:  # read to 10 by the relay; 15's committed by the publisher next
+        c.execute("insert into chain_read values (?, 10)", (contract,))
+        c.executemany("insert into deposits values (?, ?, 0, ?, ?, ?)",
+                      [(contract, 5, ann.pubkey, 7, 100), (contract, 15, bob.pubkey, 9, 200)])
+    reader = chain.Reader("http://unused", contract)
+    reader._kept(path)
+    assert (reader.read_to, reader.deposits) == (10, (ledger.Deposit(ann.pubkey, 7, 100),))
+
+
 def reply(who, ask, text, t):
     return who.sign(1, text, [["e", ask["id"], "", "root", ask["pubkey"]], ["t", "vouch"]], t)
 
