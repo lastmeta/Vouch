@@ -5,7 +5,7 @@ import math
 import time
 import unicodedata
 
-from vouch import ledger, nostr, store
+from vouch import ledger, nip05, nostr, store
 
 WIKI = store.WIKI  # NIP-54's article
 COMMENT = store.COMMENT  # NIP-22's
@@ -47,7 +47,8 @@ def versions(c, d, cursor="", most=math.inf):
     """(versions, last, more): a topic's versions, oldest first, each identity's current one and
     those it replaced, hidden ones left out, read on from the one cursor names as an answer in
     one body holds their lines (topic): at most store.MAX_LIMIT of them and most bytes of
-    tags, each (its id, date, whether current and its +, its pubkey, its tags), the first
+    tags, each (its id, date, whether current and its +, its pubkey, its tags, the host its
+    URLs are on), the first
     from the index of a topic's versions and the rest from its row's head (db.py), so none is
     read whole; the id of the last one read, cursor when none was; and whether more are
     left."""
@@ -58,8 +59,8 @@ def versions(c, d, cursor="", most=math.inf):
         (WIKI, d, *store.position(c, cursor), store.MAX_LIMIT + 1)).fetchall()
     read, held = [], 0
     for v in found[:store.MAX_LIMIT]:
-        pubkey, tags, size = store.head(c, v["id"])
-        read.append((v, pubkey, {"tags": tags}))
+        pubkey, tags, size, site = store.head(c, v["id"])
+        read.append((v, pubkey, {"tags": tags}, site))
         if (held := held + size) >= most:
             break
     return read, read[-1][0]["id"] if read else cursor, len(read) < len(found)
@@ -86,10 +87,21 @@ def card(v, score=None):
 
 def behind(c, v, score=None):
     """A version's card with what weighs it, as the store keeps them: the VOUCH staked behind
-    its +, kept in its row (store.plus), and the shares behind it (store.backed)."""
-    (plus,) = c.execute("select plus from events where id = ?", (v["id"],)).fetchone()
+    its +, kept in its row (store.plus), and the shares behind it (store.backed); and who
+    wrote it (by)."""
+    plus, site = c.execute("select plus, site from events where id = ?", (v["id"],)).fetchone()
     return {**card(v, score), "plus": ledger.as_vouch(plus),
-            "shares": store.backed(c, nostr.tag(v, "d") or "").get(v["id"], 0)}
+            "shares": store.backed(c, nostr.tag(v, "d") or "").get(v["id"], 0),
+            **by(c, v["pubkey"], site)}
+
+
+def by(c, pubkey, site):
+    """Who wrote a version, where it is a domain's: the domain whose root identifier its author
+    is (NIP-05, nip05.domain), and builder, whether the version's URLs, site, are all on it;
+    nothing for an author no domain names."""
+    if not (domain := nip05.domain(c, pubkey)):
+        return {}
+    return {"domain": domain, "builder": nip05.on(site, domain)}
 
 
 def match(c, text, near=None):
@@ -149,15 +161,25 @@ def totals(c):
 
 def answer_text(topics):
     """Vouch's answer as it reads: a line for what it says, then of each topic, best first, a
-    line with its title and summary, one with what weighs it (behind_text) and its link."""
+    line with its title and summary, one with who wrote it where a domain did (by_text), one
+    with what weighs it (behind_text) and its link."""
     if not topics:
         return ("Vouch's knowledge base has no topic for this yet. Anyone may answer here, and"
                 " anyone may write the topic: a NIP-54 article, kind 30818.")
     lines = [f"Vouch's knowledge base has {len(topics)} topic{'s' * (len(topics) > 1)} for this,"
              " best match first:"]
     for n, t in enumerate(topics, 1):
-        lines.append(f"\n{n}. {t['title']}: {t['summary']}\n{behind_text(t)}\nnostr:{t['naddr']}")
+        lines.append(f"\n{n}. {t['title']}: {t['summary']}\n{by_text(t)}{behind_text(t)}"
+                     f"\nnostr:{t['naddr']}")
     return "\n".join(lines)
+
+
+def by_text(t):
+    """Who wrote a topic's version as its answer says it, a line where it is a domain's (by),
+    so an agent tells a builder's own word on its service: "By its builder, sec.gov"."""
+    if "domain" not in t:
+        return ""
+    return f"By {'its builder, ' * t['builder']}{t['domain']}\n"
 
 
 def behind_text(t):
@@ -203,8 +225,8 @@ def answer_of(c, ask_id):
 
 def topic(c, name, cursor="", most=math.inf):
     """A topic by name: its shown version, the VOUCH staked behind its + (store.plus) and the
-    shares behind it; how many versions it holds, and by how many authors; its versions, each
-    a line with its author and the same two; and the
+    shares behind it, and who wrote it (by); how many versions it holds, and by how many
+    authors; its versions, each a line with its author and the same three; and the
     comments on it (NIP-22: those whose A names an address of the topic, any version's), found
     in their index (db.py); None if it shows none. The versions and the comments are each a
     page, oldest first and cut on its own (versions, store.after): those after the one its
@@ -228,7 +250,8 @@ def topic(c, name, cursor="", most=math.inf):
                           "current": bool(v["current"]),
                           "plus": ledger.as_vouch(v["plus"]), "shares": shares.get(v["id"], 0),
                           "fork": nostr.marked(head, "fork"),
-                          "defer": nostr.marked(head, "defer")} for v, pubkey, head in lines],
+                          "defer": nostr.marked(head, "defer"), **by(c, pubkey, site)}
+                         for v, pubkey, head, site in lines],
             "versions_count": count, "authors": authors, "comments": comments,
             **({"next": f"{lines_at}:{comments_at}"} if more_lines or more_comments else {})}
 

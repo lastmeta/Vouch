@@ -8,7 +8,7 @@ import json
 import math
 import re
 
-from vouch import nostr
+from vouch import nip05, nostr
 
 MAX_LIMIT = 500  # events a filter returns at most
 MAX_TAGS = 2000  # tags an event holds at most, each one-letter one a row beside it (db.py,
@@ -81,10 +81,11 @@ def accept(c, e, refuse=None):
     defers, target, vote, root, topic = derived(e)
     if e["kind"] == WIKI:  # a version's +: by the reactions to it kept before it
         vote = plus(c, [e["id"]])[e["id"]]
-    cur = c.execute("insert into events values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                    (e["id"], e["pubkey"], e["created_at"], e["kind"],
-                     json.dumps(e["tags"], ensure_ascii=False), e["content"], e["sig"], d, newer,
-                     hidden and hidden["id"], defers, target, vote, root, topic, None))
+    cur = c.execute(
+        "insert into events values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (e["id"], e["pubkey"], e["created_at"], e["kind"],
+         json.dumps(e["tags"], ensure_ascii=False), e["content"], e["sig"], d, newer,
+         hidden and hidden["id"], defers, target, vote, root, topic, None, sited(e)))
     c.executemany("insert into tags values (?, ?, ?)",
                   [(e["id"], t[0], t[1]) for t in e["tags"] if len(t[0]) == 1 and len(t) > 1])
     title, text = searched(e, d)
@@ -94,6 +95,8 @@ def accept(c, e, refuse=None):
         sentenced(c, e, d)
     if e["kind"] == 5:
         hide(c, e)
+    elif e["kind"] == 0 and newer is None:  # its author's current profile: the domain it names
+        nip05.claim(c, e["pubkey"])
     else:
         if e["kind"] == WIKI and not hidden:  # a version in view
             count(c, d, e["pubkey"], 1)
@@ -125,6 +128,12 @@ def sentenced(c, e, d):
         " (excluded.created_at, (select id from events where rowid = excluded.version)) <"
         " (created_at, (select id from events where rowid = version))",
         [(h, e["created_at"], e["id"]) for h in {said(d, s) for s in sentences(e["content"])}])
+
+
+def sited(e):
+    """The host a topic's version's URLs are all on (nip05.site), as its row keeps it; None for
+    any other event."""
+    return nip05.site(e["content"]) if e["kind"] == WIKI else None
 
 
 def has(c, id):
@@ -166,9 +175,10 @@ def commented(e):
 
 
 # db.SCHEMA's, in order: what derived reads of an event, then what the store keeps in its row
-# of the events kept before it (FIRST)
+# of the events kept before it (FIRST), then the host a version's URLs are on (sited)
 DERIVED = ("defers integer", "target text", "plus integer", "root text", "topic text")
 KEPT = ("first integer",)
+SITE = ("site text",)
 
 
 def upgrade(c):
@@ -182,10 +192,11 @@ def upgrade(c):
     newest of a tie, counted any key's + or kept no version's first (show): the rows are
     dropped, for reshow to make again with what the versions' rows keep for them. One whose
     identities with a stake are kept without its amount: dropped, for the relay's start to
-    keep again (back)."""
+    keep again (back). One whose versions' rows do not say the host their URLs are on: each
+    says it (sited)."""
     c.execute("drop index if exists events_address")
     columns = [r["name"] for r in c.execute("pragma table_info(events)")]
-    lacks = [column for column in DERIVED + KEPT if column.split()[0] not in columns]
+    lacks = [column for column in DERIVED + KEPT + SITE if column.split()[0] not in columns]
     for name, holds, drop in (("events_topic", "plus", "index"), ("topics", "versions", "table"),
                               ("staked", "amount", "table")):
         held = [r["name"] for r in c.execute(f"pragma {drop}_info({name})")]
@@ -202,6 +213,11 @@ def upgrade(c):
             r = c.execute("select * from events where rowid = ?", (row,)).fetchone()
             c.execute("update events set defers = ?, target = ?, plus = ?, root = ?, topic = ?"
                       " where rowid = ?", (*derived(event(r)), row))
+    if set(lacks) & set(SITE):
+        for row in c.execute("select rowid, content from events where kind = ?",
+                             (WIKI,)).fetchall():
+            c.execute("update events set site = ? where rowid = ?",
+                      (nip05.site(row["content"]), row["rowid"]))
     c.execute("commit")
 
 
@@ -283,6 +299,8 @@ def hide(c, request):
                       " update set until = excluded.until, request = excluded.request where"
                       " excluded.until > hidden.until",
                       (kind, pubkey, d, request["created_at"], request["id"]))
+    if any(kind == 0 for kind, _, _ in hidden):  # its profile: the domain it named
+        nip05.claim(c, request["pubkey"])
     topics = [d for kind, d, _ in hidden if kind == WIKI]  # by its own versions of each
     for d in set(topics):
         c.execute(f"update events indexed by events_current set first = ({FIRST}) where kind = ?"
@@ -623,10 +641,11 @@ def after(c, index, column, value, cursor, most):
 
 
 def head(c, id):
-    """(pubkey, tags, the tags' bytes) of an event by its id: its row's head, its content not
-    read, for a line that says no more of it (kb.versions)."""
-    pubkey, tags = c.execute("select pubkey, tags from events where id = ?", (id,)).fetchone()
-    return pubkey, json.loads(tags), len(tags.encode())
+    """(pubkey, tags, the tags' bytes, the host a version's URLs are on) of an event by its id:
+    its row's head, its content not read, for a line that says no more of it (kb.versions)."""
+    pubkey, tags, site = c.execute("select pubkey, tags, site from events where id = ?",
+                                   (id,)).fetchone()
+    return pubkey, json.loads(tags), len(tags.encode()), site
 
 
 def position(c, cursor):

@@ -34,8 +34,11 @@ version of it each author: tags d, its name normalized (lowercase, spaces to -),
 and ["t","vouch"]; content Djot, each statement saying who claims it, under what conditions and
 from what source (a URL or a nostr: link). A version built on another's names it by an e tag
 marked fork. Without Nostr, ask with text alone: answered, not kept. Sign an event (NIP-01) to
-have it kept, answered in its thread and open to replies. Its incentives are a public ledger of
-{money}: balance, day, shares and owed read it."""
+have it kept, answered in its thread and open to replies. A builder shows as its domain's: its
+profile (kind 0) names nip05 "_@<domain>" and https://<domain>/.well-known/nostr.json?name=_
+names its key as "_" (NIP-05); its version of a topic whose URLs are all on that domain is
+said to be by its builder. Its incentives are a public ledger of {money}: balance, day, shares
+and owed read it."""
 
 
 def instructions(reader):
@@ -52,7 +55,8 @@ def calls(relay):
         """Ask what to use to get a thing done, given your needs, in plain English: the topics
         that cover it, best match first, each its title, summary, nostr naddr link and what
         weighs the version it shows (shares, and plus: the VOUCH staked behind its + reactions;
-        none of either, no one has weighed it yet), and the answer's text. text alone: answered, not kept. event: your ask signed (a kind 1 note
+        none of either, no one has weighed it yet), where a domain's identity wrote it that
+        domain and builder, whether its URLs are all on it, and the answer's text. text alone: answered, not kept. event: your ask signed (a kind 1 note
         tagged t vouch and t ask), kept with Vouch's answer, a kind 1 reply, open to others'."""
         if event is None:
             if not text.strip():
@@ -86,8 +90,9 @@ def calls(relay):
     async def topic(name: str, cursor: str = "") -> dict:
         """A topic by its name (normalized as NIP-54 says): the version shown, how many versions
         it holds (versions_count) by how many authors, its versions, each a line with its author,
-        whether it is its author's newest (current) and the VOUCH staked behind its + reactions
-        (plus), and the comments on it, both oldest first; thread reads a version whole by its
+        whether it is its author's newest (current), the VOUCH staked behind its + reactions
+        (plus) and, where its author is a domain's (NIP-05's _@domain), that domain and builder,
+        whether its URLs are all on it; and the comments on it, both oldest first; thread reads a version whole by its
         id. An answer holds at most 500 of each, 1 MiB of the comments; next, when either has
         more, is the cursor that reads both on."""
         if (found := await relay.read(kb.topic, name, cursor, UNSENT)) is None:
@@ -232,12 +237,13 @@ def info(relay):
                            "restricted_writes": True}}  # its kinds
 
 
-def app(path, secret, reader=None, near=None):
+def app(path, secret, reader=None, near=None, check=None):
     """Vouch on the events at path (made if new), answering asks with secret's key, its ledger
     reading the contract reader reads (the environment's, chain.configured(), when none), an ask
-    matched by meaning when near (the module, vouch.near) is given: / the relay, /mcp and
+    matched by meaning when near (the module, vouch.near) is given, each domain a profile names
+    asked whether it is the profile's by check (nip05.check) when given: / the relay, /mcp and
     /api/<call>."""
-    relay = Relay(Path(path), secret, reader or chain.configured(), near)
+    relay = Relay(Path(path), secret, reader or chain.configured(), near, check)
     served_calls = calls(relay)
     mcp = MCPServer(name="vouch", title="Vouch", instructions=instructions(relay.chain),
                     subscriptions=False)  # no subscriptions/listen, the stream no_stream refuses
@@ -293,8 +299,9 @@ def app(path, secret, reader=None, near=None):
     sdk = served.router.lifespan_context
 
     @contextlib.asynccontextmanager
-    async def lifespan(app):  # the SDK's, and the relay's giving each version its vector
-        async with sdk(app), relay.weighing():
+    async def lifespan(app):  # the SDK's, the relay's giving each version its vector, and its
+        # asking each domain a profile names
+        async with sdk(app), relay.weighing(), relay.checking():
             yield
     served.router.lifespan_context = lifespan
     served.routes.append(WebSocketRoute("/", relay.serve))
@@ -444,8 +451,8 @@ def settings(**how):
 if __name__ == "__main__":
     import uvicorn
 
-    from vouch import near
+    from vouch import near, nip05
     if not (key := keys.secret("vouch", make=False)):  # one made here would sign as not Vouch
         sys.exit(keys.NO_VOUCH)
     near.model()  # loaded before the first ask, so none waits on it and a start without it fails
-    uvicorn.run(app(db.path(), key, near=near), **settings())
+    uvicorn.run(app(db.path(), key, near=near, check=nip05.check), **settings())

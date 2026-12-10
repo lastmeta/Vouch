@@ -536,7 +536,7 @@ def test_what_a_topic_shows_is_found_in_the_indexes_and_an_ask_reads_no_event_fo
             named = kb.match(c, "daily macro rates series")
             c.set_trace_callback(None)
             assert [sql.partition(" where")[0] for sql in reads if "from events" in sql] == [
-                "select * from events", "select plus from events"], reads
+                "select * from events", "select plus, site from events"], reads
             assert not [sql for sql in reads if "from topics" in sql], reads
         assert [(t["topic"], t["version"]) for t in named] == [("fred-api", bobs["id"])]
         return whole
@@ -773,9 +773,11 @@ def test_a_topic_shows_what_the_rule_says_of_its_events_in_whatever_order_they_c
                 c, [r["id"] for r in rows]), (step, d)
 
 
-COUNTS = ("drop index events_topic; create index events_topic on events (kind, d, created_at,"
-          " id, superseded_by, hidden_by, defers, pubkey) where d is not null;"
-          " alter table topics drop column versions; alter table topics drop column authors;")
+SITE = "alter table events drop column site;"
+COUNTS = SITE + (
+    " drop index events_topic; create index events_topic on events (kind, d, created_at,"
+    " id, superseded_by, hidden_by, defers, pubkey) where d is not null;"
+    " alter table topics drop column versions; alter table topics drop column authors;")
 FIRST = COUNTS + (" drop index events_shown; alter table events drop column first;"
                   " update events set plus = null where kind = 30818;")
 TOPIC = FIRST + " drop index events_comments; alter table events drop column topic;"
@@ -783,13 +785,14 @@ ROOT = TOPIC + " drop index events_replies; alter table events drop column root;
 
 
 @pytest.mark.parametrize("before", [
-    COUNTS, FIRST, TOPIC, ROOT, ROOT + " drop index events_topic; drop index events_reactions;"
+    SITE, COUNTS, FIRST, TOPIC, ROOT, ROOT + " drop index events_topic; drop index events_reactions;"
     " alter table events drop column defers; alter table events drop column target;"
     " alter table events drop column plus;"
     " create index events_topic on events (kind, d, created_at, id) where d is not null"])
 def test_a_store_from_before_its_rows_said_what_is_derived_of_an_event_has_them_filled(
         before, tmp_path, ann, bob, carl, dave, erin):
-    """A store, or a backup put back, from before a topic's row counted its versions and the
+    """A store, or a backup put back, from before a version's row said the host its URLs are
+    on (the column dropped), or from before that and a topic's row counted its versions and the
     index of them said each one's + (the index as it was, the two counts dropped), or from
     before that and a version's row saying its author's first of the topic and its + (their
     index and the column dropped, no version saying its +: that change's undo), or from
@@ -808,12 +811,15 @@ def test_a_store_from_before_its_rows_said_what_is_derived_of_an_event_has_them_
              erin.sign(1, "no id", [["e", "fred"]], T + 4)]
     comments = [comment(erin, bobs, "its key is free", T + 5),
                 erin.sign(1111, "on no topic", [["A", f"30023:{bob.pubkey}:fred-api"]], T + 6)]
-    derived = "select id, defers, target, plus, root, topic, first from events order by id"
+    sourced = erin.topic("sec-edgar", "filings: https://www.sec.gov/edgar, https://efts.sec.gov/x",
+                         at=T + 1)
+    derived = "select id, defers, target, plus, root, topic, first, site from events order by id"
     with db.connect(path) as c:
-        kept(c, *events, *notes, *comments)
+        kept(c, *events, *notes, *comments, sourced)
         stake(c, ann, bob, carl, dave, erin)
         rows, topics = c.execute(derived).fetchall(), c.execute("select * from topics").fetchall()
-        assert [tuple(t)[2:] for t in topics] == [(5, 4), (1, 1)]
+        assert [tuple(t)[2:] for t in topics] == [(5, 4), (2, 2)]
+        assert {r["id"]: r["site"] for r in rows if r["site"]} == {sourced["id"]: "sec.gov"}
         assert {r["id"]: r["root"] for r in rows if r["root"]} == {
             e["id"]: ask["id"] for e in notes[1:4]}
         assert {r["id"]: r["topic"] for r in rows if r["topic"] is not None} == {

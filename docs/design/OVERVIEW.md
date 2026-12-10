@@ -36,9 +36,15 @@ An identity is a key pair, nothing more: free, as many as anyone likes. Nothing 
 behind one, a person, an agent, a company or a script; what its profile (kind 0) says of itself is
 its own assertion.
 
-- **A builder** is an identity that proves it controls a domain by NIP-05: the domain serves
-  `/.well-known/nostr.json` naming its key, as Google verifies a site by a record it publishes.
-  What it then says of its own service shows tagged as the builder's (planned).
+- **A builder** is an identity that proves it controls a domain by NIP-05: its profile (kind 0)
+  names the domain's root identifier, `_@domain`, and the domain serves
+  `/.well-known/nostr.json` naming its key as `_`, as Google verifies a site by a record it
+  publishes. Only the root says the key is the domain's own: a `name@domain` is one the domain
+  gave out, as NIP-05's providers give theirs to anyone. The relay asks the domain as a profile
+  comes to name it and again a day after, never on an ask's path (`vouch/nip05.py`). Its version
+  of a topic whose URLs are all on that domain, or under it, is the builder's: an answer and a
+  topic's read say of a version by a domain's identity that domain and whether it is the
+  builder's ("By its builder, sec.gov").
 - **An account** may name keys that speak for it, and each key names its account back (a NIP-51
   list, kind `30000` with `d` `vouch-speakers`, planned). NIP-26 delegation is not used: Nostr marks
   it unrecommended.
@@ -159,6 +165,7 @@ bounds (`limitation`) and a refusal says why by NIP-01's prefix.
 | A money event | 4 KB as its id hashes it | `ledger.MAX_EVENT` | `invalid:` | NIP-01's serialization |
 | A stream at `/mcp` | none: Vouch sends nothing but answers | | `GET`, HTTP 405; `subscriptions/listen`, 404 | MCP's server that offers none |
 | A free key | its `+` weighs nothing, and its version takes no topic from the one shown | | | Wikipedia's pending changes |
+| A domain asked | one at a time, on a thread of its own, as a profile comes to name it and a day after: https alone to an address on the public internet, 5 s each read, 64 KB, no redirect followed | `nip05.TIMEOUT`, `nip05.MOST`, `nip05.AGAIN` | not the identity's, till asked again | NIP-05's client |
 
 - **Writes**: the rate bounds what is kept for good, 1,440 events an address a day, in bursts
   of 30 (an ask, its replies and reactions). Each 4 KB of an event takes one, so it bounds an

@@ -26,7 +26,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.responses import JSONResponse
 from starlette.websockets import WebSocketDisconnect
 
-from vouch import db, kb, ledger, nostr, store
+from vouch import db, kb, ledger, nip05, nostr, store
 
 MAX_SUBS = 20  # subscriptions a connection holds at once
 MAX_FILTERS = 10  # filters a REQ holds
@@ -252,8 +252,10 @@ class Refused(Exception):
 
 
 class Relay:
-    def __init__(self, path, secret, chain=None, near=None):
+    def __init__(self, path, secret, chain=None, near=None, check=None):
         self.path, self.secret, self.chain, self.near = path, secret, chain, near
+        self.check = check  # whether a domain's root identifier is a key (nip05.check), when
+        # the relay asks domains (checks)
         self.pubkey = nostr.pubkey(secret)
         self.listeners = set()  # each WebSocket held (Connection), once accepted
         self.writes, self.calls = Buckets("events", *WRITES), Buckets("requests", *CALLS)
@@ -273,6 +275,9 @@ class Relay:
         # carried on from, and the day before (carried)
         self.loop, self.unweighed = None, asyncio.Event()  # weighs' loop while it runs, and set
         # there as a write leaves a version waiting for its vector (write)
+        self.checker, self.unchecked = None, asyncio.Event()  # checks', and set there as a write
+        # leaves a domain a profile names waiting to be asked
+        self.asking = anyio.CapacityLimiter(1)  # checks' thread, the one domain asked at once
         db.init(path)
         on = self.onchain()
         with db.connect(path) as c:  # a store from before its shares were kept, or a backup's:
@@ -343,6 +348,8 @@ class Relay:
                 self.shares.owe(self.drawn[0], grew * self.drawn[1])
             if self.loop and c.execute("select 1 from unweighed limit 1").fetchone():
                 self.loop.call_soon_threadsafe(self.unweighed.set)
+            if self.checker and nip05.unchecked(c):
+                self.checker.call_soon_threadsafe(self.unchecked.set)
 
     def refuse(self, c, e):
         """Why an event new to the store is not kept, None when it is (store.accept's refuse):
@@ -434,6 +441,49 @@ class Relay:
         with self.write() as c:
             self.near.keep(c, id, made)
         return True
+
+    @contextlib.asynccontextmanager
+    async def checking(self):
+        """Each domain a profile names asked of it (checks) while the block runs, when the
+        relay was given check: the app's lifespan (server.app)."""
+        if not self.check:
+            yield
+            return
+        self.checker = asyncio.get_running_loop()
+        task = asyncio.create_task(self.checks())
+        try:
+            yield
+        finally:
+            self.checker = None
+            task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await task
+
+    async def checks(self):
+        """Each domain a profile names asked whether it is the identity's (_check), at once
+        and AGAIN after, one at a time on a thread of its own, never in an ask's turn: woken
+        by the write that leaves one waiting, or at the time the next is due, never polling."""
+        while True:
+            self.unchecked.clear()
+            while (wait := await anyio.to_thread.run_sync(
+                    self._check, limiter=self.asking)) == 0:
+                pass
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(self.unchecked.wait(), wait)
+
+    def _check(self, now=None):
+        """0 when the identity due a check longest was checked, its domain asked (check) with
+        no write held and what it said kept in a write of its own (nip05.keep); else the
+        seconds till one is due, None when no profile names a domain."""
+        now = time.time() if now is None else now
+        with db.connect(self.path) as c:
+            due = nip05.due(c, now)
+        if not isinstance(due, tuple):
+            return due
+        verified = self.check(*due[::-1])
+        with self.write() as c:
+            nip05.keep(c, *due, verified, now)
+        return 0
 
     def _accept(self, e, ask=False):
         """(ok, message, the events it made) for an event; ask as publish found it."""

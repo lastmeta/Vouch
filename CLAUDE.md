@@ -18,7 +18,8 @@ keeps no issues list.
   in meaning to a topic, by an embedding model run here), `ledger.py` (VOUCH deposited, or test
   VOUCH: stakes, shares, bounties, each day's split and withdrawals, from the events), `chain.py`
   (Vouch.sol over JSON-RPC: its deposits read, the root of what is owed, published by Vouch's
-  key), `relay.py` (the WebSocket protocol), `server.py` (the app), `keys.py`, `cli.py`,
+  key), `nip05.py` (a builder: the domain its profile names asked whether it is its),
+  `relay.py` (the WebSocket protocol), `server.py` (the app), `keys.py`, `cli.py`,
   `admin.py`. `sim/`: the incentives simulated by scripted identities; `nice .venv/bin/python -m
   sim.run` measures 20 seeds (about a minute).
 - `contracts/`: Foundry, as coined's (forge-std and the OpenZeppelin files it uses vendored in

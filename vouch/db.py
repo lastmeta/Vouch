@@ -6,7 +6,7 @@ import sqlite3
 from contextlib import contextmanager
 from pathlib import Path
 
-from vouch import store
+from vouch import nip05, store
 
 SCHEMA = """
 create table if not exists events (     -- each event accepted, whole (NIP-01), never deleted
@@ -31,9 +31,11 @@ create table if not exists events (     -- each event accepted, whole (NIP-01), 
     root text,                          -- a note's: the thread it replies in (NIP-10)
     topic text,                         -- a comment's: the topic it is on (NIP-22)
     -- what the store keeps of the events kept before it
-    first integer                       -- a topic's version's while it is its author's current
+    first integer,                      -- a topic's version's while it is its author's current
                                         -- one and in view: the row of that author's first
                                         -- version of the topic in view (store.FIRST); else null
+    site text                           -- a topic's version's: the host its URLs are all on
+                                        -- (nip05.site); else null
 );
 create index if not exists events_kind on events (kind, created_at);
 create index if not exists events_author on events (pubkey, kind, created_at);
@@ -135,6 +137,14 @@ create table if not exists sentences (
     created_at integer not null,
     version integer not null            -- its rowid in events
 ) without rowid;
+create table if not exists nip05 (      -- each identity whose current profile (kind 0) in view
+    pubkey text primary key,            -- names a domain's root identifier, _@domain, and what
+    domain text not null,               -- the domain said of it (nip05.py): lowercase
+    verified integer,                   -- 1 when its nostr.json named the key as _, else 0; null
+                                        -- till it is first asked
+    checked integer                     -- when it was asked last, null till it is: again
+) without rowid;                        -- nip05.AGAIN after
+create index if not exists nip05_due on nip05 (checked);
 create table if not exists answered (   -- each ask and Vouch's answer to it
     ask text primary key references events(id),
     answer text not null references events(id)
@@ -202,11 +212,15 @@ def init(path: Path):
     never blocks the relay's writes nor they it; the mode is kept in the file. A store from
     before has what its rows now say filled first (store.upgrade), and the topics' rows and
     their index, and the index of their sentences, are made of the versions kept where they do
-    not hold them (store.reshow, store.resentence)."""
+    not hold them (store.reshow, store.resentence), and the domains profiles name of the
+    profiles, where none were kept (nip05.reclaim)."""
     path.parent.mkdir(parents=True, exist_ok=True)
     with connect(path) as c:
         c.execute("pragma journal_mode = wal")
         store.upgrade(c)
+        claims = c.execute("select 1 from sqlite_master where name = 'nip05'").fetchone()
         c.executescript(SCHEMA)
         store.reshow(c)
         store.resentence(c)
+        if not claims:
+            nip05.reclaim(c)
