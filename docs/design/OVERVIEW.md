@@ -148,6 +148,7 @@ bounds (`limitation`) and a refusal says why by NIP-01's prefix.
 | A title and a summary | kept whole; listed on one line, each run of whitespace a space, the first 192 characters and `...` after | `kb.LISTED` | | NIP-54's summary "for display in lists" (wikistr) |
 | A date | an event new to the relay within 15 minutes of now, behind as ahead; one kept, sent again, a duplicate however old | `nostr.FUTURE_S`, `ledger.TIMELY_S` | `invalid:` | NIP-11's `created_at_lower_limit` and `_upper_limit` |
 | A number | one it keeps and reads: a date from 0, a kind to 65535, shares and amounts in ASCII digits | `nostr.whole`, `store.LATEST` | `invalid:` | |
+| A NIP-19 name | 5,000 characters, one case, decoded in time its length | `nostr.BECH32_MOST` | read as no name, as `thread` says ("no event") | nostr-tools' `Bech32MaxSize`; BIP-173 |
 | A filter's tag | `#` and one letter, a to z or A to Z | `nostr.letter` | `CLOSED` `invalid:` | NIP-01 |
 | Words | a search or an ask matched on 1,024 different ones, stop words aside, each read once | `store.MAX_WORDS` | `invalid:`, the ask not kept | Lucene's `maxClauseCount` |
 | An ask's tokens | the model reads its first 128, sought in its first 2,048 characters, and a version's first 512 | `near.ASK`, `near.SPAN` | read no further | |
