@@ -42,6 +42,10 @@ services:
       FORWARDED_ALLOW_IPS: 172.16.79.0/24
     # a backup before each start, so every deploy has one before it (services.sh)
     command: sh -c "python -m vouch.admin backup && exec python -m vouch.server"
+    # its most with every bound full at once about 700 MB, with room: 510 MB with its 100 calls
+    # held (vouch 80e96d3), 173 MB more with its 100 WebSockets (vouch 6c4329e); past it the
+    # kernel ends it and compose starts it again
+    deploy: {resources: {limits: {memory: 1g}}}
 
   backup:
     <<: *web

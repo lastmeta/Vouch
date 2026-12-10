@@ -24,6 +24,27 @@ server's link, not the dev box's capped one. No contract is named, so the ledger
 None yet: the server and its domain are asked of prime (the vouch owner's tree, Live). `box.sh`
 reaches the box `known_hosts` pins, empty till then.
 
+## On this box first
+
+The stack as the box runs it, on the dev box's Docker (`docker-daemon`, whose `/shared` is the dev
+box's): `compose.local.yml` over `compose.yml`, its data a throwaway copy in `../data`, never
+`/shared/vouch`; its domain `vouch.localhost`, which Caddy serves by its own CA; ports 80 and 443
+on the daemon. From the repository root, the image of the commit built or already there:
+
+    s=/shared/vouch-stack; mkdir -p $s/vouch $s/data
+    cp /shared/vouch/backups/<newest>/events.db $s/data/
+    cp deploy/compose.yml deploy/compose.local.yml deploy/Caddyfile $s/vouch/
+    printf 'COMPOSE_PROJECT_NAME=vouch-local\nCOMPOSE_FILE=compose.yml:compose.local.yml\nTAG=<tag>\nVOUCH_DOMAIN=vouch.localhost\n' > $s/vouch/.env
+    docker build -t vouch-web:<tag> -f deploy/Dockerfile .
+    (cd $s/vouch && export VOUCH_KEY_VOUCH=$(sed -n 's/^VOUCH_KEY_VOUCH=//p' ~/.config/agent-keys/keys.env) && docker compose up -d)
+    (cd $s/vouch && docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt ../root.crt)
+    BOX="env -C $s bash -c" AT=docker-daemon CA=$s/root.crt deploy/check-live.sh <tag>
+
+`docker compose` in `$s/vouch` needs no flag (`.env` names the project and both files); Vouch's
+key is the shell's at `up` alone, so no file there holds it. Down after:
+
+    (cd /shared/vouch-stack/vouch && docker compose down -v) && rm -r /shared/vouch-stack
+
 ## A new box
 
 Ubuntu 24.04, this box's ssh key on root. Pin its host key, then set it up, Vouch's key sent first

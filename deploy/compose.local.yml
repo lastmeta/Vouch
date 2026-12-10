@@ -1,0 +1,16 @@
+# The stack on the dev box's Docker before a server (RUNBOOK.md, "On this box first"), over
+# compose.yml in /shared/vouch-stack/vouch, a folder the daemon sees at the same path: its data a
+# throwaway copy in ../data, never the dev box's /shared/vouch; Vouch's key the shell's at `up`,
+# from this box's key file, so no file here holds it. ship.sh copies neither this file nor .env.
+x-data: &data
+  volumes:
+    - ../data:/shared/vouch
+
+services:
+  web:
+    <<: *data
+    environment:
+      VOUCH_KEY_VOUCH: ${VOUCH_KEY_VOUCH:-}
+
+  backup:
+    <<: *data

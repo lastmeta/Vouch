@@ -1,5 +1,19 @@
 # HTTPS for Vouch (Let's Encrypt, by Caddy) on VOUCH_DOMAIN, from /root/vouch/.env: its relay over
 # WebSocket at /, /api and /mcp, all one app; www sent to it.
+# A call that stalls is ended, where Caddy's defaults wait on a body and a write forever and the
+# relay, uvicorn, keeps no write timeout: its head in 10 s, its body, 128 KB at most, in 30 s,
+# its answer taken in a minute from its head, nginx's 60 s. A WebSocket is none of these once
+# open: one idle 10 minutes with a subscription is kept (RUNBOOK.md, "On this box first").
+{
+	servers {
+		timeouts {
+			read_header 10s
+			read_body 30s
+			write 1m
+		}
+	}
+}
+
 {$VOUCH_DOMAIN} {
 	encode gzip
 	reverse_proxy web:8790
