@@ -77,6 +77,29 @@ def test_npub_and_note_are_bech32_as_nip19s_examples():
         nostr.decode("npub10elfcs4fr0l0r8af98jlmgdh9c8tcxjvz9qkw038js35mp4dma8qzvjptq")
 
 
+def test_a_name_bip173_or_nostr_tools_refuses_is_refused_before_it_is_decoded():
+    """Mixed case (BIP-173: MUST NOT), and over nostr-tools' 5,000 characters (Bech32MaxSize), so
+    no call holds the relay decoding a name a body's 128 KB can carry."""
+    name = nostr.npub("ab" * 32)
+    assert nostr.decode(name.upper()) == nostr.decode(name)
+    with pytest.raises(ValueError, match="mixed case"):
+        nostr.decode(name[:10] + name[10:].upper())
+    long = nostr.bech32("nevent", b"\x00\x20" + b"\xab" * 32 + b"\x09\x01\x00" * 2000)
+    assert len(long) > nostr.BECH32_MOST
+    with pytest.raises(ValueError, match="longer than"):
+        nostr.unbech32(long)
+
+
+def test_a_notes_thread_and_the_note_it_answers_are_nip10s():
+    r, p, m = "aa" * 32, "bb" * 32, "cc" * 32
+    for es, thread in [([[r, "", "root"], [p, "", "reply"]], (r, p)), ([[r, "", "root"]], (r, r)),
+                       ([[r], [m], [p]], (r, p)),  # positional: the first and the last
+                       ([[m, "", "mention"]], (None, None)),
+                       ([[m, "", "mention"], [r, "", "root"]], (r, r))]:
+        note = {"kind": 1, "tags": [["e", *t] for t in es]}
+        assert (nostr.root(note), nostr.parent(note)) == thread, es
+
+
 def test_bech32s_checksum_is_bip173s_generator_loop():
     def loop(values):  # BIP-173's reference polymod, a generator a bit of each symbol's top
         chk = 1

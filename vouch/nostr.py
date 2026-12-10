@@ -133,17 +133,23 @@ def marked(e, marker):
     return next((t[1] for t in tags(e, "e") if len(t) > 3 and t[3] == marker), None)
 
 
+def threaded(e):
+    """A note's e tags but those marked mention, which quote and answer nothing (NIP-10)."""
+    return [t for t in tags(e, "e") if not (len(t) > 3 and t[3] == "mention")]
+
+
 def root(e):
     """The id of the thread a kind 1 note replies in (NIP-10): its e tag marked root, else (the
     older positional form) its first e tag; None for a note that starts one."""
-    es = tags(e, "e")
+    es = threaded(e)
     return next((t[1] for t in es if len(t) > 3 and t[3] == "root"), es[0][1] if es else None)
 
 
 def parent(e):
-    """The event a kind 1 note answers directly (NIP-10): its e tag marked reply, else its root."""
-    es = tags(e, "e")
-    return next((t[1] for t in es if len(t) > 3 and t[3] == "reply"), root(e))
+    """The event a kind 1 note answers directly (NIP-10): its e tag marked reply, else its last,
+    the positional form's, or its root alone."""
+    es = threaded(e)
+    return next((t[1] for t in es if len(t) > 3 and t[3] == "reply"), es[-1][1] if es else None)
 
 
 # Filters (NIP-01)
@@ -243,10 +249,12 @@ def _expand(hrp):
 
 
 def _bits(data, frm, to, pad):
+    """BIP-173's convertbits, its accumulator held to the bits it still needs."""
     acc = bits = 0
     out = []
+    held = (1 << (frm + to - 1)) - 1
     for v in data:
-        acc = (acc << frm) | v
+        acc = ((acc << frm) | v) & held
         bits += frm
         while bits >= to:
             bits -= to
@@ -265,8 +273,16 @@ def bech32(hrp, data):
                                                             for i in range(6)])
 
 
+BECH32_MOST = 5000  # characters of a name, nostr-tools' Bech32MaxSize
+
+
 def unbech32(text):
-    """(hrp, bytes) of a bech32 string; ValueError when it is not one."""
+    """(hrp, bytes) of a bech32 string; ValueError when it is not one: BIP-173's, but as long as
+    BECH32_MOST, as NIP-19's names are."""
+    if len(text) > BECH32_MOST:
+        raise ValueError(f"not bech32: longer than {BECH32_MOST} characters")
+    if text != text.lower() and text != text.upper():
+        raise ValueError(f"not bech32: mixed case: {text[:20]}")
     text = text.lower()
     hrp, _, rest = text.rpartition("1")
     if not hrp or len(rest) < 6 or any(c not in CHARSET for c in rest):

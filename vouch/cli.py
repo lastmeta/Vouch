@@ -79,7 +79,9 @@ def event(id):
 def signer(args):
     if not (who := args.who or os.environ.get("VOUCH_AS")):
         raise Error("say which identity signs: --as <name>, or VOUCH_AS")
-    return who, keys.secret(who)
+    if not (secret := keys.secret(who)):
+        raise Error(keys.NO_VOUCH)
+    return who, secret
 
 
 def sent(secret, kind, content, tags):

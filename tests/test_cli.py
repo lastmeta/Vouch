@@ -152,3 +152,16 @@ def test_money_on_a_chain_is_said_to_wait_for_one_while_vouch_reads_none(run):
     assert run("--as", "ann", "owed") == (1, said)
     code, held = run("--as", "ann", "balance")
     assert code == 0 and held["test"] is True and "chain" not in held
+
+
+def test_vouchs_key_is_never_made_by_a_call_signed_as_vouch(run, keyfile, monkeypatch):
+    """As the server and the publish make none: a key made here would sign as someone not Vouch."""
+    monkeypatch.delenv("VOUCH_KEY_VOUCH", raising=False)
+    assert run("--as", "vouch", "whoami") == (1, keys.NO_VOUCH)
+    assert not keyfile.exists() or "VOUCH_KEY_VOUCH" not in keyfile.read_text()
+
+
+def test_a_key_line_ended_by_spaces_or_crlf_is_read_as_its_key(keyfile):
+    keyfile.write_text("VOUCH_KEY_ANN=0x" + "11" * 32 + " \r\n")
+    assert keys.secret("ann") == "0x" + "11" * 32
+    assert keyfile.read_text().count("VOUCH_KEY_ANN") == 1

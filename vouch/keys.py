@@ -22,6 +22,7 @@ def secret(name, make=True):
     var = "VOUCH_KEY_" + re.sub(r"[^A-Z0-9]", "_", name.upper())
     if given := os.environ.get(var):
         return given
+    make = make and var != "VOUCH_KEY_VOUCH"  # NO_VOUCH
     if not make and not KEYS.exists():
         return None
     KEYS.parent.mkdir(parents=True, exist_ok=True)
@@ -30,7 +31,7 @@ def secret(name, make=True):
         fcntl.flock(f, fcntl.LOCK_EX)  # two first uses at once make one key
         f.seek(0)
         text = f.read()
-        if found := re.search(rf"^{var}=(\S+)$", text, re.M):
+        if found := re.search(rf"^{var}=(\S+)\s*$", text, re.M):
             return found[1]
         if not make:
             return None
