@@ -80,10 +80,15 @@ def backup(path, now=None):
     return dest
 
 
+def with_log(path):
+    """A store's file, its write-ahead log and the log's index."""
+    return path, *(path.with_name(path.name + end) for end in ("-wal", "-shm"))
+
+
 def restore(path, name, now=None):
-    """Puts a backup back, Vouch stopped; what it replaces, its write-ahead log too (else SQLite
-    would replay it onto the backup), goes to backups/<UTC time>-replaced/, so a restore is
-    undone the same way."""
+    """Puts a backup back, Vouch stopped, its write-ahead log too where it has one; what it
+    replaces, its log too (else SQLite would replay it onto the backup), goes to backups/<UTC
+    time>-replaced/, so a restore is undone the same way."""
     src = backups(path) / name / path.name
     if not src.exists():
         raise Error(f"No backup {name} in {backups(path)}")
@@ -92,10 +97,12 @@ def restore(path, name, now=None):
                     "(tmux kill-session -t vouch-web)")
     aside = backups(path) / f"{stamp(time.time() if now is None else now)}-replaced"
     aside.mkdir(parents=True)
-    for f in (path, *(path.with_name(path.name + end) for end in ("-wal", "-shm"))):
+    for f in with_log(path):
         if f.exists():
             f.rename(aside / f.name)
-    shutil.copy2(src, path)
+    for f in with_log(src):
+        if f.exists():
+            shutil.copy2(f, path.with_name(f.name))
     return aside
 
 

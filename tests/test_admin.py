@@ -90,27 +90,43 @@ def test_a_restore_brings_the_backup_back_and_keeps_what_it_replaced(index, ann)
     assert events(index) == 0 and events(aside / "events.db") == 1
 
 
-def test_a_restore_moves_the_log_a_killed_relay_left_aside_with_what_it_replaced(index):
-    """A relay killed after a write leaves its write-ahead log: left beside the backup put back,
-    SQLite would replay it there."""
-    dest = admin.backup(index, now=T)
+def killed_after_a_write(path):
+    """A relay killed after a write, never closed: what it wrote is in its write-ahead log alone."""
     subprocess.run([sys.executable, "-c", "import os, sqlite3, sys\n"
                     "c = sqlite3.connect(sys.argv[1])\n"
                     "c.execute('pragma wal_autocheckpoint = 0')\n"
                     "c.execute(\"insert into chain_read values ('x', 1)\")\n"
                     "c.commit()\n"
-                    "os._exit(0)", str(index)], check=True)  # killed, never closed
-    assert index.with_name("events.db-wal").exists()
+                    "os._exit(0)", str(path)], check=True)
+    assert path.with_name("events.db-wal").exists()
+
+
+def chain_reads(path):
+    c = sqlite3.connect(path)
+    try:
+        return c.execute("select count(*) from chain_read").fetchone()[0]
+    finally:
+        c.close()
+
+
+def test_a_restore_moves_the_log_a_killed_relay_left_aside_with_what_it_replaced(index):
+    """A relay killed after a write leaves its write-ahead log: left beside the backup put back,
+    SQLite would replay it there."""
+    dest = admin.backup(index, now=T)
+    killed_after_a_write(index)
     aside = admin.restore(index, dest.name, now=T + 60)
     assert not index.with_name("events.db-wal").exists()
+    assert chain_reads(index) == 0 and chain_reads(aside / "events.db") == 1
 
-    def read(path):
-        c = sqlite3.connect(path)
-        try:
-            return c.execute("select count(*) from chain_read").fetchone()[0]
-        finally:
-            c.close()
-    assert read(index) == 0 and read(aside / "events.db") == 1
+
+def test_a_restore_undone_brings_back_what_the_log_it_moved_aside_holds(index):
+    """restore <stamp>-replaced puts the store back as it was, its write-ahead log too, so what a
+    killed relay wrote is not lost."""
+    dest = admin.backup(index, now=T)
+    killed_after_a_write(index)
+    aside = admin.restore(index, dest.name, now=T + 60)
+    admin.restore(index, aside.name, now=T + 120)
+    assert chain_reads(index) == 1
 
 
 def test_a_restore_refuses_while_vouch_answers(index, monkeypatch):
