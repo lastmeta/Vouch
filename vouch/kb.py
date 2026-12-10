@@ -84,17 +84,26 @@ def card(v, score=None):
             **({} if score is None else {"score": score})}
 
 
+def behind(c, v, score=None):
+    """A version's card with what weighs it, as the store keeps them: how many identities with
+    a stake reacted + to it, kept in its row (store.plus), and the shares behind it
+    (store.backed)."""
+    (plus,) = c.execute("select plus from events where id = ?", (v["id"],)).fetchone()
+    return {**card(v, score), "plus": plus,
+            "shares": store.backed(c, nostr.tag(v, "d") or "").get(v["id"], 0)}
+
+
 def match(c, text, near=None):
-    """The topics that answer an ask, best first, at most MOST. By words: the versions the
-    topics show, each holding at least COVER of the ask's words, scored by BM25F over the
-    topics' index, which holds those versions alone (db.py: a row for each that holds a word,
-    with its count; its length and the totals), with Lucene's IDF, which stays above zero where
-    FTS5's own bm25 sets a word in over half the topics to nearly nothing, so a small knowledge
-    base of related topics ranked by noise. Then by meaning, as the relay does (relay.match):
-    near (near.named) keeps, of the CONSIDERED best by words, those whose vector is kept and
-    near the ask in meaning, nearest first, each one's score its nearness. With no near (a test,
-    the simulation, whose words are made up), words alone: those scoring at least RELEVANT of
-    the best's."""
+    """The topics that answer an ask, best first, at most MOST, each its card with what weighs
+    it (behind). By words: the versions the topics show, each holding at least COVER of the
+    ask's words, scored by BM25F over the topics' index, which holds those versions alone
+    (db.py: a row for each that holds a word, with its count; its length and the totals), with
+    Lucene's IDF, which stays above zero where FTS5's own bm25 sets a word in over half the
+    topics to nearly nothing, so a small knowledge base of related topics ranked by noise. Then
+    by meaning, as the relay does (relay.match): near (near.named) keeps, of the CONSIDERED best
+    by words, those whose vector is kept and near the ask in meaning, nearest first, each one's
+    score its nearness. With no near (a test, the simulation, whose words are made up), words
+    alone: those scoring at least RELEVANT of the best's."""
     if not (said := store.stems(c, " ".join(store.words(text)))):
         return []
     tf = {}  # a shown version's row -> term -> column -> count
@@ -121,9 +130,9 @@ def match(c, text, near=None):
     ranked = sorted(scored, key=lambda s: (-s[0], s[1]))  # a tie to the version kept first
     if near:  # read whole: those weighed or named
         weighed = [store.at(c, row) for _, row in ranked[:CONSIDERED]]
-        return [card(v, n) for n, v in near(c, text, weighed)][:MOST]
+        return [behind(c, v, n) for n, v in near(c, text, weighed)][:MOST]
     best = ranked[0][0] if ranked else 0
-    return [card(store.at(c, row), s) for s, row in ranked[:MOST] if s >= RELEVANT * best]
+    return [behind(c, store.at(c, row), s) for s, row in ranked[:MOST] if s >= RELEVANT * best]
 
 
 def length(c, row):
@@ -140,14 +149,24 @@ def totals(c):
 
 
 def answer_text(topics):
+    """Vouch's answer as it reads: a line for what it says, then of each topic, best first, a
+    line with its title and summary, one with what weighs it (behind_text) and its link."""
     if not topics:
         return ("Vouch's knowledge base has no topic for this yet. Anyone may answer here, and"
                 " anyone may write the topic: a NIP-54 article, kind 30818.")
     lines = [f"Vouch's knowledge base has {len(topics)} topic{'s' * (len(topics) > 1)} for this,"
              " best match first:"]
     for n, t in enumerate(topics, 1):
-        lines.append(f"\n{n}. {t['title']}: {t['summary']}\nnostr:{t['naddr']}")
+        lines.append(f"\n{n}. {t['title']}: {t['summary']}\n{behind_text(t)}\nnostr:{t['naddr']}")
     return "\n".join(lines)
+
+
+def behind_text(t):
+    """What weighs a topic's version as its answer says it, so an agent tells one others
+    weighed, by a share or a staked +, from one no one has yet."""
+    if not (t["shares"] or t["plus"]):
+        return "Not yet weighed: no shares and no staked + behind it"
+    return f"Weighed by {t['shares']} share{'s' * (t['shares'] != 1)} and {t['plus']} staked +"
 
 
 def answer(c, ask, secret, now=None, topics=None):
@@ -178,7 +197,8 @@ def answer_of(c, ask_id):
     served = c.execute("select version, score from served where ask = ? order by rank",
                        (ask_id,)).fetchall()
     return {"answer": store.get(c, row["answer"]),
-            "topics": [card(v, r["score"]) for r in served if (v := store.get(c, r["version"]))]}
+            "topics": [behind(c, v, r["score"]) for r in served
+                       if (v := store.get(c, r["version"]))]}
 
 
 def topic(c, name, cursor="", most=math.inf):
@@ -218,8 +238,7 @@ def showing(c, d):
     it and the shares behind it), as the store keeps them; None when it shows none."""
     if not (now := store.get(c, store.shown(c, d))):
         return None
-    return now, {**card(now), "plus": store.counted(c, d, now["id"])[2],
-                 "shares": store.backed(c, d).get(now["id"], 0)}
+    return now, behind(c, now)
 
 
 def thread(c, id, cursor="", most=math.inf):

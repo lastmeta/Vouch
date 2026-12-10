@@ -50,8 +50,9 @@ def calls(relay):
     """Each call, the same over MCP and JSON: name to an async function of its arguments."""
     async def ask(text: str = "", event: dict | None = None) -> dict:
         """Ask what to use to get a thing done, given your needs, in plain English: the topics
-        that cover it, best match first, each its title, summary and nostr naddr link, and the
-        answer's text. text alone: answered, not kept. event: your ask signed (a kind 1 note
+        that cover it, best match first, each its title, summary, nostr naddr link and what
+        weighs the version it shows (shares, and plus: how many identities with a stake reacted
+        +; none of either, no one has weighed it yet), and the answer's text. text alone: answered, not kept. event: your ask signed (a kind 1 note
         tagged t vouch and t ask), kept with Vouch's answer, a kind 1 reply, open to others'."""
         if event is None:
             if not text.strip():

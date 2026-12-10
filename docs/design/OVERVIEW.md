@@ -110,8 +110,10 @@ Vouch's relay answers each ask it receives:
    asks of something else (SEC EDGAR's page for an email API) and the right topic first for 31 of
    the 37 the knowledge base answers; by meaning, none and 35.
 2. **Answer**: a kind `1` reply from Vouch's own key: for each matching topic, its title, summary,
-   and its link, best match first, the title and the summary as a list says them (What the
-   relay takes); or that the knowledge base has no topic for it yet.
+   what weighs the version it shows (the shares behind it and the staked `+`, or that none
+   does yet, so an agent tells a topic others weighed from a new one) and its link, best match
+   first, the title and the summary as a list says them (What the relay takes); or that the
+   knowledge base has no topic for it yet.
 3. **Kept**: the ask, the answer and which topics it served, so an award can go to a version
    the answer named.
 
@@ -189,8 +191,9 @@ bounds (`limitation`) and a refusal says why by NIP-01's prefix.
   of an index in the order one shows, and an author's current, first and hidden ones are index
   entries too: the same steps however many versions, identities and reactions a topic holds.
 - **Counts**: the topics' index holds the version each topic shows and no other, a row for each
-  different word with its count, and the totals: an ask reads a row a topic, counts nothing,
-  and a version superseded or hidden costs it nothing.
+  different word with its count, and the totals: an ask reads a row a topic, and of each it
+  names the + and the shares kept for its version, counts nothing, and a version superseded or
+  hidden costs it nothing.
 - **Ledger**: computed to take a money event new to the relay, with it and without, and for
   each `balance`, `day` and `shares` call, carried on from the ledger held at the last day fixed
   (`Relay.carried`). It reads money events whole and what they name by index, and a version paid
