@@ -73,9 +73,10 @@ An award to a reply goes to its author. An award to a topic's version, with its 
 three kinds of contributor:
 
 1. **Editors**, `to_editors`, by authorship of the version: each word of it belongs to the version
-   that first wrote it, along the `fork` chain, as WikiWho attributes Wikipedia's text. An edit
-   earns while its words survive later versions and askers pay for the page. Junk is edited away
-   and earns nothing.
+   that first wrote it, as WikiWho attributes Wikipedia's text: a sentence any earlier version of
+   the topic held, that version's, and the rest along the `fork` chain. An edit earns while its
+   words survive later versions and askers pay for the page, and a copy earns its copier none.
+   Junk is edited away and earns nothing.
 2. **Talkers**, `to_talkers`, by citation: each event of the conversation the version links
    (`nostr:`) earns its author a share by the links to it. Firsthand reports and insider knowledge
    pay once someone condenses them into a page and cites them.
@@ -159,7 +160,14 @@ How the ledger reads them (`vouch/ledger.py`, its tests the worked cases):
   share-seconds over the day before the award, so a share bought after it is known earns little;
   talkers `to_talkers` by the `nostr:` note and nevent links the version makes to kind 1 and 1111
   events; editors the rest by its words (split on whitespace), each to the author of the version
-  along the fork chain that first wrote it, kept words matched by patience diff (`ledger.kept`):
+  that first wrote it. First by sentence, WikiWho's step before its word diff: a version's
+  content cut after a word ending in `.`, `!` or `?` and at each line's end, each sentence an
+  earlier version of the topic held, whatever fork it names, is that version's, its words
+  attributed as there (`ledger.World.firsts`), found in the topic's index of its sentences,
+  hashed, each with the version dated first that holds it. Earlier is dated before: one dated
+  in the same second takes nothing from it, so no two versions take words from each other,
+  and a copy sent within `TIMELY_S` (15 minutes) of the version it copies may be dated before
+  it, and so first. Then each other word along the fork chain, kept words matched by patience diff (`ledger.kept`):
   of a range of a version's words and its parent's, the head and the tail they share, then the
   words each holds once, the longest run of them in the order of both, and so of each range
   between two of those, 10 levels deep (`LEVELS`, Bazaar's bound on its patience diff); a word
@@ -168,7 +176,7 @@ How the ledger reads them (`vouch/ledger.py`, its tests the worked cases):
   version's author. The fork chain orders versions: a version's `e` tag names its parent's hash,
   so the parent was made before it. Its date is its author's to say, though, so a parent or a
   cited note counts only dated at or before the version: one dated a week on, and kept then,
-  would move what the version was paid. A copy that names no fork is its author's alone.
+  would move what the version was paid.
 - **Expiry**: at `bounty_days`, what is left is burned.
 
 ## Parameters

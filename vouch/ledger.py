@@ -278,7 +278,7 @@ class World:
         self.money = [store.event(r) for r in c.execute(
             f"select * from events where kind in ({','.join('?' * len(KINDS))}) and"
             " created_at > ?", (*KINDS, since.until if since else -1))]
-        self._read, self._words, self._weighed = {}, {}, {}
+        self._read, self._words, self._weighed, self._firsts, self._starts = {}, {}, {}, {}, {}
 
     def _whole(self, id, *kinds):
         """An event of one of these kinds by its id, read once; None when none is kept, one of
@@ -343,22 +343,65 @@ class World:
         return up if up and nostr.tag(up, "d") == nostr.tag(v, "d") \
             and up["created_at"] <= v["created_at"] else None
 
+    def starts(self, v):
+        """Each sentence of a version by its hash (store.said), and where its words first begin
+        among the version's."""
+        if v["id"] not in self._starts:
+            out, at, d = {}, 0, nostr.tag(v, "d") or ""
+            for words in store.sentences(v["content"]):
+                out.setdefault(store.said(d, words), at)
+                at += len(words)
+            self._starts[v["id"]] = out
+        return self._starts[v["id"]]
+
+    def firsts(self, v):
+        """Each sentence of a version an earlier version of its topic held: where its words
+        begin in v, how many, that version and where they begin in it. Found by a seek a
+        sentence of the topic's index of them (db.py), so no other version is read. Earlier is
+        dated before v: one of its second takes from it nothing, so no two versions take words
+        from each other."""
+        if v["id"] not in self._firsts:
+            out, at, d, found = [], 0, nostr.tag(v, "d") or "", {}
+            for words in store.sentences(v["content"]):
+                if (h := store.said(d, words)) not in found:
+                    row = self.c.execute("select e.id from sentences s join events e on e.rowid ="
+                                         " s.version where s.hash = ? and s.created_at < ?",
+                                         (h, v["created_at"])).fetchone()
+                    found[h] = row and self.version(row[0])
+                if up := found[h]:
+                    out.append((at, len(words), up, self.starts(up)[h]))
+                at += len(words)
+            self._firsts[v["id"]] = out
+        return self._firsts[v["id"]]
+
     def authors(self, v):
         """Each word of a version (its content split on whitespace) to the author of the version
-        that first wrote it along its fork chain, as WikiWho attributes Wikipedia's: a word kept
-        from the version forked keeps its author, a new one is the forking version's (kept)."""
-        todo = []
-        while v and v["id"] not in self._words:
-            todo.append(v)
-            v = self.parent(v)
-        for v in reversed(todo):
-            words = v["content"].split()
-            mine = [v["pubkey"]] * len(words)
-            if up := self.parent(v):
+        that first wrote it, as WikiWho attributes Wikipedia's: each sentence an earlier version
+        of its topic held, whatever fork it names, that version's words as they are attributed
+        (firsts); each other word along its fork chain, a word kept from the version forked
+        keeping its author and a new one the forking version's (kept). Those it takes words
+        from are attributed first, each dated before it or forked by it, so never it."""
+        todo = [v]
+        while todo:
+            u = todo[-1]
+            if u["id"] in self._words:
+                todo.pop()
+                continue
+            up, firsts = self.parent(u), self.firsts(u)
+            if waiting := {w["id"]: w for w in (up, *(f[2] for f in firsts))
+                           if w and w["id"] not in self._words}:
+                todo += waiting.values()
+                continue
+            todo.pop()
+            words = u["content"].split()
+            mine = [u["pubkey"]] * len(words)
+            if up:
                 before = self._words[up["id"]]
                 for i, j in kept([w for w, _ in before], words):
                     mine[j] = before[i][1]
-            self._words[v["id"]] = list(zip(words, mine))
+            for at, n, first, start in firsts:
+                mine[at:at + n] = [who for _, who in self._words[first["id"]][start:start + n]]
+            self._words[u["id"]] = list(zip(words, mine))
         return self._words[v["id"]]
 
     def cited(self, v):

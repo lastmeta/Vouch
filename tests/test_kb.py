@@ -1005,6 +1005,43 @@ def test_a_store_from_before_the_topics_index_held_the_shown_alone_has_it_made_a
         assert [t["topic"] for t in kb.match(c, "daily macro rates")] == ["fred-api"]
 
 
+def test_a_topics_sentences_are_kept_each_with_the_version_that_first_wrote_it(tmp_path, ann,
+                                                                               bob, carl):
+    """The index of each topic's sentences (ledger.World.authors, WikiWho's sentence step): a
+    version's content cut after a word that ends in . ! or ? and at each line's end, each
+    different sentence, its words joined by a space and hashed, a row of its topic with the
+    version dated first that holds it, the least id of a second's; one kept late and dated
+    before takes its place, a hidden one counts (a deletion moves no money), and a store from
+    before the index has it made as it is opened (db.init)."""
+    def rows(c):
+        return sorted(tuple(r) for r in c.execute(
+            "select s.hash, s.created_at, e.id from sentences s join events e on e.rowid ="
+            " s.version"))
+
+    path = tmp_path / "events.db"
+    db.init(path)
+    first = ann.topic("fred", "Daily  series by id.\nRates? Rates? Yes", at=T)
+    late = bob.topic("fred", "Daily series by id. Yes", at=T - 5)
+    ties = sorted((carl.topic("fred", "Tied.", at=T + 1), Who("dan").topic("fred", "Tied.", at=T + 1)),
+                  key=lambda e: e["id"])
+    other = ann.topic("sec", "Daily series by id.", at=T + 2)
+    with db.connect(path) as c:
+        kept(c, first, late, *reversed(ties), other, bob.sign(5, "", [["e", late["id"]]], T + 3))
+        def said(d, s):
+            return store.said(d, s.split())
+        assert [len(w) for w in store.sentences(first["content"])] == [4, 1, 1, 1]
+        was = rows(c)
+        assert was == sorted([
+            (said("fred", "Daily series by id."), T - 5, late["id"]),
+            (said("fred", "Rates?"), T, first["id"]), (said("fred", "Yes"), T - 5, late["id"]),
+            (said("fred", "Tied."), T + 1, ties[0]["id"]),
+            (said("sec", "Daily series by id."), T + 2, other["id"])])
+        c.execute("drop table sentences")
+    db.init(path)
+    with db.connect(path) as c:
+        assert rows(c) == was
+
+
 def test_a_store_from_before_a_tie_went_to_who_wrote_first_shows_it_as_it_is_opened(
         tmp_path, ann, bob):
     """A store, or a backup put back, from before a tie went to who wrote the topic first, a

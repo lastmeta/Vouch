@@ -125,6 +125,16 @@ create table if not exists staked (     -- each identity with a stake by the sam
     pubkey text primary key,            -- weighs what a topic shows (store.plus) and its
     amount integer not null             -- stake has its share of the relay's reserve (no comma
 ) without rowid;                        -- here: a test drops amount as events' columns)
+-- each different sentence a topic's versions hold, hidden or not, by its hash and its topic's
+-- (store.said), and the version dated first that holds it, of a second's the least id
+-- (store.sentenced): what a version's words take from any earlier one's, whatever fork it
+-- names, found by one seek a sentence (ledger.World.firsts). A row is some 30 bytes, however
+-- long its topic's name
+create table if not exists sentences (
+    hash blob primary key,
+    created_at integer not null,
+    version integer not null            -- its rowid in events
+) without rowid;
 create table if not exists answered (   -- each ask and Vouch's answer to it
     ask text primary key references events(id),
     answer text not null references events(id)
@@ -191,10 +201,12 @@ def init(path: Path):
     """The schema, and SQLite's write-ahead log, so a reader (the CHECK, prime's page, a backup)
     never blocks the relay's writes nor they it; the mode is kept in the file. A store from
     before has what its rows now say filled first (store.upgrade), and the topics' rows and
-    their index are made of the versions kept where they do not hold them (store.reshow)."""
+    their index, and the index of their sentences, are made of the versions kept where they do
+    not hold them (store.reshow, store.resentence)."""
     path.parent.mkdir(parents=True, exist_ok=True)
     with connect(path) as c:
         c.execute("pragma journal_mode = wal")
         store.upgrade(c)
         c.executescript(SCHEMA)
         store.reshow(c)
+        store.resentence(c)

@@ -3,6 +3,7 @@ marked superseded by their newer version rather than dropped, NIP-09 deletion re
 their author's events from every view while the store keeps them; which version each topic shows,
 set again as an event that can change it is kept, and the topics' index of those versions' words;
 and queries by filter, NIP-50's search ranked by BM25 on FTS5."""
+import hashlib
 import json
 import math
 import re
@@ -31,6 +32,8 @@ STOP = set("""a about above after again against ain all am an and any are aren a
     yourselves""".split())
 LINKED = re.compile(r"\]\([^)\s]*(\)?)|^\[[^\]\n]+\]:[ \t]*\S+[ \t]*$", re.M)  # a link's target,
 # and one no ) closes, so each is read once however many open (unlinked)
+ENDS = re.compile(r"(?<=[.!?])\s+|\n")  # where a sentence ends: after a word ending in . ! or ?,
+# and at a line's end (WikiWho cuts a revision's paragraphs into sentences so before it diffs)
 # the row of the first version in view of a row's author and topic: its place in a tie (show);
 # the address's versions in view are an index's, in the order kept, so it is its first entry
 FIRST = ("select f.rowid from events f indexed by events_first where f.kind = events.kind and"
@@ -87,6 +90,8 @@ def accept(c, e, refuse=None):
     title, text = searched(e, d)
     c.execute("insert into words (rowid, title, content) values (?, ?, ?)",
               (cur.lastrowid, title, text))
+    if e["kind"] == WIKI:
+        sentenced(c, e, d)
     if e["kind"] == 5:
         hide(c, e)
     else:
@@ -97,6 +102,29 @@ def accept(c, e, refuse=None):
                           (cur.lastrowid,))
         changed(c, [(e["kind"], d, target)], e["pubkey"])
     return True, "", True
+
+
+def sentences(text):
+    """A version's sentences, each its words as the ledger splits them (on whitespace), so they
+    are its words in order: its content cut where ENDS says."""
+    return [words for s in ENDS.split(text) if (words := s.split())]
+
+
+def said(d, words):
+    """A sentence's hash in its topic: of the topic's name and its words joined by a space, as
+    JSON's array of the two, sha256's first 16 bytes."""
+    return hashlib.sha256(json.dumps([d, " ".join(words)]).encode()).digest()[:16]
+
+
+def sentenced(c, e, d):
+    """Each different sentence of a topic's version in the index of the topics' sentences
+    (db.py), where no version dated before it, or in its second with a lesser id, holds it."""
+    c.executemany(
+        "insert into sentences select ?, ?, rowid from events where id = ? on conflict (hash) do"
+        " update set created_at = excluded.created_at, version = excluded.version where"
+        " (excluded.created_at, (select id from events where rowid = excluded.version)) <"
+        " (created_at, (select id from events where rowid = version))",
+        [(h, e["created_at"], e["id"]) for h in {said(d, s) for s in sentences(e["content"])}])
 
 
 def has(c, id):
@@ -421,6 +449,15 @@ def reshow(c):
         show(c, d)
     c.execute("update topics set (versions, authors) = (select count(*), count(distinct pubkey)"
               " from events where kind = ? and d = topics.d and hidden_by is null)", (WIKI,))
+
+
+def resentence(c):
+    """The index of the topics' sentences made of every version kept, where it holds none: a
+    store, or a backup put back, from before it."""
+    if c.execute("select 1 from sentences limit 1").fetchone():
+        return
+    for row in c.execute("select * from events where kind = ?", (WIKI,)).fetchall():
+        sentenced(c, event(row), row["d"])
 
 
 def back(c, led):

@@ -189,7 +189,7 @@ def test_editors_earn_by_the_words_of_the_version_awarded_each_to_the_version_th
     v1 = ann.topic("fred", "a b c d", at=T)
     v2 = bob.topic("fred", "a b X d", at=T + 1, more=[["e", v1["id"], "", "fork"]])
     v3 = carl.topic("fred", "a X d Y Z", at=T + 2, more=[["e", v2["id"], "", "fork"]])
-    copy = dave.topic("fred", "a b c d", at=T + 3)  # no fork named: its words are its own
+    copy = dave.topic("fred", "a b c d", at=T + 3)  # no fork named: ann's sentence
     ask, granted = asked(dave)
     b = bounty(dave, ask, 100 * UNIT, T + 30)
     led = run([v1, v2, v3, copy, ask, granted, b, award(dave, b, v3, 100 * UNIT, T + 40)],
@@ -197,9 +197,38 @@ def test_editors_earn_by_the_words_of_the_version_awarded_each_to_the_version_th
     w = ledger.World(stored([v1, v2, v3, copy]))
     assert [who for _, who in w.authors(v3)] == [ann.pubkey, bob.pubkey, ann.pubkey,
                                                  carl.pubkey, carl.pubkey]
-    assert {who for _, who in w.authors(copy)} == {dave.pubkey}
+    assert {who for _, who in w.authors(copy)} == {ann.pubkey}
     assert led.days[0]["topics"][0]["editors"] == {ann.pubkey: 42 * UNIT, carl.pubkey: 42 * UNIT,
                                                    bob.pubkey: 21 * UNIT}
+
+
+def test_a_copy_shown_by_shares_bought_takes_none_of_its_editors_pay_whatever_fork_it_names(
+        ann, bob, carl, dave, erin):
+    """WikiWho's sentence step before its token diff: a sentence an earlier version of the topic
+    held is that version's, its words as it has them, whatever fork a later one names. So a copy
+    of ann's newest version naming no fork, or forking her older one, shown by shares its
+    copier bought and awarded, pays its editors' part to ann: carl's one word is carl's, and a
+    sentence dated the same second as one holding it is its own (no two take from each
+    other)."""
+    old = ann.topic("fred", "Daily series by id.", at=T - DAY)
+    new = ann.topic("fred", "Daily series by id. A keyless CSV too.", at=T - DAY + 1,
+                    more=[["e", old["id"], "", "fork"]])
+    copies = {dave: dave.topic("fred", new["content"], at=T),
+              carl: carl.topic("fred", new["content"] + " Mine.", at=T,
+                               more=[["e", old["id"], "", "fork"]])}
+    for copier, copy in copies.items():
+        ask, granted = asked(bob)
+        b = bounty(bob, ask, 100 * UNIT, T + 30)
+        events = [old, new, copy, ask, granted, grant(copier, UNIT, T), buy(copier, "fred", 1),
+                  back(copier, copy), b, award(bob, b, copy, 100 * UNIT, T + 40)]
+        t = run(events, [(ask, copy)]).days[0]["topics"][0]
+        assert set(t["editors"]) == {ann.pubkey} | ({carl.pubkey} if copier is carl else set())
+        assert t["holders"] == {copier.pubkey: 31_500_000}  # what its shares bought
+    w = ledger.World(stored([old, new, *copies.values()]))
+    assert [who for _, who in w.authors(copies[carl])] == [ann.pubkey] * 8 + [carl.pubkey]
+    same = erin.topic("fred", "A keyless CSV too.", at=new["created_at"])
+    assert {who for _, who in ledger.World(stored([old, new, same])).authors(same)} == {
+        erin.pubkey}
 
 
 def peeled(levels):
