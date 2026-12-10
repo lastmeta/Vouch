@@ -16,7 +16,7 @@ import pytest
 from eth_account import Account
 from eth_utils import keccak
 
-from vouch import admin, chain, cli, db, ledger
+from vouch import admin, chain, cli, db, keys, ledger
 from vouch import store as store_
 from vouch.ledger import AWARD, BOUNTY, DAY, GRANT, UNIT, WITHDRAW
 from conftest import VOUCH, Served, Who, stored
@@ -352,7 +352,7 @@ def test_the_publish_job_publishes_where_a_contract_is_named_and_says_what_it_di
     monkeypatch.setenv("VOUCH_CONTRACT", contract)
     monkeypatch.setenv("VOUCH_RPC", url)
     monkeypatch.setenv("VOUCH_START_BLOCK", str(start))
-    assert publish() == (1, "No Vouch key: VOUCH_KEY_VOUCH in the key file")
+    assert publish() == (1, keys.NO_VOUCH)
     keyfile.write_text(f"VOUCH_KEY_VOUCH=0x{VOUCH.secret}\n")
     code, said = publish()
     assert code == 1 and said.startswith("Not published: ") and "not past" in said

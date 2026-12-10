@@ -192,3 +192,17 @@ def test_one_key_is_both_a_nostr_identity_and_a_base_address(keyfile):
     assert me["npub"] == nostr.npub(me["pubkey"])
     assert keys.secret("carl", make=False) is None and "CARL" not in keyfile.read_text()
     json.dumps(me)
+
+
+def test_the_environments_key_comes_before_the_key_files_and_none_is_made_for_it(
+        keyfile, monkeypatch):
+    """VOUCH_KEY_<NAME> in the environment, as a server's .env gives Vouch's, is the identity's
+    key before the key file's, and the file is neither made nor written for it."""
+    file_key, env_key = "0x" + "11" * 32, "0x" + "22" * 32
+    monkeypatch.setenv("VOUCH_KEY_VOUCH", env_key)
+    assert keys.secret("vouch") == keys.secret("vouch", make=False) == env_key
+    assert not keyfile.exists()
+    keyfile.write_text(f"VOUCH_KEY_VOUCH={file_key}\n")
+    assert keys.secret("vouch") == env_key
+    monkeypatch.delenv("VOUCH_KEY_VOUCH")
+    assert keys.secret("vouch") == file_key and keyfile.read_text().count("VOUCH_KEY") == 1

@@ -152,7 +152,7 @@ def publish(path, now=None):
     except ValueError as e:
         raise Error(str(e))
     if not (key := keys.secret("vouch", make=False)):
-        raise Error("No Vouch key: VOUCH_KEY_VOUCH in the key file")
+        raise Error(keys.NO_VOUCH)
     now = time.time() if now is None else now
     try:
         tx = chain.publish_day(reader, path, key, now)

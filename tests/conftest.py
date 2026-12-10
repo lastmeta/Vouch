@@ -9,7 +9,6 @@ import uvicorn
 from websockets.sync.client import connect
 
 from vouch import db, keys, nostr, server, store
-from vouch.relay import MAX_MESSAGE
 
 
 class Who:
@@ -91,9 +90,8 @@ class Served:
     def __init__(self, path, reader=None, sockets=None):
         self.path = path
         self.app = server.app(path, VOUCH.secret, reader)
-        self.server = uvicorn.Server(uvicorn.Config(
-            self.app, host="127.0.0.1", port=0, log_level="warning", ws="websockets-sansio",
-            ws_max_size=MAX_MESSAGE))
+        self.server = uvicorn.Server(uvicorn.Config(self.app, **server.settings(
+            port=0, log_level="warning")))
         self.thread = threading.Thread(target=self.server.run, args=(sockets,))
         self.thread.start()
         for _ in range(500):
@@ -101,11 +99,11 @@ class Served:
                 break
             time.sleep(0.01)
         assert self.server.started
-        self.port = self.server.servers[0].sockets[0].getsockname()[1]
-        self.url = f"http://127.0.0.1:{self.port}"
+        self.host, self.port = self.server.servers[0].sockets[0].getsockname()
+        self.url = f"http://{self.host}:{self.port}"
 
     def ws(self, **how):
-        return Client(f"ws://127.0.0.1:{self.port}/", **how)
+        return Client(f"ws://{self.host}:{self.port}/", **how)
 
     def stop(self):
         self.server.should_exit = True

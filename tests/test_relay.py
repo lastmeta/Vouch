@@ -11,6 +11,7 @@ import string
 import threading
 import time
 import types
+import urllib.error
 import urllib.request
 
 import numpy as np
@@ -642,6 +643,58 @@ def websockets(vouch, held):
         assert (said.status_code, said.headers["retry-after"]) == (429, "1")
         return json.loads(said.body)["error"]
     return opened, refused
+
+
+def test_a_call_is_from_the_address_its_proxy_forwards_only_when_the_proxy_is_named(
+        tmp_path, monkeypatch):
+    """On a server Vouch is served behind its proxy (deploy/), every call from the proxy's
+    address: a call's address is then the one the proxy forwards, X-Forwarded-For, from the
+    proxy FORWARDED_ALLOW_IPS names (uvicorn's), a WebSocket's as an HTTP call's. With none
+    named a caller's own header says nothing, where uvicorn believed one from 127.0.0.1, so on
+    this box a caller could say it was any address and take as many buckets."""
+    monkeypatch.setattr(relay, "CALLS", (2, 60))
+    monkeypatch.setattr(relay, "CONNECTIONS", 2)
+
+    def said(vouch, source):
+        asked = urllib.request.Request(f"{vouch.url}/", headers={"X-Forwarded-For": source})
+        try:
+            return urllib.request.urlopen(asked).status
+        except urllib.error.HTTPError as e:
+            return e.code
+    vouch = Served(tmp_path / "events.db")
+    try:
+        assert [said(vouch, f"203.0.113.{i}") for i in range(3)] == [200, 200, 429]
+    finally:
+        vouch.stop()
+    monkeypatch.setenv("FORWARDED_ALLOW_IPS", "127.0.0.1")
+    vouch, held = Served(tmp_path / "events.db"), []
+    try:
+        assert [said(vouch, f"203.0.113.{i}") for i in range(3)] == [200, 200, 200]
+        assert [said(vouch, "203.0.113.9") for _ in range(3)] == [200, 200, 429]
+        for source in ("198.51.100.1", "198.51.100.2", "198.51.100.1"):
+            held.append(vouch.ws(additional_headers={"X-Forwarded-For": source}))
+        with pytest.raises(InvalidStatus) as e:
+            vouch.ws(additional_headers={"X-Forwarded-For": "198.51.100.1"})
+        assert e.value.response.status_code == 429
+    finally:
+        for c in held:
+            c.close()
+        vouch.stop()
+
+
+def test_vouch_serves_on_the_host_vouch_host_names(tmp_path, monkeypatch):
+    """VOUCH_HOST is where Vouch serves, a server's 0.0.0.0 behind its proxy; unset, 127.0.0.1,
+    this box's agents alone."""
+    monkeypatch.setenv("VOUCH_HOST", "127.0.0.2")
+    vouch = Served(tmp_path / "events.db")
+    try:
+        c = vouch.ws()
+        assert vouch.host == "127.0.0.2" and c.req("s", {}) == []
+        c.close()
+        with pytest.raises(ConnectionRefusedError):
+            socket.create_connection(("127.0.0.1", vouch.port), timeout=1)
+    finally:
+        vouch.stop()
 
 
 def test_with_every_websocket_held_the_address_holding_most_gives_its_longest_silent_up(

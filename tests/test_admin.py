@@ -1,5 +1,6 @@
 """Vouch run on this box (CLAUDE.md, "Run"): served by services.sh, its events backed up at each
 start and each day, put back from a backup, and checked."""
+import json
 import re
 import shutil
 import socket
@@ -7,11 +8,13 @@ import sqlite3
 import subprocess
 import sys
 import time
+import urllib.request
 from pathlib import Path
 
 import pytest
 
-from vouch import admin, chain, db, store
+from vouch import admin, chain, db, keys, store
+from conftest import VOUCH
 
 T = 1_800_000_000  # a now, fixed
 REPO = Path(__file__).parent.parent
@@ -139,26 +142,33 @@ def test_the_cli_check_prints_each_problem_or_nothing(index, monkeypatch, capsys
 
 def test_vouch_serves_this_box_on_its_port_and_answers_says_so(tmp_path):
     """python -m vouch.server, as services.sh starts it: on 127.0.0.1 at VOUCH_PORT, the events
-    at VOUCH_DB made as it starts, Vouch's key made in the key file on its first start, the
+    at VOUCH_DB made as it starts, Vouch's key the environment's or else the key file's, the
     match's model loaded from this box's folder before it serves (seconds); answers is a REQ over
-    WebSocket answered to its EOSE."""
+    WebSocket answered to its EOSE. With no key it refuses to start, saying so, where it made
+    one in the key file: answers signed by a key made there are signed by someone not Vouch."""
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
     assert not admin.answers(port)
-    path = tmp_path / "events.db"
+    path, keyfile = tmp_path / "events.db", tmp_path / ".config/agent-keys/keys.env"
+    env = {"PATH": "/usr/bin:/bin", "VOUCH_DB": str(path), "VOUCH_PORT": str(port),
+           "HOME": str(tmp_path)}
+    refused = subprocess.run([sys.executable, "-m", "vouch.server"], cwd=REPO, env=env,
+                             capture_output=True, text=True, timeout=60)
+    assert (refused.returncode, refused.stderr) == (1, keys.NO_VOUCH + "\n")
+    assert not keyfile.exists() and not path.exists()
     served = subprocess.Popen([sys.executable, "-m", "vouch.server"], cwd=REPO,
-                              env={"PATH": "/usr/bin:/bin", "VOUCH_DB": str(path),
-                                   "VOUCH_PORT": str(port), "HOME": str(tmp_path)},
+                              env=env | {"VOUCH_KEY_VOUCH": "0x" + VOUCH.secret},
                               stderr=subprocess.DEVNULL)
     try:
         for _ in range(300):
             if admin.answers(port):
                 break
             time.sleep(0.1)
-        assert admin.answers(port) and events(path) == 0
-        keyfile = tmp_path / ".config/agent-keys/keys.env"
-        assert keyfile.read_text().startswith("VOUCH_KEY_VOUCH=0x")
+        assert admin.answers(port) and events(path) == 0 and not keyfile.exists()
+        said = urllib.request.urlopen(urllib.request.Request(
+            f"http://127.0.0.1:{port}/", headers={"Accept": "application/nostr+json"}))
+        assert json.load(said)["pubkey"] == VOUCH.pubkey
     finally:
         served.terminate()
         served.wait(10)

@@ -7,7 +7,9 @@ import contextlib
 import functools
 import inspect
 import json
+import os
 import re
+import sys
 from pathlib import Path
 
 from mcp.server.mcpserver import MCPServer
@@ -230,13 +232,12 @@ def info(relay):
                            "restricted_writes": True}}  # its kinds
 
 
-def app(path=None, secret=None, reader=None, near=None):
-    """Vouch on the events at path (db.path() when none, made if new), answering asks with
-    secret's key (Vouch's own, VOUCH_KEY_VOUCH, when none), its ledger reading the contract
-    reader reads (the environment's, chain.configured(), when none), an ask matched by meaning
-    when near (the module, vouch.near) is given: / the relay, /mcp and /api/<call>."""
-    relay = Relay(Path(path or db.path()), secret or keys.secret("vouch"),
-                  reader or chain.configured(), near)
+def app(path, secret, reader=None, near=None):
+    """Vouch on the events at path (made if new), answering asks with secret's key, its ledger
+    reading the contract reader reads (the environment's, chain.configured(), when none), an ask
+    matched by meaning when near (the module, vouch.near) is given: / the relay, /mcp and
+    /api/<call>."""
+    relay = Relay(Path(path), secret, reader or chain.configured(), near)
     served_calls = calls(relay)
     mcp = MCPServer(name="vouch", title="Vouch", instructions=instructions(relay.chain),
                     subscriptions=False)  # no subscriptions/listen, the stream no_stream refuses
@@ -430,10 +431,21 @@ def _tool(fn):
     return tool
 
 
-if __name__ == "__main__":  # on 127.0.0.1 alone: this box's agents
+def settings(**how):
+    """uvicorn's settings for Vouch as services.sh and a server's deploy serve it: on VOUCH_HOST,
+    127.0.0.1 (this box's agents alone) when unset, at VOUCH_PORT; a call's address the one its
+    proxy forwards (X-Forwarded-For) only from a proxy FORWARDED_ALLOW_IPS names (uvicorn reads
+    it), so with none named no caller says whose it is. how: uvicorn's own, over these."""
+    return {"host": os.environ.get("VOUCH_HOST") or "127.0.0.1", "port": port(),
+            "ws": "websockets-sansio", "ws_max_size": MAX_MESSAGE,
+            "proxy_headers": "FORWARDED_ALLOW_IPS" in os.environ} | how
+
+
+if __name__ == "__main__":
     import uvicorn
 
     from vouch import near
+    if not (key := keys.secret("vouch", make=False)):  # one made here would sign as not Vouch
+        sys.exit(keys.NO_VOUCH)
     near.model()  # loaded before the first ask, so none waits on it and a start without it fails
-    uvicorn.run(app(near=near), host="127.0.0.1", port=port(), ws="websockets-sansio",
-                ws_max_size=MAX_MESSAGE)
+    uvicorn.run(app(db.path(), key, near=near), **settings())

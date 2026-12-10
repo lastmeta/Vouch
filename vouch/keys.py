@@ -11,12 +11,17 @@ from eth_account import Account
 from vouch import nostr
 
 KEYS = Path.home() / ".config/agent-keys/keys.env"  # this box's one key file (/code/CLAUDE.md)
+NO_VOUCH = "No Vouch key: VOUCH_KEY_VOUCH in the environment or the key file"  # Vouch's is
+# never made by what signs as Vouch: a key made there is someone else's
 
 
 def secret(name, make=True):
-    """The identity's secret, VOUCH_KEY_<NAME> in the key file, made there on first use (mode
-    600); with make false, None till then, as a check that only reads makes none."""
+    """The identity's secret, VOUCH_KEY_<NAME>: the environment's, as a server's .env gives
+    Vouch's, or else the key file's, made there on first use (mode 600); with make false, None
+    till then, as a check that only reads makes none."""
     var = "VOUCH_KEY_" + re.sub(r"[^A-Z0-9]", "_", name.upper())
+    if given := os.environ.get(var):
+        return given
     if not make and not KEYS.exists():
         return None
     KEYS.parent.mkdir(parents=True, exist_ok=True)
