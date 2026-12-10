@@ -644,6 +644,11 @@ class Connection:
         finally:
             self.waits = False
 
+    async def closed(self, sub, why):
+        """A REQ refused: CLOSED, its id's subscription ended, as a REQ replaces it (NIP-01)."""
+        self.subs.pop(sub, None)
+        return await self.say("CLOSED", sub, why)
+
     async def say(self, *message):
         """An answer to what it sent, as fast as it reads: a REQ's stored events reach a slow
         reader whole, and one that does not read is heard no further."""
@@ -711,25 +716,25 @@ class Connection:
             return await self.say("OK", e.get("id") if isinstance(e, dict) else None, ok, why)
         if kind in ("REQ", "CLOSE") and args and isinstance(sub := args[0], str) \
                 and 0 < len(sub) <= 64:
-            self.subs.pop(sub, None)  # a REQ replaces its id's (NIP-01), refused too
             if kind == "CLOSE":
+                self.subs.pop(sub, None)
                 return
             filters = args[1:]
             if limited:
-                return await self.say("CLOSED", sub, limited)
+                return await self.closed(sub, limited)
             if len(filters) > MAX_FILTERS:
-                return await self.say("CLOSED", sub,
-                                      f"invalid: a REQ holds at most {MAX_FILTERS} filters")
+                return await self.closed(sub,
+                                         f"invalid: a REQ holds at most {MAX_FILTERS} filters")
             if why := next(filter(None, map(store.refusal, filters)), None):
-                return await self.say("CLOSED", sub, f"invalid: {why}")
+                return await self.closed(sub, f"invalid: {why}")
             if sub not in self.subs and len(self.subs) >= MAX_SUBS:
-                return await self.say("CLOSED", sub,
-                                      f"error: at most {MAX_SUBS} subscriptions open")
+                return await self.closed(sub,
+                                         f"error: at most {MAX_SUBS} subscriptions open")
             new = Subscription([(nostr.subscribed(f), set(store.words(f["search"]))
                                  if "search" in f else None) for f in filters], size)
             held = [new, *(s for name, s in self.subs.items() if name != sub)]
             if sum(s.values for s in held) > MAX_VALUES or sum(s.bytes for s in held) > REQS:
-                return await self.say("CLOSED", sub, (
+                return await self.closed(sub, (
                     f"error: a connection's subscriptions hold at most {MAX_VALUES} values"
                     " together, each of a filter's lists and each word of a search, in"
                     f" {REQS} bytes of REQs"))
