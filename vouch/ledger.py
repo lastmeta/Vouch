@@ -176,10 +176,10 @@ class Award:
 @dataclass
 class Ledger:
     """Everyone's VOUCH as the events and deposits left it at `until`: balances, stakes, shares (and
-    each holder's history of them) and backs, open bounties, what each earned, what each address
-    is owed out, VOUCH deposited, minted and burned and the emission not yet minted, and each day's
-    split (final once paid; the last one, `until`'s day, so far). Vouch.sol's publish takes its
-    totals."""
+    each holder's history of them, a day's at each day's end: prune) and backs, open bounties,
+    what each earned, what each address is owed out, VOUCH deposited, minted and burned and the
+    emission not yet minted, and each day's split (final once paid; the last one, `until`'s day,
+    so far). Vouch.sol's publish takes its totals."""
     params: Params
     vouch: str  # Vouch's key, the one that grants test VOUCH
     until: int = 0
@@ -484,8 +484,27 @@ def compute(w, vouch, until, params=PARAMS, chain=None, since=None):
                 led.refused[m["id"]] = why
             pending = next(moves, None)
         expire(led, w, day, end)
-        led.days.append(close(led, w, day, ended=end == (d + 1) * DAY))
+        led.days.append(close(led, w, day, ended := end == (d + 1) * DAY))
+        if ended:
+            prune(led, d * DAY)
     return led
+
+
+def prune(led, start):
+    """Each holder's history of a topic as an award after the day that began at start reads it
+    (Ledger.held, over the day before the award, by pay_version): its trades after start and the
+    last at or before it, what was held as the day began, kept while that is any; a topic no
+    one is in, gone. So a ledger keeps a day of trades, not every one."""
+    for d, holders in list(led.history.items()):
+        for who, h in list(holders.items()):
+            k = bisect(h, start, key=lambda trade: trade[0])
+            k -= bool(k and h[k - 1][1])
+            if k == len(h):
+                del holders[who]
+            else:
+                del h[:k]
+        if not holders:
+            del led.history[d]
 
 
 @dataclass

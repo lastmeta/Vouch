@@ -323,6 +323,40 @@ def test_holders_earn_by_their_shares_over_the_day_before_the_award(ann, bob, ca
     assert t["editors"] == {ann.pubkey: 105 * UNIT - sum(holders.values())}
 
 
+def test_a_ledger_at_a_days_end_keeps_a_day_of_each_holders_history_what_an_award_after_reads(
+        ann, bob, carl, dave, erin):
+    """An award reads its version's holders over the day before it (Ledger.held), so a ledger
+    at a day's last second keeps of each holder's trades in a topic the day's and the last
+    before it, what was held as the day began, not every trade: none once nothing is held,
+    and the topic none once no one is in it. An award the day after pays the same share-seconds."""
+    v, edgar = ann.topic("fred", "a b", at=T), carl.topic("edgar", "filings", at=T)
+    ask, granted = asked(erin, day(2, 10))
+    b = bounty(erin, ask, 100 * UNIT, day(2, 20))
+    churn = [buy(dave, "fred", 1, T + 3600 * k, SELL if k % 2 else BUY) for k in range(1, 23)]
+    events = [v, edgar, ask, granted, b, *(grant(w, UNIT) for w in (bob, carl, dave, erin)),
+              buy(bob, "fred", 1, T + 10),  # held since, no trade after
+              buy(carl, "fred", 1, T + 20), buy(carl, "fred", 1, day(1), SELL),  # none held
+              buy(erin, "edgar", 1, T + 50), buy(erin, "edgar", 1, T + 60, SELL),
+              buy(dave, "fred", 1, T + 40), *churn,  # a trade an hour, holding 1 at the end
+              buy(dave, "fred", 1, day(1, 100)), buy(dave, "fred", 1, day(1, 200), SELL),
+              buy(dave, "fred", 1, day(1, 300)), award(erin, b, v, 100 * UNIT, day(2, 100))]
+
+    def history(until):
+        led = run(events, [(ask, v)], until=until)
+        assert not led.refused
+        return led, {d: dict(held) for d, held in led.history.items()}
+
+    assert len(history(day(1) - 1)[1]["fred"][dave.pubkey]) == 23  # day 0's, its first
+    assert history(day(2) - 1)[1] == {"fred": {
+        bob.pubkey: [(T + 10, 1)],
+        dave.pubkey: [(T + 22 * 3600, 1), (day(1, 100), 2), (day(1, 200), 1), (day(1, 300), 2)]}}
+    led, held = history(day(3) - 1)
+    assert held == {"fred": {bob.pubkey: [(T + 10, 1)], dave.pubkey: [(day(1, 300), 2)]}}
+    seconds = {bob.pubkey: DAY, dave.pubkey: 2 * 100 + 1 * 100 + 2 * (DAY - 200)}
+    assert led.days[2]["topics"][0]["holders"] == {  # 30% of 105, by share-seconds
+        who: 31_500_000 * s // sum(seconds.values()) for who, s in seconds.items()}
+
+
 def test_a_bounty_is_awarded_by_its_asker_to_replies_and_versions_that_answered(ann, bob, carl):
     v = carl.topic("fred", "x y", at=T)
     other = carl.topic("edgar", "z", at=T)
