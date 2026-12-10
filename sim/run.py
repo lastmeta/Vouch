@@ -1,7 +1,8 @@
 """What the simulation measures over seeds, each with its 95% bounds (Student's t over the seeds'
 values): the honest roles' nets and what askers paid, what the farmer's free asks earned it and
 what cycling VOUCH through its own bounties netted it, what a builder's words earn once others
-edit, and what backing junk costs its holder against backing the best version (the same seed).
+edit, what backing junk costs its holder and a copy its copier against backing the best version
+(the same seed), and on how many days a stake split over keys showed junk where no share backs.
 
 Run: `nice .venv/bin/python -m sim.run [seeds]` (20 by default; a world takes about two seconds)."""
 import statistics
@@ -60,13 +61,14 @@ def builder(result):
 
 
 def seed(n, params=PARAMS):
-    """One seed's measures, from its world with the junk holder backing junk, the same world with
-    it backing the best version, and the world without the junk holder, the farmer cycling CYCLE
-    a day."""
+    """One seed's measures, from its world with the junk holder backing junk and the copier its
+    copy, the same world with the one or the other backing the best version, and the world
+    without either, the farmer cycling CYCLE a day."""
     junk = run(Setup(n, params=params))
     good = run(Setup(n, params=params, junk="good"))
-    cycled = run(Setup(n, params=params, junk="", cycle=CYCLE))
-    led, days = junk["ledger"], junk["world"].setup.days
+    copied = run(Setup(n, params=params, copier="good"))
+    cycled = run(Setup(n, params=params, junk="", copier="", cycle=CYCLE))
+    led, days, w = junk["ledger"], junk["world"].setup.days, junk["world"]
     return {"editors": role(junk, "editor"), "talkers": role(junk, "talker"),
             "holders": role(junk, "holder"), "askers": role(junk, "asker"),
             "free_asks": junk["net"]["farmer"]["earned"] / UNIT,
@@ -77,7 +79,12 @@ def seed(n, params=PARAMS):
             "burned_a_day": led.burned / days / UNIT,
             "builder": builder(junk),
             "junk": junk["net"]["junker"]["net"] / UNIT,
-            "junk_vs_good": (junk["net"]["junker"]["net"] - good["net"]["junker"]["net"]) / UNIT}
+            "junk_vs_good": (junk["net"]["junker"]["net"] - good["net"]["junker"]["net"]) / UNIT,
+            "copier": junk["net"]["copier"]["net"] / UNIT,
+            "copy_vs_good": (junk["net"]["copier"]["net"] - copied["net"]["copier"]["net"]) / UNIT,
+            "copy_pay": sum(t["editors"].get(w.copier.pubkey, 0) for s in led.days
+                            for t in s["topics"]) / UNIT,
+            "spam_shown": w.spam_days}
 
 
 def measure(seeds, params=PARAMS):

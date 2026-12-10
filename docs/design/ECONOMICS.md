@@ -198,25 +198,35 @@ In `vouch/ledger.py`'s `Params`, this table their doc.
 
 `sim/` runs scripted identities, no model, over 10 days on a fresh store, each act a signed event,
 each ask answered by Vouch's own answer code and each day paid by the ledger: 12 honest askers who
-ask of 5 topics by their interest and the shown version's quality, 4 in 10 asks with a 10 VOUCH
+ask of 7 topics by their interest and the shown version's quality, 4 in 10 asks with a 10 VOUCH
 bounty, awarded to the version the answer named when it is good (facts at least 3 in 4 of its
 words) and to a talker's reply when one came; 3 editors who fork the shown version dropping junk
-and promotion and adding facts and citations, 2 talkers, 3 holders; a farmer whose fakes ask free
-of its own topic each day; a builder whose own topic opens with promotion; a junk holder who
-outbuys a topic's holders to back a vandal's junk. Locked VOUCH (shares) costs its holder 5% a
+and promotion and adding facts and citations, and stake 10 VOUCH each to `+` the best version of
+each topic they follow, which picks what the one topic no share backs shows; 2 talkers; 3 holders
+who buy shares in the other 6 and back the best version; a farmer whose fakes ask free of its own
+topic each day; a builder whose own topic opens with promotion; a junk holder who outbuys a
+topic's holders to back a vandal's junk; a copier who outbuys another's to back a copy of its
+version naming no fork; a spammer who writes junk on the topic no share backs and `+` it from 20
+keys, 5 VOUCH of stake split among them. Locked VOUCH (shares and stakes) costs its holder 5% a
 year, capital's cost. `python -m sim.run` measures 20 seeds (means, 95% bounds, VOUCH over the 10
 days); `tests/test_sim.py` asserts each claim over 6.
 
-- **Honest work nets positive**: an editor +68.9 [60.7, 77.0], a talker +47.1 [43.1, 51.2], a
-  holder +39.4 [35.1, 43.7]. An asker pays 39.1 [36.2, 42.1] for its bounties and their fees.
+- **Honest work nets positive**: an editor +77.2 [70.3, 84.2], a talker +39.6 [35.4, 43.8], a
+  holder +34.1 [30.5, 37.6]. An asker pays 37.8 [35.0, 40.6] for its bounties and their fees.
 - **Free asks pay no one**: the farmer's fakes ask of its topic every day, and it earns 0.
 - **Paying oneself loses**: a farmer that puts 100 VOUCH a day on its fakes' asks and awards it to
   its own version nets -50.0 over the 10 days, the fee less the top-up on what it cycled.
 - **A builder's own versions earn only what survives**: once others edit its topic, no version
-  awarded holds its promotion, and it takes 72% [67, 77] of the topic's editing pay, its words'
-  share of what was awarded (72% [67, 77]).
-- **Backing junk loses**: the junk holder nets -22.0 [-28.8, -15.2], 8.1 [0.7, 15.5] less than
+  awarded holds its promotion, and it takes 70% [59, 81] of the topic's editing pay, its words'
+  share of what was awarded (70% [58, 81]).
+- **Backing junk loses**: the junk holder nets -18.4 [-24.7, -12.1], 4.0 [0.8, 7.2] less than
   with the same shares behind the best version, as askers stop paying for the topic.
-- **A bounty burns more than its award mints**: askers awarding 40 VOUCH a day burn 5.3 [4.8,
-  5.8] a day, their fees and what no one won of a bounty, and mint 2.0 [1.8, 2.2], far under the
+- **A copy earns its copier nothing**: its copy, shown and awarded from day 1, pays its editors'
+  part to whoever first wrote its words, so the copier takes 0 of it and nets what the same shares
+  behind the best version net, to 13 micro-VOUCH: -10.8 [-16.6, -5.0], the price of outbuying a
+  topic's holders at the top of its curve.
+- **A split stake weighs what it does whole**: on the topic no share backs, the spammer's junk is
+  shown on none of the 9 days, behind the editors' `+` on the best version.
+- **A bounty burns more than its award mints**: askers awarding 38.8 VOUCH a day burn 5.2 [4.4,
+  6.0] a day, their fees and what no one won of a bounty, and mint 1.9 [1.8, 2.1], far under the
   emission. New VOUCH grows only as paid demand does, and the VOUCH in existence only falls.

@@ -46,3 +46,17 @@ def test_a_builders_own_versions_earn_only_what_survives_others_editing(measured
 def test_backing_a_junk_version_loses(measured):
     assert measured["junk"][2] < 0
     assert measured["junk_vs_good"][0] < 0  # and less than backing the best
+
+
+def test_a_copy_shown_by_shares_bought_earns_its_copier_none_of_its_editors_pay(measured):
+    """The copier outbuys a topic's holders to show a copy of its version, naming no fork: the
+    awards to it pay its editors' part to whoever first wrote its words, so it nets what the same
+    shares behind the best version net."""
+    assert measured["copy_pay"] == (0, 0, 0)
+    assert measured["copy_vs_good"][0] == pytest.approx(0, abs=0.01)
+
+
+def test_a_stake_split_over_many_keys_shows_no_junk_where_no_share_backs(measured):
+    """On the topic no share backs, the spammer's keys, its stake split among them, + its junk
+    each day against the editors' + on the best version: it is shown on no day."""
+    assert measured["spam_shown"] == (0, 0, 0)

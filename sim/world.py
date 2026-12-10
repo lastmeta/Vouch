@@ -8,18 +8,22 @@ The honest: askers who ask each day, choosing topics by their interest and the q
 version shown, and on some asks put a bounty, awarded to the version their answer named when it is
 good and to a talker's reply when one came; editors who fork the shown version, drop its junk and
 promotion and add facts, citing a talker's note; talkers who reply to asks, bountied ones first,
-with firsthand notes; holders who buy shares early, back the best version and sell at the end. The
-attacking: a farmer whose fakes ask free of its own topic, and, given `cycle`, put a bounty on one
-such ask a day and award it to the farmer's version; a builder who writes its own topic with
-promotion in it and backs that; a junk holder who outbuys a topic's holders and backs a vandal's
-junk version (or, as its counterfactual, the best one)."""
+with firsthand notes; holders who buy shares early, back the best version and sell at the end;
+editors stake too, and + the best version of each topic they follow, which decides the one topic
+no share backs. The attacking: a farmer whose fakes ask free of its own topic, and, given `cycle`,
+put a bounty on one such ask a day and award it to the farmer's version; a builder who writes its
+own topic with promotion in it and backs that; a junk holder who outbuys a topic's holders and
+backs a vandal's junk version (or, as its counterfactual, the best one); a copier who outbuys
+another topic's holders and backs a copy of its version naming no fork (or the best one); a
+spammer who writes junk on the topic no share backs and + it from many keys, a stake split among
+them."""
 import hashlib
 import random
 import sqlite3
 from dataclasses import dataclass
 
 from vouch import db, kb, ledger, nostr, store
-from vouch.ledger import AWARD, BACK, BOUNTY, BUY, DAY, GRANT, PARAMS, SELL, UNIT
+from vouch.ledger import AWARD, BACK, BOUNTY, BUY, DAY, GRANT, PARAMS, SELL, STAKE, UNIT
 
 T0 = 1_700_006_400  # a UTC midnight: day 0
 RATE = 0.05  # capital's cost a year: what locked VOUCH forgoes
@@ -42,6 +46,10 @@ class Setup:
     cycle: int = 0  # VOUCH a day the farmer cycles through a bounty on a fake's ask to itself
     builder: bool = True
     junk: str = "junk"  # what the junk holder backs: "junk", "good" (its counterfactual) or ""
+    copier: str = "copy"  # what the copier backs: "copy", "good" (its counterfactual) or ""
+    stake: int = 10 * UNIT  # what each editor stakes, weighing its + where no share backs
+    spam: int = 20  # the spammer's keys; 0, no spammer
+    spam_stake: int = 5 * UNIT  # the spammer's stake, split among its keys
     params: ledger.Params = PARAMS
 
 
@@ -52,12 +60,14 @@ class Bot:
         self.secret = hashlib.sha256(f"{world.setup.seed}/{name}".encode()).hexdigest()
         self.pubkey = nostr.pubkey(self.secret)
         self.granted = 0
+        self.stake = 0
+        self.plussed = {}  # topic -> the version its + is on
         self.basis = {}  # topic -> what its shares held cost
         self.locked_days = 0  # sum over days of VOUCH locked at each day's end
         self.interests = {}
 
     def locked(self):
-        return sum(self.basis.values())
+        return sum(self.basis.values()) + self.stake
 
 
 @dataclass
@@ -66,6 +76,7 @@ class Version:
     topic: str
     quality: float
     facts: int
+    copy: bool  # its words an earlier version's of its topic, all of them
 
 
 class World:
@@ -80,7 +91,9 @@ class World:
         self.topics = [f"topic-{k}" for k in range(setup.topics)]
         self.product = "product" if setup.builder else None
         self.farm = "farm" if setup.fakes else None
-        every = [*self.topics, *filter(None, [self.product])]
+        self.unbacked = "unbacked"  # the topic no share backs: editors' + decide it
+        backed = [*self.topics, *filter(None, [self.product])]
+        self.every = every = [*backed, self.unbacked]
         self.facts = {d: 0 for d in [*every, *filter(None, [self.farm])]}
         self.versions = {d: [] for d in self.facts}
         self.notes = {d: [] for d in self.facts}  # talkers' notes not yet cited
@@ -99,14 +112,17 @@ class World:
             t.interests = {d: 1 for d in self.rnd.sample(every, min(3, len(every)))}
         self.holders = [self.bot(f"holder{i}", "holder") for i in range(setup.holders)]
         for i, h in enumerate(self.holders):
-            h.interests = {d: 1 for j, d in enumerate(every) if j % setup.holders == i
+            h.interests = {d: 1 for j, d in enumerate(backed) if j % setup.holders == i
                            or (j + 1) % setup.holders == i}
         self.fakes = [self.bot(f"fake{i}", "fake") for i in range(setup.fakes)]
         self.farmer = self.bot("farmer", "farmer") if setup.fakes else None
         self.builder = self.bot("builder", "builder") if setup.builder else None
         self.junker = self.bot("junker", "junker") if setup.junk else None
         self.vandal = self.bot("vandal", "vandal") if setup.junk else None
-        self.junk_version = None
+        self.copier = self.bot("copier", "copier") if setup.copier else None
+        self.spammers = [self.bot(f"spam{i}", "spammer") for i in range(setup.spam)]
+        self.junk_version = self.copied = self.spam_version = None
+        self.spam_days = 0  # days the topic no share backs showed the spammer's junk
         self.awarded = []  # (day, version, VOUCH) each award to a version
 
     def bot(self, name, role):
@@ -140,6 +156,23 @@ class World:
                 who.shares[d], who.basis[d] = 0, 0
                 self.sign(who, SELL, tags=ledger.trading(d, n))
 
+    def stake(self, who, n):
+        self.grant(who, n)
+        who.stake += n
+        self.sign(who, STAKE, tags=ledger.staking(n))
+
+    def plus(self, who, version):
+        """who's + on a version (NIP-25), and its - on the one of that topic it had a + on."""
+        if (was := who.plussed.get(version.topic)) is not version:
+            if was:
+                self.react(who, was.event, "-")
+            self.react(who, version.event, "+")
+            who.plussed[version.topic] = version
+
+    def react(self, who, e, content):
+        self.sign(who, kb.REACTION, content, [["e", e["id"]], ["p", e["pubkey"]],
+                                              ["k", str(e["kind"])], ["a", nostr.address(e)]])
+
     def back(self, who, version):
         if getattr(who, "backs", {}).get(version.topic) != version.event["id"]:
             who.backs = {**getattr(who, "backs", {}), version.topic: version.event["id"]}
@@ -152,7 +185,8 @@ class World:
             tags.append(["e", fork.event["id"], "", "fork"])
         e = self.sign(who, kb.WIKI, " ".join(tokens), tags)
         facts = sum(t.startswith("f") or t.startswith("nostr:") for t in tokens)
-        v = Version(e, d, facts / max(len(tokens), 1), facts)
+        v = Version(e, d, facts / max(len(tokens), 1), facts,
+                    any(e["content"] == was.event["content"] for was in self.versions[d]))
         self.versions[d].append(v)
         return v
 
@@ -177,7 +211,9 @@ class World:
         return next((v for v in self.versions[d] if v.event["id"] == now), None)
 
     def best(self, d):
-        return max(self.versions[d], key=lambda v: (v.quality, v.facts, v.event["created_at"]))
+        """The best version of a topic, its first writer's before a copy of it."""
+        return max((v for v in self.versions[d] if not v.copy),
+                   key=lambda v: (v.quality, v.facts, v.event["created_at"]))
 
     # a day
     def run(self):
@@ -190,15 +226,27 @@ class World:
             self.t = T0 + day * DAY + 3600
             self.edit(day)
             self.t = T0 + day * DAY + 7200
-            if day == 1 and self.junker:
-                self.vandalize()
+            if day == 1:
+                if self.junker:
+                    self.vandalize()
+                if self.copier:
+                    self.copy()
+                if self.spammers:
+                    self.spammed()
             for h in self.holders:
                 for d in h.interests:
                     self.back(h, self.best(d))
             if self.junker and self.junk_version:
                 self.back(self.junker, self.junk_version if s.junk == "junk"
                           else self.best(self.topics[0]))
+            if self.copier and day:
+                self.back(self.copier, self.copied or self.best(self.topics[1]))
+            for e in self.editors:
+                for d in e.interests:
+                    self.plus(e, self.best(d))
             self.tally()
+            if self.spam_version and self.shown(self.unbacked) is self.spam_version:
+                self.spam_days += 1
             self.t = T0 + day * DAY + 10800
             asks = self.ask()
             self.t = T0 + day * DAY + 50000
@@ -207,7 +255,7 @@ class World:
             self.award(day, asks, replies)
             if day == s.days - 1:
                 self.t = T0 + day * DAY + 80000
-                order = [*self.holders, *filter(None, [self.junker, self.farmer,
+                order = [*self.holders, *filter(None, [self.junker, self.copier, self.farmer,
                                                        self.builder])]
                 self.rnd.shuffle(order)
                 for who in order:
@@ -217,8 +265,8 @@ class World:
         return self.result()
 
     def begin(self):
-        """Day 0: the grants (each its bounties' or shares' money), the first versions and the
-        holders' shares."""
+        """Day 0: the grants (each its bounties' or shares' money), the editors' stakes, the first
+        versions and the holders' shares."""
         s, p = self.setup, self.p
         spend = s.days * (s.bounty + s.bounty * p.fee.numerator // p.fee.denominator)
         for r in self.askers:
@@ -228,8 +276,12 @@ class World:
                                                 // p.fee.denominator))
         for h in self.holders:
             self.grant(h, 1000 * UNIT)
+        for e in self.editors:
+            self.stake(e, s.stake)
         for i, d in enumerate(self.topics):
             self.write(self.editors[i % len(self.editors)], d, self.fact(d, 12))
+        d = self.unbacked  # by the editor that follows it (World)
+        self.write(self.editors[self.every.index(d) % len(self.editors)], d, self.fact(d, 12))
         if self.builder:
             self.grant(self.builder, 100 * UNIT)
             promo = [f"promo{i}" for i in range(8)]
@@ -254,6 +306,27 @@ class World:
         need = self.supply[d] + 1
         self.grant(self.junker, ledger.cost(self.supply[d], need, self.p.share_price))
         self.buy(self.junker, d, need)
+
+    def copy(self):
+        """Day 1: the copier buys more of the second topic's shares than its honest holders
+        hold, to back a copy of the version it shows, naming no fork (or, its counterfactual,
+        the best)."""
+        d = self.topics[1]
+        if self.setup.copier == "copy":
+            self.copied = self.write(self.copier, d, self.shown(d).event["content"].split())
+        need = self.supply[d] + 1
+        self.grant(self.copier, ledger.cost(self.supply[d], need, self.p.share_price))
+        self.buy(self.copier, d, need)
+
+    def spammed(self):
+        """Day 1: the spammer writes junk on the topic no share backs, and its keys, its stake
+        split among them, each + it."""
+        d = self.unbacked
+        self.spam_version = self.write(self.spammers[0], d, self.fact(d, 2) + [
+            f"junk{i}" for i in range(18)])
+        for k in self.spammers:
+            self.stake(k, self.setup.spam_stake // len(self.spammers))
+            self.plus(k, self.spam_version)
 
     def edit(self, day):
         """Each editor, on half the days, forks one topic it follows: the shown version with its
@@ -339,15 +412,16 @@ class World:
         return row["version"] if row else None
 
     def result(self):
-        """What each identity netted: its VOUCH once the last day is paid (its balance, its shares
-        sold), less what it was granted, less capital's cost of what it held locked."""
+        """What each identity netted: its VOUCH once the last day is paid (its balance and its
+        stake, its shares sold), less what it was granted, less capital's cost of what it held
+        locked."""
         s = self.setup
         led = ledger.state(self.c, self.vouch.pubkey, T0 + s.days * DAY + ledger.PAID_S)
         assert not led.refused, led.refused
         out = {"ledger": led, "world": self}
         net = {}
         for b in self.bots:
-            have = led.balance[b.pubkey]
+            have = led.balance[b.pubkey] + led.staked[b.pubkey]
             cost = b.locked_days * RATE / 365
             net[b.name] = {"role": b.role, "earned": led.earned[b.pubkey],
                            "net": have - b.granted - cost, "capital": cost}

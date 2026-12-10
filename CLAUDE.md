@@ -21,7 +21,7 @@ keeps no issues list.
   key), `nip05.py` (a builder: the domain its profile names asked whether it is its),
   `relay.py` (the WebSocket protocol), `server.py` (the app), `keys.py`, `cli.py`,
   `admin.py`. `sim/`: the incentives simulated by scripted identities; `nice .venv/bin/python -m
-  sim.run` measures 20 seeds (about a minute).
+  sim.run` measures 20 seeds (four worlds each, about three minutes).
 - `contracts/`: Foundry, as coined's (forge-std and the OpenZeppelin files it uses vendored in
   `lib/`); `src/Vouch.sol` is VOUCH and the ledger's bank. Test: `cd contracts &&
   ~/.foundry/bin/forge test --threads 2`; `tests/test_chain.py` proves the ledger against it on a
