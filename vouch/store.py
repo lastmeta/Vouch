@@ -526,6 +526,13 @@ def get(c, id):
     return row and event(row)
 
 
+def in_view(c, id):
+    """Whether an event is in Vouch's views, as a REQ not naming it by id gives it: kept, not
+    hidden, not a superseded version."""
+    return bool(c.execute("select 1 from events where id = ? and hidden_by is null and"
+                          " superseded_by is null", (id,)).fetchone())
+
+
 def unlinked(text):
     """A text as its words are searched: a link's own, its target left out; one no ) closes
     stays as it is."""
@@ -535,9 +542,10 @@ def unlinked(text):
 def words(text):
     """The words a search matches on: lowercase, no stop words, NIP-50's key:value extensions
     left out (none is supported): what stands between whitespace with a colon inside it. Read
-    in one pass, whatever the text holds."""
+    in one pass, whatever the text holds. A word is letters and digits, as FTS5's unicode61
+    splits them, so an underscore joins none."""
     text = " ".join(w for w in text.lower().split() if ":" not in w[1:-1])
-    return list(dict.fromkeys(w for w in re.findall(r"\w+", text) if w not in STOP))
+    return list(dict.fromkeys(w for w in re.findall(r"[^\W_]+", text) if w not in STOP))
 
 
 def too_many(text, what):

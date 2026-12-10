@@ -79,6 +79,8 @@ def address(host):
         ip = ipaddress.ip_address(host)
     except ValueError:
         return host
+    if ip.version == 6 and ip.ipv4_mapped:  # an IPv4 client of a dual-stack server
+        return str(ip.ipv4_mapped)
     return str(ipaddress.ip_network((ip, 64), strict=False)) if ip.version == 6 else host
 
 
@@ -487,13 +489,14 @@ class Relay:
 
     def _accept(self, e, ask=False):
         """(ok, message, the events it made) for an event; ask as publish found it."""
-        if isinstance(e, dict) and type(kind := e.get("kind")) is int and kind not in KINDS:
+        kind = e.get("kind") if isinstance(e, dict) else None
+        if type(kind) is int and kind not in KINDS:
             return False, ("blocked: Vouch keeps its own conversation's kinds alone:"
                            f" {', '.join(map(str, sorted(KINDS)))}"), []
         if ask and (why := store.too_many(e["content"], "an ask")):
             return False, f"invalid: {why}", []
         topics = self._match(e["content"]) if ask else None  # before the lock
-        money = isinstance(e, dict) and e.get("kind") in ledger.KINDS and not nostr.problem(e)
+        money = type(kind) is int and kind in ledger.KINDS and not nostr.problem(e)
         # its ledger's chain, read before the store is written: the reader keeps its deposits
         on = self.onchain() if money else ()
         with self.write() as c:
@@ -505,8 +508,9 @@ class Relay:
             ok, why, kept = store.accept(c, e, self.refuse)
             if kept and led:
                 store.back(c, led)
-            made = [{k: e[k] for k in nostr.FIELDS}] if kept else []
-            if kept and ask and store.get(c, e["id"]):
+            shown = kept and store.in_view(c, e["id"])  # sent live as a REQ would give it
+            made = [{k: e[k] for k in nostr.FIELDS}] if shown else []
+            if shown and ask:
                 made.append(kb.answer(c, e, self.secret, topics=topics))
         return ok, why, made
 
@@ -707,8 +711,8 @@ class Connection:
             return await self.say("OK", e.get("id") if isinstance(e, dict) else None, ok, why)
         if kind in ("REQ", "CLOSE") and args and isinstance(sub := args[0], str) \
                 and 0 < len(sub) <= 64:
+            self.subs.pop(sub, None)  # a REQ replaces its id's (NIP-01), refused too
             if kind == "CLOSE":
-                self.subs.pop(sub, None)
                 return
             filters = args[1:]
             if limited:

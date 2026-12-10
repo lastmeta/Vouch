@@ -338,6 +338,11 @@ def test_words_and_link_targets_are_read_as_the_regexes_read_them():
         == "see [FRED] and [x][1] (a](b c)\n]\nend"
 
 
+def test_a_word_is_letters_and_digits_as_fts5_splits_them_so_an_underscore_joins_none():
+    assert store.words("snake_case x_z") == ["snake", "case", "x", "z"]
+    assert store.too_many("_".join(f"w{i}" for i in range(store.MAX_WORDS + 1)), "an ask")
+
+
 def test_nip11_names_the_relay_its_key_and_nips(vouch):
     asked = urllib.request.Request(vouch.url + "/", headers={"accept": "application/nostr+json"})
     with urllib.request.urlopen(asked) as r:
@@ -1103,6 +1108,45 @@ def test_a_connections_subscriptions_hold_so_many_values_and_bytes_together(
     assert [client.read() for _ in range(3)] == [["EVENT", sub, new] for sub in "abc"]
     assert client.quiet() and read == [new["id"]]
     other.close()
+
+
+def test_a_req_refused_ends_the_subscription_its_id_named(vouch, client, ann):
+    """A REQ replaces the subscription of its id (NIP-01), so one refused leaves none of it."""
+    assert client.req("s", {"kinds": [1]}) == []
+    client.send("REQ", "s", {"kinds": [-1]})
+    assert client.read()[:2] == ["CLOSED", "s"]
+    other = vouch.ws()
+    other.publish(ann.sign(1, "after the CLOSED"))
+    assert client.quiet()
+    other.close()
+
+
+def test_a_new_event_a_req_would_not_give_is_not_sent_live(vouch, client, ann):
+    """A note its author deleted before it came, a version older than its address's current."""
+    other, newer = vouch.ws(), ann.topic("x", "v2")
+    other.publish(newer)
+    assert client.req("live", {"authors": [ann.pubkey]}) == [newer]
+    late = ann.sign(1, "deleted before it came")
+    request = ann.sign(5, "", [["e", late["id"]]])
+    other.publish(request)
+    assert client.read() == ["EVENT", "live", request]
+    for e in (late, ann.topic("x", "v1", at=newer["created_at"] - 60)):
+        assert other.publish(e)[2] is True
+    assert client.quiet()
+    other.close()
+
+
+def test_an_event_whose_kind_is_no_number_is_refused_and_the_connection_goes_on(client, ann):
+    for kind in ([1], {"a": 1}):
+        client.send("EVENT", {**ann.sign(1, "x"), "kind": kind})
+        said = client.read()
+        assert said[0] == "OK" and said[2] is False and said[3].startswith("invalid:"), said
+    assert client.req("s", {"kinds": [1]}) == []
+
+
+def test_an_ipv4_client_of_a_dual_stack_server_is_its_ipv4_address():
+    assert relay.address("::ffff:203.0.113.7") == "203.0.113.7"
+    assert relay.address("2001:db8::1") == "2001:db8::/64"
 
 
 def test_a_req_holds_so_many_filters(client):

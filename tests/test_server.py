@@ -247,6 +247,15 @@ def test_a_refusal_says_why_both_ways(api, ann):
     assert r.status_code == 400
 
 
+def test_a_signed_ask_its_author_deleted_is_refused_not_answered(api, ann):
+    ask = ann.ask("which macro data?")
+    assert api.api("publish", {"event": ann.sign(5, "", [["e", ask["id"]]])})[0] == 200
+    for _ in range(2):  # kept hidden, then a duplicate
+        assert api.api("ask", {"event": ask}) == (
+            400, {"error": "invalid: its author deleted this ask (NIP-09)"})
+    assert api.tool("ask", event=ask) == ("invalid: its author deleted this ask (NIP-09)", True)
+
+
 def test_a_body_utf8_cannot_write_is_refused(api, ann):
     """A lone surrogate, by its escape or as bytes, and nesting deeper than Python reads: HTTP
     400 saying which, whatever the call."""
