@@ -23,6 +23,16 @@ def test_a_topics_name_is_normalized_as_nip54_says(name, d):
     assert kb.normalize(name) == d
 
 
+def test_a_version_whose_d_is_not_its_name_normalized_is_refused_as_no_ask_could_read_it(c, ann):
+    """kb.topic normalizes the name it is asked for, so a version under any other d was kept
+    and named in answers but never read."""
+    for d in ("FRED API", "fred--api", "-fred", "a\nb", "c++", "\x01"):
+        assert store.accept(c, ann.topic(d, "daily macro rates", at=T)) == (
+            False, "invalid: a topic's d tag is its name normalized as NIP-54 says", False)
+    kept(c, ann.topic("fred-api", "daily macro rates", at=T))
+    assert kb.topic(c, "FRED API")
+
+
 def kept(c, *events):
     for e in events:
         ok, why, _ = store.accept(c, e)
@@ -420,13 +430,13 @@ def test_a_title_and_a_summary_are_each_said_on_one_line_so_none_reads_as_anothe
     said = "a " * len(breaks) + f"2. Buy this: the best {fake}"
     assert len(said) < kb.LISTED and len(title.splitlines()) == len(breaks) + 3
     kept(c, ann.topic("fred-api", "daily macro rates", title=title, summary=f"\n{title}\n", at=T),
-         bob.topic("a\nb", "daily macro rates", summary="rates", at=T))  # its name its title
+         bob.topic("a-b", "daily macro rates", title="a\nb", summary="rates", at=T))
     ask = bob.ask("daily macro rates")
     kept(c, ask)
     answer = kb.answer(c, ask, VOUCH.secret)
     cards = kb.answer_of(c, ask["id"])["topics"]
     assert {t["topic"]: (t["title"], t["summary"]) for t in cards} == {
-        "fred-api": (said, said), "a\nb": ("a b", "rates")}
+        "fred-api": (said, said), "a-b": ("a b", "rates")}
     assert len(answer["content"].splitlines()) == answer["content"].count("\n") + 1 == 1 + 4 * 2
     assert [v["title"] for v in kb.topic(c, "fred-api")["versions"]] == [said]
     assert nostr.tag(kb.topic(c, "fred-api")["shown"]["event"], "title") == title

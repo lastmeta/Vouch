@@ -21,7 +21,7 @@ from starlette.testclient import TestClient
 from websockets.exceptions import ConnectionClosed, InvalidStatus
 
 from vouch import db, kb, ledger, near, nostr, relay, server, store
-from conftest import VOUCH, Served, Who
+from conftest import VOUCH, Served, Who, stored
 
 
 @pytest.fixture
@@ -336,6 +336,17 @@ def test_words_and_link_targets_are_read_as_the_regexes_read_them():
     assert store.unlinked("see [FRED](https://fred.stlouisfed.org/docs) and [x][1] (a](b c)\n"
                           "[1]: https://x.example/y  \nend") \
         == "see [FRED] and [x][1] (a](b c)\n]\nend"
+
+
+def test_a_word_is_folded_as_fts5s_unicode61_folds_it_so_a_search_finds_what_an_event_holds(ann):
+    """Python lowers İ to i and a dot, which split the word where FTS5 keeps it whole, and a
+    letter and its accent apart (NFD) split it too."""
+    notes = [ann.sign(1, text) for text in ("İstanbul ferries", "nai\u0308ve Bayes")]
+    c = stored(notes)
+    assert store.words("İSTANBUL nai\u0308ve") == ["istanbul", "naïve"]
+    for search, note in (("İstanbul", notes[0]), ("istanbul", notes[0]), ("naïve", notes[1]),
+                         ("nai\u0308ve", notes[1])):
+        assert store.ids(c, {"search": search}) == [note["id"]], search
 
 
 def test_a_word_is_letters_and_digits_as_fts5_splits_them_so_an_underscore_joins_none():

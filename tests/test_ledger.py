@@ -842,7 +842,7 @@ def test_the_ledger_reads_of_a_store_its_money_events_and_what_they_name(monkeyp
     def unnamed(n):
         for who in (Who(f"other {i}") for i in range(n)):
             yield who.topic("fred", "another take", at=T + 100)
-            yield who.topic(f"topic of {who.name}", "x y z", at=T)
+            yield who.topic(kb.normalize(f"topic of {who.name}"), "x y z", at=T)
             yield who.sign(1, "a note", at=T)
             yield who.sign(1, "a reply to a note", [["e", said["id"], "", "root"]], T)
             yield who.sign(1111, "a comment", [["A", f"30818:{ann.pubkey}:fred"]], T)
@@ -927,14 +927,14 @@ def test_a_money_event_is_small_so_the_ledger_reads_little_of_each(client, ann):
     """OVERVIEW.md, "What the relay takes" (Ledger): the ledger reads each money event kept,
     whole, each time, so the relay takes one of at most ledger.MAX_EVENT bytes as its id hashes
     it, which its kind's tags and no content never pass: the largest they make, a back of a
-    topic whose name is 255 bytes that JSON writes in 6 each, is taken. A back that holds
+    topic whose name is 255 bytes, is taken. A back that holds
     content, one long tag or many short ones besides is refused and not kept, where each was
     kept up to a message's 128 KB, and a back needs no VOUCH."""
     import time
     now = int(time.time()) - 60
-    named, fred = ann.topic("\x01" * 255, "a b c", at=now), ann.topic("fred", "a b c", at=now)
+    named, fred = ann.topic("a" * 255, "a b c", at=now), ann.topic("fred", "a b c", at=now)
     largest = back(ann, named, now + 1)
-    assert 3300 < len(nostr.serialized(largest)) <= ledger.MAX_EVENT
+    assert 700 < len(nostr.serialized(largest)) <= ledger.MAX_EVENT
     for e in (named, fred, largest):
         assert client.publish(e)[2] is True
     for content, more in (("x" * 4000, []), ("", [["t", "x" * 4000]]), ("", [[""]] * 800)):

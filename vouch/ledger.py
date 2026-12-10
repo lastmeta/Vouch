@@ -31,7 +31,7 @@ PAID_S = TIMELY_S + nostr.FUTURE_S  # a day's pay is credited this long past its
 # keeps an event of the day TIMELY_S past it and takes a spend dated FUTURE_S ahead, so it takes
 # a spend of the pay only once nothing it keeps can move it
 MAX_EVENT = 4096  # the bytes of a money event at most, as its id hashes it (nostr.serialized): its
-# kind's tags make it 3.3 KB at most, a back of a topic whose 255-byte name JSON writes in 6 each
+# kind's tags make it 0.8 KB at most, a back of a topic whose name is 255 bytes
 NO_CHAIN = "Vouch reads no chain yet, so nothing is withdrawn or owed"
 CITED = re.compile(r"nostr:((?:note|nevent)1[02-9ac-hj-np-z]+)")
 PAYEE = re.compile(r"ethereum:([0-9]+):address:(0x[0-9a-f]{40})")  # NIP-73's EVM address, an i tag

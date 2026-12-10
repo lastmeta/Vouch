@@ -144,7 +144,7 @@ bounds (`limitation`) and a refusal says why by NIP-01's prefix.
 | A message | 128 KB, so an event; an HTTP call's body too | `relay.MAX_MESSAGE` | WebSocket closed, 1009; HTTP 413 | strfry's default |
 | A message's form | a text frame of JSON, no lone surrogate (`\ud800` unpaired), nested no deeper than Python reads | | `NOTICE` `invalid:`; HTTP 400 | UTF-8 |
 | An event's tags | 2,000, each one-letter one a row and an index entry beside it | `store.MAX_TAGS` | `invalid:` | strfry's `maxNumTags`, nostr-rs-relay's `max_event_tags` |
-| A topic's name, its `d` | 255 bytes | `nostr.NAMED` | `invalid:` | a NIP-19 `naddr` writes its length in one byte |
+| A topic's name, its `d` | 255 bytes, normalized as NIP-54 says, so an ask's name reads it | `nostr.NAMED`, `store.normalize` | `invalid:` | a NIP-19 `naddr` writes its length in one byte; NIP-54 |
 | A title and a summary | kept whole; listed on one line, each run of whitespace a space, the first 192 characters and `...` after | `kb.LISTED` | | NIP-54's summary "for display in lists" (wikistr) |
 | A date | an event new to the relay within 15 minutes of now, behind as ahead; one kept, sent again, a duplicate however old | `nostr.FUTURE_S`, `ledger.TIMELY_S` | `invalid:` | NIP-11's `created_at_lower_limit` and `_upper_limit` |
 | A number | one it keeps and reads: a date from 0, a kind to 65535, shares and amounts in ASCII digits | `nostr.whole`, `store.LATEST` | `invalid:` | |

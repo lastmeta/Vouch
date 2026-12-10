@@ -3,11 +3,11 @@ identity writes; the version shown; an ask matched against the shown versions, b
 then by meaning (near.py), and answered by Vouch's own key; a topic's and a thread's views."""
 import math
 import time
-import unicodedata
 
 from vouch import ledger, nip05, nostr, store
 
 WIKI = store.WIKI  # NIP-54's article
+normalize = store.normalize  # a topic's d tag from its name
 COMMENT = store.COMMENT  # NIP-22's
 REACTION = store.REACTION  # NIP-25's
 RELEVANT = 0.5  # by words alone, a topic is named when its BM25 score is at least this share of
@@ -22,19 +22,6 @@ K1, B = 1.2, 0.75  # BM25's textbook defaults, Lucene's
 FIELDS = {"title": 5.0, "content": 1.0}  # BM25F: a word in a topic's name, title or summary counts
 # five of one in its body
 COLUMNS = tuple(FIELDS)  # as the topics' index numbers them (db.py, topic_terms)
-
-
-def normalize(name):
-    """A topic's d tag from its name, as NIP-54 says: lowercase, whitespace to -, punctuation
-    and symbols removed, repeated - collapsed, none leading or trailing; letters of any script
-    and numbers kept."""
-    out = []
-    for ch in name.lower():
-        if ch.isspace() or ch == "-":
-            out.append("-")
-        elif unicodedata.category(ch)[0] in "LNM":
-            out.append(ch)
-    return "-".join(p for p in "".join(out).split("-") if p)
 
 
 def is_ask(e):

@@ -7,6 +7,7 @@ import hashlib
 import json
 import math
 import re
+import unicodedata
 
 from vouch import nip05, nostr
 
@@ -41,6 +42,19 @@ FIRST = ("select f.rowid from events f indexed by events_first where f.kind = ev
          " limit 1")
 
 
+def normalize(name):
+    """A topic's d tag from its name, as NIP-54 says: lowercase, whitespace to -, punctuation
+    and symbols removed, repeated - collapsed, none leading or trailing; letters of any script
+    and numbers kept."""
+    out = []
+    for ch in name.lower():
+        if ch.isspace() or ch == "-":
+            out.append("-")
+        elif unicodedata.category(ch)[0] in "LNM":
+            out.append(ch)
+    return "-".join(p for p in "".join(out).split("-") if p)
+
+
 def accept(c, e, refuse=None):
     """(ok, message, kept) for an event sent to the relay, as its OK message says it, kept true
     when it is new and stored. refuse, when given, is asked of one well formed and new to the
@@ -61,6 +75,8 @@ def accept(c, e, refuse=None):
     if d is not None and len(d.encode()) > nostr.NAMED:  # no link could name it (kb.card)
         return False, (f"invalid: a d tag is at most {nostr.NAMED} bytes, what a naddr holds"
                        " (NIP-19)"), False
+    if e["kind"] == WIKI and d != normalize(d):  # no name asked for reads it (kb.topic)
+        return False, "invalid: a topic's d tag is its name normalized as NIP-54 says", False
     newer = None
     if d is not None:  # a version: its address's current one is an index's entry (db.py)
         now = c.execute(
@@ -539,12 +555,19 @@ def unlinked(text):
     return LINKED.sub(lambda m: m[0] if m[1] == "" else "]", text)
 
 
+def fold(text):
+    """A text lowercased one character for one, as FTS5's unicode61 folds it: composed first
+    (NFC), so a letter and its accent are one, and İ, the one Python lowers to two, to i, where
+    a dot apart would split the word."""
+    return unicodedata.normalize("NFC", text).replace("\u0130", "i").lower()
+
+
 def words(text):
-    """The words a search matches on: lowercase, no stop words, NIP-50's key:value extensions
+    """The words a search matches on: folded (fold), no stop words, NIP-50's key:value extensions
     left out (none is supported): what stands between whitespace with a colon inside it. Read
     in one pass, whatever the text holds. A word is letters and digits, as FTS5's unicode61
     splits them, so an underscore joins none."""
-    text = " ".join(w for w in text.lower().split() if ":" not in w[1:-1])
+    text = " ".join(w for w in fold(text).split() if ":" not in w[1:-1])
     return list(dict.fromkeys(w for w in re.findall(r"[^\W_]+", text) if w not in STOP))
 
 
