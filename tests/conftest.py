@@ -37,16 +37,21 @@ VOUCH = Who("vouch")
 
 def stored(events, served=(), path=":memory:"):
     """A store in memory (or at path, its caller's to commit) that keeps the events, in the
-    order given, and the (ask, version) pairs Vouch's answers named: what a ledger is computed
-    of."""
+    order given, then Vouch's answer to each ask of the (ask, version) pairs served, dated as
+    its ask, naming its versions as kb.answer does: what a ledger is computed of."""
     c = sqlite3.connect(path)
     c.row_factory = sqlite3.Row
     c.executescript(db.SCHEMA)
-    for e in events:
+    named = {}
+    for ask, v in served:
+        named.setdefault(ask["id"], (ask, []))[1].append(["q", v["id"], "", v["pubkey"]])
+    answers = [VOUCH.sign(1, "", [["e", ask["id"], "", "root", ask["pubkey"]], *qs],
+                          ask["created_at"]) for ask, qs in named.values()]
+    for e in [*events, *answers]:
         ok, why, _ = store.accept(c, e)
         assert ok, why
-    c.executemany("insert into served values (?, ?, '', ?, 0)",
-                  [(ask["id"], n, v["id"]) for n, (ask, v) in enumerate(served)])
+    c.executemany("insert into answered values (?, ?)",
+                  [(a["tags"][0][1], a["id"]) for a in answers])
     return c
 
 

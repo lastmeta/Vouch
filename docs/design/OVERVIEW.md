@@ -120,9 +120,11 @@ Vouch's relay answers each ask it receives:
    (`kb.MOST`), its title, summary, what weighs the version it shows (the shares behind it and the
    VOUCH staked behind its `+`, or that none does yet, so an agent tells a topic others weighed from
    a new one) and its link, best match first, the title and the summary as a list says them (What
-   the relay takes); or that the knowledge base has no topic for it yet.
-3. **Kept**: the ask, the answer and which topics it served, so an award can go to a version
-   the answer named.
+   the relay takes); or that the knowledge base has no topic for it yet. Its tags name each
+   topic by its address (`a`) and the version it shows by id (`q`, NIP-18's quote), a version an
+   award may then go to.
+3. **Kept**: the ask, the answer, and each topic it served with its nearness, which the answer's
+   thread shows.
 
 An ask need not be signed by a known identity to be answered; it is free. Over `/api` and MCP its
 text alone is answered and not kept. Others then answer a signed one in the thread, and editors
@@ -242,6 +244,5 @@ server, the relay on it behind its proxy, comes with the Live goal.
 - No test or simulation calls a model that bills. The one model here, the match's, runs on this
   box, in `tests/test_near.py` alone; every other test and the simulation match by words.
 - What the incentives pay is computed by public code from the public events and Vouch.sol's
-  deposits, so anyone can recompute it; but which version of a topic an answer named, which an
-  award may go to, is the relay's own record (`served`) till its answer names each by id
-  (planned).
+  deposits, so anyone can recompute it: which version of a topic an answer named, which an award
+  may go to, the answer names by id.

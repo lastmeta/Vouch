@@ -605,7 +605,8 @@ def test_a_ledger_carried_on_from_a_days_end_is_the_ledger_from_the_first_event(
     read, event = [], store.event
     monkeypatch.setattr(store, "event", lambda row: read.append(row["id"]) or event(row))
     since = ledger.state(c, VOUCH.pubkey, day(3) - 1)
-    assert {v1["id"], v2["id"], ask["id"], ask2["id"]} < set(read) and len(read) == 27
+    (answer,), = c.execute("select answer from answered")  # Vouch's to ask, naming v2
+    assert {v1["id"], v2["id"], ask["id"], ask2["id"], answer} < set(read) and len(read) == 28
     del read[:]
     assert ledger.state(c, VOUCH.pubkey, last.until, since=since).days[9]["burned"] == 10 * UNIT
     assert sorted(read) == sorted(e["id"] for e in money if e["created_at"] >= day(3))
@@ -794,12 +795,16 @@ def test_a_days_split_sums_to_its_awards_and_their_top_up(ann, bob, carl, dave):
     assert supply == 113 * UNIT + led.minted - led.burned  # granted, minted, less burned
 
 
-def test_the_ledger_of_a_store_reads_the_versions_vouchs_answers_named(c, ann, bob):
+def test_the_ledger_reads_the_versions_vouchs_answer_named_from_its_q_tags(c, ann, bob):
+    """OVERVIEW.md, "Rules for the code": the versions an award may go to are those Vouch's
+    answer names by id (NIP-18's q tag), read from the answer, not from the relay's own record
+    of what it served, so anyone with the events recomputes the ledger."""
     fred = bob.topic("fred", "US macro series", title="FRED", summary="macro", at=T)
     ask = ann.ask("US macro series", T + 100)
     for e in (fred, grant(ann, 11 * UNIT), ask):
         assert store.accept(c, e)[0]
     kb.answer(c, ask, VOUCH.secret, now=T + 101)
+    c.execute("delete from served")
     b = bounty(ann, ask, 10 * UNIT, T + 200)
     for e in (b, award(ann, b, fred, 10 * UNIT, T + 300)):
         assert store.accept(c, e)[0]
@@ -814,8 +819,9 @@ def test_the_ledger_reads_of_a_store_its_money_events_and_what_they_name(monkeyp
     whether the store keeps 40 identities' versions, notes, comments and reactions that no
     money event names or none, by the same steps of SQLite's VM from 40's as from one's (the
     first puts an entry after the last an index is read to, a step). Whole, it reads the money,
-    a bounty's ask, and a version paid with the one it forks: a version only backed or bought
-    into, a note only cited and a reply to the ask are found by their rows and indexes."""
+    a bounty's ask, Vouch's answer to it where an award goes to a version, and a version paid
+    with the one it forks: a version only backed or bought into, a note only cited and a reply
+    to the ask are found by their rows and indexes."""
     whole = []
     event = store.event
     monkeypatch.setattr(store, "event", lambda row: whole.append(row["id"]) or event(row))
@@ -849,17 +855,17 @@ def test_the_ledger_reads_of_a_store_its_money_events_and_what_they_name(monkeyp
         c.set_progress_handler(lambda: steps.append(1), 1)
         led = ledger.state(c, VOUCH.pubkey, T + 8 * DAY)
         c.set_progress_handler(None, 1)
-        return led, len(steps), set(whole)
+        return led, len(steps), set(whole), {a for (a,) in c.execute("select answer from answered")}
 
-    led, _, read_whole = read(0)
+    led, _, read_whole, answer = read(0)
     assert not led.refused and led.backs["fred"] == {carl.pubkey: backed["id"]}
     t = led.days[0]["topics"][0]
     assert t["talkers"] == {erin.pubkey: 12_600_000} and set(t["holders"]) == {carl.pubkey}
     assert set(t["editors"]) == {ann.pubkey, bob.pubkey}
     assert led.days[0]["replies"] == {erin.pubkey: 42 * UNIT}
     assert led.days[7]["replies"] == {} and led.days[7]["burned"] == 10 * UNIT  # the one left
-    assert read_whole == {e["id"] for e in (*money, paid_, first, ask, second)}
-    assert read(40) == read(1) == (led, read(1)[1], read_whole)
+    assert read_whole == {e["id"] for e in (*money, paid_, first, ask, second)} | answer
+    assert read(40) == read(1) == (led, read(1)[1], read_whole, answer)
 
 
 def test_a_bountys_replies_are_found_by_their_root_and_none_is_read(monkeypatch, ann, bob, carl,

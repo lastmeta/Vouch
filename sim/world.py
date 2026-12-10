@@ -97,6 +97,7 @@ class World:
         self.facts = {d: 0 for d in [*every, *filter(None, [self.farm])]}
         self.versions = {d: [] for d in self.facts}
         self.notes = {d: [] for d in self.facts}  # talkers' notes not yet cited
+        self.named = {}  # the versions Vouch's answer to each ask named, by the ask's id
         self.supply = {d: 0 for d in self.facts}
         self.t = T0
         self.askers = [self.bot(f"asker{i}", "asker") for i in range(setup.askers)]
@@ -365,7 +366,7 @@ class World:
         key = d.replace("-", "")
         e = self.sign(who, 1, f"tk{key}a tk{key}b f{key}x{self.rnd.randint(1, 12)}",
                       [["t", "ask"]])
-        kb.answer(self.c, e, self.vouch.secret, now=self.t)
+        self.named[e["id"]] = kb.named(kb.answer(self.c, e, self.vouch.secret, now=self.t))
         self.t += 1
         return d, who, e, self.sign(who, BOUNTY, tags=ledger.offering(e, bounty)) if bounty \
             else None
@@ -395,7 +396,7 @@ class World:
             if not b:
                 continue
             n = ledger.amount(nostr.tag(b, "amount"))
-            v = next((v for v in self.versions[d] if v.event["id"] == self.named(a, d)), None)
+            v = next((v for v in self.versions[d] if v.event["id"] in self.named[a["id"]]), None)
             to = [x for x in (v if v and v.quality >= GOOD else None,
                               (replies.get(a["id"]) or [None])[0]) if x]
             for i, x in enumerate(to):
@@ -404,12 +405,6 @@ class World:
                 self.sign(who, AWARD, tags=ledger.awarding(b, event, part))
                 if isinstance(x, Version):
                     self.awarded.append((day, x, part))
-
-    def named(self, ask, d):
-        """The version Vouch's answer to ask named for topic d."""
-        row = self.c.execute("select version from served where ask = ? and topic = ?",
-                             (ask["id"], d)).fetchone()
-        return row["version"] if row else None
 
     def result(self):
         """What each identity netted: its VOUCH once the last day is paid (its balance and its

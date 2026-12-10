@@ -145,12 +145,12 @@ create table if not exists nip05 (      -- each identity whose current profile (
     checked integer                     -- when it was asked last, null till it is: again
 ) without rowid;                        -- nip05.AGAIN after
 create index if not exists nip05_due on nip05 (checked);
-create table if not exists answered (   -- each ask and Vouch's answer to it
-    ask text primary key references events(id),
+create table if not exists answered (   -- each ask and Vouch's answer to it, which names the
+    ask text primary key references events(id),  -- versions an award may go to (ledger.py)
     answer text not null references events(id)
 );
-create table if not exists served (     -- the topics an answer named, best first: an award
-    ask text not null references events(id),  -- may go to a version among them (ledger.py)
+create table if not exists served (     -- the topics an answer named, best first, with
+    ask text not null references events(id),  -- their nearness (kb.answer_of)
     rank integer not null,              -- 1: the best match
     topic text not null,                -- its d
     version text not null references events(id),  -- the version shown then

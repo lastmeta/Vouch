@@ -193,14 +193,16 @@ def behind_text(t):
 
 def answer(c, ask, secret, now=None, topics=None):
     """Vouch's answer to an ask it just kept: a kind 1 reply signed by Vouch's key, at now,
-    naming the topics that match (NIP-10, e marked root, p the asker), kept with the topics it
-    served: topics, as match gave them for the ask's content (the relay's, matched before it
-    kept the ask), or with none given those that match by words."""
+    naming the topics that match (NIP-10, e marked root, p the asker), each by its address (a)
+    and the version it shows by id (q, NIP-18), which an award may go to (named): topics, as
+    match gave them for the ask's content (the relay's, matched before it kept the ask), or
+    with none given those that match by words; kept with each one's nearness (answer_of)."""
     now = int(time.time()) if now is None else now
     topics = match(c, ask["content"]) if topics is None else topics
     made = nostr.sign(secret, 1, answer_text(topics), [
         ["e", ask["id"], "", "root", ask["pubkey"]], ["p", ask["pubkey"]], ["t", "vouch"],
-        *(["a", f"{WIKI}:{t['author']}:{t['topic']}"] for t in topics)],
+        *(["a", f"{WIKI}:{t['author']}:{t['topic']}"] for t in topics),
+        *(["q", t["version"], "", t["author"]] for t in topics)],
         created_at=max(now, ask["created_at"]))
     ok, why, _ = store.accept(c, made)
     assert ok, why
@@ -209,6 +211,11 @@ def answer(c, ask, secret, now=None, topics=None):
                   [(ask["id"], n, t["topic"], t["version"], t["score"])
                    for n, t in enumerate(topics, 1)])
     return made
+
+
+def named(answer):
+    """The versions an answer of Vouch's names, by id: its q tags (answer)."""
+    return {t[1] for t in nostr.tags(answer, "q")}
 
 
 def answer_of(c, ask_id):

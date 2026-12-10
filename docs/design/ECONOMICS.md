@@ -149,8 +149,8 @@ How the ledger reads them (`vouch/ledger.py`, its tests the worked cases):
 - **A bounty** costs its asker its amount and the fee, `fee` of it rounded up to a micro-VOUCH,
   burned at once.
 - **An award** goes to a reply in the ask's thread not by the asker, or to a version Vouch's answer
-  to that ask named. It leaves the bounty at once and is paid, with its top-up, 30 minutes
-  past its UTC day's end ("A day closed"); till then its day's split is shown, not paid
+  to that ask named by a `q` tag. It leaves the bounty at once and is paid, with its top-up, 30
+  minutes past its UTC day's end ("A day closed"); till then its day's split is shown, not paid
   (`final` false).
 - **The top-up**: each award that day earns `top_up` of it, floored to a micro-VOUCH, unless the
   day's awards would mint more than the allowance (each day's `emission` since the ledger's first

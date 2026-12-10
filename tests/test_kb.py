@@ -1128,12 +1128,13 @@ def test_a_topics_name_title_and_summary_weigh_more_than_its_body(c, ann):
     assert [t["topic"] for t in kb.match(c, "SEC filings")][0] == "sec-edgar"
 
 
-def test_what_an_answer_served_is_kept_for_the_ledger(c, ann, bob):
+def test_an_answer_names_each_version_it_served_by_id_and_its_nearness_is_kept(c, ann, bob):
     fred = ann.topic("fred-api", "macro series", title="FRED API", summary="macro")
     kept(c, fred)
     ask = bob.ask("macro series please")
     kept(c, ask)
     made = kb.answer(c, ask, VOUCH.secret)
+    assert nostr.tags(made, "q") == [["q", fred["id"], "", ann.pubkey]]  # NIP-18, for the ledger
     got = kb.answer_of(c, ask["id"])
     assert got["answer"] == made
     assert [(t["topic"], t["version"]) for t in got["topics"]] == [("fred-api", fred["id"])]

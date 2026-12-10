@@ -3,7 +3,7 @@ granted by Vouch's key), stakes, shares in topics on a linear bonding curve, the
 shareholder backs, bounties on asks with their fee burned, each day's awards paid with their top-up
 of new VOUCH to the replies' authors and the versions' editors, talkers and holders, and what each
 address is owed out. A pure function of a store's events (of which it reads the money and what
-that names: World), the versions Vouch's answers named (the store's `served`) and the contract's
+that names: World; Vouch's answers name by id the versions an award may go to) and the contract's
 deposits, so anyone can recompute it. Amounts are whole micro-VOUCH (UNIT a VOUCH), so every sum
 is exact."""
 import math
@@ -269,10 +269,10 @@ class Ledger:
 class World:
     """What the ledger reads of a store: its money events, whole (those dated after since, a
     ledger carried on, when given: compute), and of the rest (the versions, the conversation's
-    notes and comments, the versions an ask's answer named) what a money event names, each
-    found in the store's indexes as the ledger comes to it, so an event no money names is
-    never read (OVERVIEW.md, "What the relay takes"). An event counts hidden or not: a
-    deletion request moves no money."""
+    notes and comments, an ask's answer) what a money event names, each found in the store's
+    indexes as the ledger comes to it, so an event no money names is never read (OVERVIEW.md,
+    "What the relay takes"). An event counts hidden or not: a deletion request moves no
+    money."""
     def __init__(self, c, since=None):
         self.c = c
         self.money = [store.event(r) for r in c.execute(
@@ -330,9 +330,11 @@ class World:
             " and id = ?", (ask, id, by, id)).fetchone()
         return row and row["pubkey"]
 
-    def served(self, ask):
-        """The versions Vouch's answer to an ask named."""
-        return {v for (v,) in self.c.execute("select version from served where ask = ?", (ask,))}
+    def named(self, ask):
+        """The versions Vouch's answer to an ask named (kb.named), the answer found by the row
+        the relay kept as it made it (db.py) and read once; none when it has none."""
+        row = self.c.execute("select answer from answered where ask = ?", (ask,)).fetchone()
+        return kb.named(answer) if row and (answer := self.note(row["answer"])) else set()
 
     def parent(self, v):
         """The version v forks (NIP-54's fork marker on an e tag) in the same topic, if kept and
@@ -714,7 +716,7 @@ def apply(led, w, e, day):
         if n is None or n <= 0 or n > b.left:
             return f"an award is a positive amount, at most the {decimal(b.left)} VOUCH left"
         if w.replied(b.ask, to, t) in (None, who) and not (
-                to in w.served(b.ask) and (v := w.version(to)) and v["created_at"] <= t):
+                to in w.named(b.ask) and (v := w.version(to)) and v["created_at"] <= t):
             return "an award goes to a reply to the ask, or a version its answer named, by an" \
                    " e tag marked award"
         b.left -= n
