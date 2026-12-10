@@ -196,14 +196,15 @@ bounds (`limitation`) and a refusal says why by NIP-01's prefix.
   hidden costs it nothing.
 - **Ledger**: computed to take a money event new to the relay, with it and without, and for
   each `balance`, `day` and `shares` call, carried on from the ledger held at the last day fixed
-  (`Relay.carried`). It reads money events whole and what they name by index, and a version paid
-  back to the first it forks; nothing else costs it anything.
+  (`Relay.carried`). An `owed` call computes none: the root Vouch.sol holds is that one's, or
+  the one's held beside it at the day before's end till the day's publish posts (00:16 UTC), and
+  a root of neither is not published since. It reads money events whole and what they name by
+  index, and a version paid back to the first it forks; nothing else costs it anything.
 - **Answers**: a call's body is a page, its `next` the cursor it reads on with. A thread's replies
   and a topic's comments are found in their index, oldest first, a topic's versions listed as
   lines of its index and rows' heads, its counts kept in its row. Over `/mcp` an answer is that
   JSON as a text, its quotes escaped once more: at most twice `/api`'s.
-- **Planned**: an `owed` call's ledger one of those the relay carries (Chain's Owed of the
-  carried); a bound on one identity with a stake sending from many addresses, which takes the
+- **Planned**: a bound on one identity with a stake sending from many addresses, which takes the
   reserve too (Chain's Reserve shared); the reverse proxy's write timeout, for what uvicorn
   holds once a call is answered or a call or a WebSocket has given way (Live's Deploy).
 

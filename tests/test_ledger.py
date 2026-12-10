@@ -631,16 +631,20 @@ def test_the_relay_carries_each_ledger_on_from_the_last_day_fixed(
         with db.connect(path) as c:
             return whole(r.held(c))
 
-    def first():  # the ledger from the first event, at the relay's clock
+    def first(until=None):  # the ledger from the first event, at the relay's clock
         with db.connect(path) as c:
-            return ledger.state(c, VOUCH.pubkey, clock[0], PARAMS, on[0])
+            return ledger.state(c, VOUCH.pubkey, until or clock[0], PARAMS, on[0])
 
     def call(r):
-        """A ledger call's ledger, the one from the first event: how many times it read each
-        money event."""
+        """A ledger call's ledger, the one from the first event, and those the relay holds at
+        the ends of the last day fixed and the day before, as from the first event too but for
+        the deposits read since: how many times it read each money event."""
         del read[:]
         led, got = held(r), counted()
         assert led == whole(first())
+        end = ledger.day_end(clock[0])
+        assert [whole(replace(e, chain=None)) for e in r.ends] == [
+            whole(replace(first(until), chain=None)) for until in (end, end - DAY)]
         return got
 
     def send(r, e):

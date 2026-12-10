@@ -26,8 +26,6 @@ CONFIRMATIONS = 5  # blocks behind the head a read stops, so no deposit read is 
 LOCAL = 31337  # anvil's chain id: Vouch's chain on this box (services.sh's vouch-chain), one node
 # that mines each transaction at once and never reorganizes, so its deposits are read to its head
 FRESH_S = 2  # Base's block time: a read within it of the last reads no blocks
-LOOKBACK_DAYS = 7  # day ends a root is looked for at; published daily, it is of the last or the one
-# before
 RPC = {LOCAL: "http://127.0.0.1:8547"}  # a chain's RPC, VOUCH_RPC's default for the CLI's
 # transactions
 
@@ -233,16 +231,7 @@ def publish_day(reader, path, key, now=None):
     return publish(reader.url, reader.contract, key, led)
 
 
-def as_published(reader, path, vouch, now=None):
-    """The ledger the contract's root and totals are of: the newest of LOOKBACK_DAYS day ends
-    before now (ledger.day_end's) whose they are; None when none is."""
-    params, on = reader.read(path)
-    held = published(reader.url, reader.contract)
-    until = ledger.day_end(time.time() if now is None else now)
-    with db.connect(path) as c:
-        w = ledger.World(c)
-        for _ in range(LOOKBACK_DAYS):
-            if totals(led := ledger.compute(w, vouch, until, params, on)) == held:
-                return led
-            until -= ledger.DAY
-    return None
+def as_published(url, contract, ledgers):
+    """The first of the ledgers whose root and totals Vouch.sol holds; None when none is."""
+    held = published(url, contract)
+    return next((led for led in ledgers if totals(led) == held), None)

@@ -239,7 +239,8 @@ class Relay:
         # once (ONNX runs each call on its caller's thread beside its own), and what is not an
         # ask waits on none
         self.thread = anyio.CapacityLimiter(1)  # the turn's own, none of those the reads share
-        self.since = None  # the ledger at the last day fixed, which each is carried on from
+        self.ends = (None, None)  # the ledgers at the ends of the last day fixed, which each is
+        # carried on from, and the day before (carried)
         self.loop, self.unweighed = None, asyncio.Event()  # weighs' loop while it runs, and set
         # there as a write leaves a version waiting for its vector (write)
         db.init(path)
@@ -257,25 +258,39 @@ class Relay:
 
     def carried(self, on, c=None):
         """What each ledger the relay computes goes on from (ledger.compute's since): the
-        ledger at the last second of the last day fixed (ledger.day_end), held in memory, so a
-        start makes it from the first event; None while it holds no day. A day more fixed, the
-        first ledger call or money event new to the store carries it on to that day's end,
-        and it is made from the first event again when a deposit dated in its days was read
-        after it, the chain's RPC down past a day's end (Ledger.carries). It is made under
-        the write lock, the clock read there, its caller's own with its connection c, or
-        taken here for a read and a connection opened in it: a write that checked its event's
-        date before has committed, and one after keeps no event of the day (ledger.late). The
-        one held is read before the clock, which then says its day is fixed."""
-        since = self.since
+        ledger at the last second of the last day fixed (ledger.day_end), held in memory with
+        the one at the end of the day before (ends), the ledgers the root Vouch.sol holds is
+        of, published daily (fixed), so a start makes them from the first event; None while it
+        holds no day. A day more fixed, the first ledger call or money event new to the store
+        carries them on to that day's end and the one before, each money event read once, and
+        they are made from the first event again when a deposit dated in their days was read
+        after them, the chain's RPC down past a day's end (Ledger.carries). They are made
+        under the write lock, the clock read there, its caller's own with its connection c,
+        or taken here for a read and a connection opened in it: a write that checked its
+        event's date before has committed, and one after keeps no event of the day
+        (ledger.late). The one held is read before the clock, which then says its day is
+        fixed."""
+        since = self.ends[0]
         until = ledger.day_end(now := time.time())
         carries = since and since.carries(self.pubkey, *on, now)
         if not since or since.until < until or since.days and not carries:
             if c is None:
                 with self.lock, db.connect(self.path) as c:
                     return self.carried(on, c)
-            since = self.since = ledger.state(c, self.pubkey, until, *on,
-                                              since if carries else None)
+            before = since if carries else None
+            w = ledger.World(c, before)  # each money event read once, for both
+            if not before or before.until < until - ledger.DAY:
+                before = ledger.compute(w, self.pubkey, until - ledger.DAY, *on, before)
+            since = ledger.compute(w, self.pubkey, until, *on, before if before.days else None)
+            self.ends = (since, before)
         return since if since.days else None
+
+    def fixed(self):
+        """The ledgers at the ends of the last day fixed and the day before, carried on with
+        the contract's deposits read up to date: those the root Vouch.sol holds is of (the
+        owed call's)."""
+        self.carried(self.onchain())
+        return self.ends
 
     def held(self, c):
         """The ledger now: c's events, with the contract's deposits when a chain is read."""

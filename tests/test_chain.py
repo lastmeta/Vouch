@@ -329,11 +329,62 @@ def test_a_days_publish_posts_the_ledger_at_the_end_of_the_last_day_15_minutes_g
     assert (led.minted, led.burned) == (5 * UNIT, 10 * UNIT)
     assert chain.published(url, contract) == chain.totals(led)
     assert chain.publish_day(reader, path, key(VOUCH), now) is None  # it holds it already
-    assert chain.as_published(reader, path, VOUCH.pubkey, now) == led  # found from the root
     with db.connect(path) as c:  # a day on, bob's withdraw after E not yet published
         assert store_.accept(c, bob.sign(WITHDRAW, "", ledger.withdrawing(
             31337, address(bob), 5 * UNIT), end + 100))[0]
-    assert chain.as_published(reader, path, VOUCH.pubkey, now + DAY) == led
+        before, later = (ledger.state(c, VOUCH.pubkey, until, params, on)
+                         for until in (end - DAY, end + DAY))
+    assert later.owed != led.owed != before.owed
+    for held in ((led, before), (later, led)):  # found from the root
+        assert chain.as_published(url, contract, held) is led
+    assert chain.as_published(url, contract, (later, before)) is None
+
+
+def test_an_owed_call_answers_from_the_ledgers_the_relay_holds_and_computes_none(
+        history, monkeypatch, ann, bob):
+    """The relay holds the ledger at the last day fixed and the one at the day before's end
+    (Relay.carried), which the root Vouch.sol holds is of, published each day at 00:16 UTC: an
+    owed call answers from the one whose root and totals the contract holds as from the ledger
+    of the first event, and computes none. A root of neither, the contract's own before its
+    first publish here, is not published since."""
+    url, contract, path, start, end, now = history
+    at(url, end + 1)
+    chain.rpc(url, "anvil_mine", hex(1))
+    reader = chain.Reader(url, contract, start, confirmations=0, fresh_s=0)
+    params, on = reader.read(path)
+    with db.connect(path) as c:
+        before, last = (ledger.state(c, VOUCH.pubkey, until, params, on)
+                        for until in (end - DAY, end))
+    vouch = Served(path, reader)
+    computed, compute = [], ledger.compute
+    monkeypatch.setattr(ledger, "compute", lambda *a, **k: computed.append(1) or compute(*a, **k))
+
+    def owed(who):  # the relay's answer, no ledger computed for it
+        del computed[:]
+        try:
+            said = cli.post(vouch.url, "owed", {"address": address(who)})
+        except cli.Error as e:
+            said = str(e)
+        assert not computed
+        return said
+
+    def answer(led, who):
+        a, root = address(who).lower(), chain.tree(led.owed)
+        return {"address": a, "chain": 31337, "contract": contract.lower(),
+                "as_of": ledger.date(ledger.day_of(led.until)),
+                "owed": ledger.as_vouch(led.owed.get(a, 0)), "claimed": 0,
+                "claim": {"account": a, "total": led.owed.get(a, 0),
+                          "proof": ["0x" + p.hex() for p in root[1].get(a, [])]}}
+    try:
+        assert owed(bob) == ("the root Vouch.sol holds is the ledger at neither the last day's"
+                             " end nor the day before's: not published since")
+        assert chain.publish(url, contract, key(VOUCH), before)
+        assert [owed(who) for who in (ann, bob)] == [answer(before, who) for who in (ann, bob)]
+        assert chain.publish_day(reader, path, key(VOUCH), now)
+        assert [owed(who) for who in (ann, bob)] == [answer(last, who) for who in (ann, bob)]
+        assert owed(bob)["owed"] == 100
+    finally:
+        vouch.stop()
 
 
 def test_the_publish_job_publishes_where_a_contract_is_named_and_says_what_it_did(

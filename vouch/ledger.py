@@ -452,14 +452,16 @@ def compute(w, vouch, until, params=PARAMS, chain=None, since=None):
     PAID_S past its end, each deposit credited and each money event applied or refused (a
     second's in that order, its events by id). Given since, this ledger as it was at the
     last second of a day before until, that day's split in it, it is carried on from the next
-    day (Ledger.carried): w's money events are those dated after since, as the deposits read
-    here are, and the ledger is the same, every field, as from the first event (ECONOMICS.md,
-    "A day closed": once a day is fixed, what is kept is dated after it); whether since may
-    be is its caller's to ask of it (Ledger.carries)."""
+    day (Ledger.carried): of w's money events and the deposits those dated after since are
+    read, so one World serves a ledger and one carried on from it, and the ledger is the same,
+    every field, as from the first event (ECONOMICS.md, "A day closed": once a day is fixed,
+    what is kept is dated after it); whether since may be is its caller's to ask of it
+    (Ledger.carries)."""
     led = since.carried(until, chain) if since else Ledger(params, vouch, until, chain)
     moves = [(e["created_at"], 2, e["id"], e) for e in w.money] + [
-        (m.at, 1, i, m) for i, m in enumerate(chain.deposits if chain else ())
-        if not since or m.at > since.until]
+        (m.at, 1, i, m) for i, m in enumerate(chain.deposits if chain else ())]
+    if since:
+        moves = [m for m in moves if m[0] > since.until]
     first = day_of(since.until) + 1 if since else chain.first_day if chain else min(
         (day_of(m[0]) for m in moves), default=None)
     if first is None or first * DAY > until:

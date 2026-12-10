@@ -177,14 +177,15 @@ def calls(relay):
             raise Refused(f"no address {address}: 0x and 40 hex characters")
         a, reader = address.lower(), relay.chain
         try:
-            led = await run_in_threadpool(chain.as_published, reader, relay.path, relay.pubkey)
+            led = await run_in_threadpool(
+                lambda: chain.as_published(reader.url, reader.contract, relay.fixed()))
             claimed = (await run_in_threadpool(
                 chain.call, reader.url, reader.contract, "claimed(address)", a))[0]
         except (OSError, RuntimeError) as e:
             raise Refused(f"Vouch.sol's chain does not answer: {e}")
         if led is None:
-            raise LookupError(f"the root Vouch.sol holds is not the ledger at the end of any of"
-                              f" the last {chain.LOOKBACK_DAYS} UTC days: not published since")
+            raise LookupError("the root Vouch.sol holds is the ledger at neither the last day's"
+                              " end nor the day before's: not published since")
         total = led.owed.get(a, 0)
         return {"address": a, "chain": led.chain.id, "contract": reader.contract,
                 "as_of": ledger.date(ledger.day_of(led.until)), "owed": ledger.as_vouch(total),
