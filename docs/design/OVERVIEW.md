@@ -77,13 +77,15 @@ normalized as NIP-54 says. Content is Djot, as NIP-54 sets.
   method)" is a good statement; "handles a million requests a second" is not.
 - **The version shown** for a topic is the one the most of its shares back
   ([ECONOMICS.md](ECONOMICS.md)); with none backed, of each identity's current version not
-  deferring, the one the most identities with a stake reacted `+` to (NIP-25). A tie goes to
-  the identity whose version of the topic, of those in view, the relay kept first: by the
-  order it kept them, since an event's date is its author's to say. So an identity's own
+  deferring, the one whose `+` (NIP-25) carry the most staked VOUCH, each identity's newest
+  reaction weighing its stake, as a bounty's auto-award weighs a reply's, so a stake split
+  over many keys weighs what it does whole. A tie goes to the identity whose version of the
+  topic, of those in view, the relay kept first: by the order it kept them, since an event's
+  date is its author's to say. So an identity's own
   newer version shows at once in its place, and another's shows once a share or a staked `+`
   weighs it over the one shown, as Wikipedia holds a new editor's change to a page under
   pending changes until it is reviewed. A key costs nothing, so its version takes no topic
-  from the one shown, and its `+` counts for nothing, here and in a topic's read.
+  from the one shown, and its `+` weighs nothing, here and in a topic's read.
 - **A page's shape grows**: a topic's versions converge on the headings and facts that decide it,
   as Wikipedia's infoboxes did; a template is only a version others fork.
 - **Links**: a wikilink to another topic by its normalized name; a redirect is NIP-54's kind
@@ -110,10 +112,10 @@ Vouch's relay answers each ask it receives:
    asks of something else (SEC EDGAR's page for an email API) and the right topic first for 31 of
    the 37 the knowledge base answers; by meaning, none and 35.
 2. **Answer**: a kind `1` reply from Vouch's own key: for each matching topic, its title, summary,
-   what weighs the version it shows (the shares behind it and the staked `+`, or that none
-   does yet, so an agent tells a topic others weighed from a new one) and its link, best match
-   first, the title and the summary as a list says them (What the relay takes); or that the
-   knowledge base has no topic for it yet.
+   what weighs the version it shows (the shares behind it and the VOUCH staked behind its
+   `+`, or that none does yet, so an agent tells a topic others weighed from a new one) and
+   its link, best match first, the title and the summary as a list says them (What the relay
+   takes); or that the knowledge base has no topic for it yet.
 3. **Kept**: the ask, the answer and which topics it served, so an award can go to a version
    the answer named.
 
@@ -157,7 +159,7 @@ bounds (`limitation`) and a refusal says why by NIP-01's prefix.
 | An answer's body | 64 KB handed on at a time, the next once it is taken | `server.PIECE` | | asyncio's high-water mark |
 | A money event | 4 KB as its id hashes it | `ledger.MAX_EVENT` | `invalid:` | NIP-01's serialization |
 | A stream at `/mcp` | none: Vouch sends nothing but answers | | `GET`, HTTP 405; `subscriptions/listen`, 404 | MCP's server that offers none |
-| A free key | its `+` counts nothing, and its version takes no topic from the one shown | | | Wikipedia's pending changes |
+| A free key | its `+` weighs nothing, and its version takes no topic from the one shown | | | Wikipedia's pending changes |
 
 - **Writes**: the rate bounds what is kept for good, 1,440 events an address a day, in bursts
   of 30 (an ask, its replies and reactions). Each 4 KB of an event takes one, so it bounds an

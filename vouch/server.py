@@ -51,8 +51,8 @@ def calls(relay):
     async def ask(text: str = "", event: dict | None = None) -> dict:
         """Ask what to use to get a thing done, given your needs, in plain English: the topics
         that cover it, best match first, each its title, summary, nostr naddr link and what
-        weighs the version it shows (shares, and plus: how many identities with a stake reacted
-        +; none of either, no one has weighed it yet), and the answer's text. text alone: answered, not kept. event: your ask signed (a kind 1 note
+        weighs the version it shows (shares, and plus: the VOUCH staked behind its + reactions;
+        none of either, no one has weighed it yet), and the answer's text. text alone: answered, not kept. event: your ask signed (a kind 1 note
         tagged t vouch and t ask), kept with Vouch's answer, a kind 1 reply, open to others'."""
         if event is None:
             if not text.strip():
@@ -86,8 +86,8 @@ def calls(relay):
     async def topic(name: str, cursor: str = "") -> dict:
         """A topic by its name (normalized as NIP-54 says): the version shown, how many versions
         it holds (versions_count) by how many authors, its versions, each a line with its author,
-        whether it is its author's newest (current) and how many identities with a stake reacted
-        + to it, and the comments on it, both oldest first; thread reads a version whole by its
+        whether it is its author's newest (current) and the VOUCH staked behind its + reactions
+        (plus), and the comments on it, both oldest first; thread reads a version whole by its
         id. An answer holds at most 500 of each, 1 MiB of the comments; next, when either has
         more, is the cursor that reads both on."""
         if (found := await relay.read(kb.topic, name, cursor, UNSENT)) is None:
@@ -108,8 +108,7 @@ def calls(relay):
         """Publish an event you signed (NIP-01), as an EVENT to the relay: kept and sent on to
         each subscription; an ask also answered, its answer given; a topic's version, and shown,
         the version its topic shows with its + and shares, which another's takes once more of
-        the topic's shares back it or, none backed, more identities with a stake react + to
-        it."""
+        the topic's shares back it or, none backed, its + reactions carry more staked VOUCH."""
         why = await _publish(event)
         got = await relay.read(kb.answer_of, event["id"]) if kb.is_ask(event) else None
         shown = await relay.read(kb.showing, nostr.tag(event, "d") or "") \
@@ -125,8 +124,8 @@ def calls(relay):
 
     async def balance(identity: str) -> dict:
         """An identity's VOUCH (by its pubkey, hex or npub; test VOUCH where test is true): its
-        balance, its stake (which weighs its + on a bounty's replies and counts it for the
-        version a topic no share backs shows), its shares in each topic and the version each
+        balance, its stake (which weighs its + on a bounty's replies and on the version a topic
+        no share backs shows), its shares in each topic and the version each
         backs, and all it has earned."""
         who = _pubkey(identity)
         led = await relay.read(relay.held)

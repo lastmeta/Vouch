@@ -281,8 +281,8 @@ def count(c, d, who, came):
 def changed(c, events, who):
     """Each topic shown again whose shown version one of these events of an identity's, each
     its (kind, d, target), kept or hidden, can change: a version's own, and that of the
-    version a reaction reacts to, its + counted again, when the identity has a stake. One
-    without counts for nothing (plus), so its reaction changes nothing and reads no more."""
+    version a reaction reacts to, its + weighed again, when the identity has a stake. One
+    without weighs nothing (plus), so its reaction changes nothing and reads no more."""
     topics = {d for kind, d, _ in events if kind == WIKI}
     reacted = {to for kind, _, to in events if kind == REACTION and to}
     if reacted and staked(c, who):
@@ -304,10 +304,10 @@ def share(c, who):
 
 
 def recount(c, version):
-    """A version's + counted again (plus) and kept in its row, where show reads it, as an event
+    """A version's + weighed again (plus) and kept in its row, where show reads it, as an event
     that can change it is kept: a reaction to it by an identity with a stake, hidden too, and
-    a stake come or gone (back); a version kept after reactions to it has them counted as it
-    is (accept). Its topic; None, and nothing kept, when the id is no version's kept."""
+    a stake come, changed or gone (back); a version kept after reactions to it has them
+    weighed as it is (accept). Its topic; None, and nothing kept, when the id is no version's kept."""
     row = c.execute("select d from events where id = ? and kind = ?", (version, WIKI)).fetchone()
     if row:
         c.execute("update events set plus = ? where id = ?",
@@ -316,21 +316,23 @@ def recount(c, version):
 
 
 def plus(c, ids):
-    """How many identities with a stake each version has behind it by their reactions: those
-    whose newest reaction to it (NIP-25, its last e tag) is + (or empty, a like). A key costs
-    nothing, so one with no stake counts for nothing (OVERVIEW.md, "The knowledge base"); who
-    has one is the ledger's to say (back). Read from the reactions' index, no reaction itself
-    (db.py)."""
+    """The micro-VOUCH staked behind each version by its reactions: each identity's stake whose
+    newest reaction to it (NIP-25, its last e tag) is + (or empty, a like), as a bounty's
+    auto-award weighs a reply's + (ledger.expire). A key costs nothing, so one with no stake
+    weighs nothing, and a stake split over many keys weighs what it does whole (OVERVIEW.md,
+    "The knowledge base"); who has one, and how much, is the ledger's to say (back). Read from
+    the reactions' index, no reaction itself, and each stake by its key (db.py)."""
     newest = {}  # an identity's reactions to a version come oldest first, so its last is kept
-    for to, who, vote in c.execute(
-            f"select target, pubkey, plus from events where target in ({','.join('?' * len(ids))})"
-            " and hidden_by is null and exists (select 1 from staked where staked.pubkey ="
-            " events.pubkey) order by target, pubkey, created_at, id", ids):
-        newest[to, who] = vote
-    count = dict.fromkeys(ids, 0)
-    for (to, _), vote in newest.items():
-        count[to] += vote
-    return count
+    for to, who, vote, amount in c.execute(
+            "select target, events.pubkey, plus, amount from events join staked on"
+            " staked.pubkey = events.pubkey where target in"
+            f" ({','.join('?' * len(ids))}) and hidden_by is null"
+            " order by target, events.pubkey, created_at, id", ids):
+        newest[to, who] = vote * amount
+    weight = dict.fromkeys(ids, 0)
+    for (to, _), staked in newest.items():
+        weight[to] += staked
+    return weight
 
 
 def backed(c, d):
@@ -342,7 +344,7 @@ def show(c, d):
     """A topic's row set again (db.py, topics): the version it shows, null when it shows none.
     That is the one backed by the most of its shares (ECONOMICS.md, "Shares in topics"); with
     none backed, of each identity's current version, one that does not defer to another
-    (NIP-54), the one the most identities with a stake reacted + to (plus). A tie goes to the
+    (NIP-54), the one whose + carry the most staked VOUCH (plus). A tie goes to the
     identity whose version of the topic, of those in view, the relay kept first, then to the
     newest of its own: a version no share or stake weighs takes no topic from another
     identity's (OVERVIEW.md, "The knowledge base"). First is by the order kept, an event's
@@ -424,8 +426,8 @@ def reshow(c):
 def back(c, led):
     """The shares behind each version and each stake, as a ledger has them
     (ledger.Ledger.backing, staked), kept in place of the store's, and each topic shown again
-    that they can change: one whose shares differ, and one an identity whose stake came or
-    went reacted to a version of, that version's + counted again. The relay's are its
+    that they can change: one whose shares differ, and one an identity whose stake came,
+    changed or went reacted to a version of, that version's + weighed again. The relay's are its
     ledger's of every event kept, set as it starts and as it keeps a money event; a test's or
     the simulation's, its ledger's at its own clock."""
     was, topics = {}, set()
@@ -443,7 +445,7 @@ def back(c, led):
     c.executemany("delete from staked where pubkey = ?", [(who,) for who in had.keys() - staked])
     c.executemany("insert or replace into staked values (?, ?)",
                   [(who, n) for who, n in staked.items() if had.get(who) != n])
-    for who in had.keys() ^ staked.keys():
+    for who in {who for who in had.keys() | staked.keys() if had.get(who) != staked.get(who)}:
         topics.update(filter(None, [recount(c, to) for (to,) in c.execute(
             "select distinct target from events where pubkey = ? and kind = ? and target is not"
             " null", (who, REACTION)).fetchall()]))

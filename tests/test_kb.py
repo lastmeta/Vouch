@@ -76,9 +76,9 @@ def test_an_identitys_share_of_the_stakes_is_kept_as_its_stake_comes_grows_and_g
 def test_a_plus_counts_only_by_an_identity_with_a_stake_so_a_free_key_steers_nothing(
         c, ann, bob, carl):
     """OVERVIEW.md, "The knowledge base": of a topic no share backs, the + of an identity with
-    a stake counts and no other, a key costing nothing: four keys' + to the version written
-    second count 0 and leave the first shown while none has a stake, and once one of them has
-    one it counts 1 and the second shows. Its stake reaches the store by the ledger of the
+    a stake weighs and no other, a key costing nothing: four keys' + to the version written
+    second weigh 0 and leave the first shown while none has a stake, and once one of them has
+    one it weighs its stake and the second shows. Its stake reaches the store by the ledger of the
     events kept (store.back), which shows again the topics it reacted to: a + kept before the
     stake counts with it, and no longer once it is unstaked."""
     a, b = ann.topic("fred-api", "ann's", at=T), bob.topic("fred-api", "bob's", at=T + 10)
@@ -92,11 +92,37 @@ def test_a_plus_counts_only_by_an_identity_with_a_stake_so_a_free_key_steers_not
     assert held(T + 30) == (a["id"], {a["id"]: 0, b["id"]: 0})  # no one has a stake: the first
     kept(c, VOUCH.sign(ledger.GRANT, "", ledger.granting(carl.pubkey, ledger.UNIT), T + 31),
          carl.sign(ledger.STAKE, "", ledger.staking(2), T + 32))
-    assert held(T + 40) == (b["id"], {a["id"]: 0, b["id"]: 1})
+    assert held(T + 40) == (b["id"], {a["id"]: 0, b["id"]: 2})
     kept(c, carl.sign(ledger.UNSTAKE, "", ledger.staking(1), T + 41))
     assert held(T + 50) == (b["id"], {a["id"]: 0, b["id"]: 1})  # a micro-VOUCH is still a stake
     kept(c, carl.sign(ledger.UNSTAKE, "", ledger.staking(1), T + 51))
     assert held(T + 60) == (a["id"], {a["id"]: 0, b["id"]: 0})
+
+
+def test_a_plus_weighs_its_identitys_stake_so_a_stake_split_over_many_keys_weighs_what_it_does_whole(
+        c, ann, bob, carl):
+    """OVERVIEW.md, "The knowledge base": of a topic no share backs, the version shown is the
+    one whose + carry the most staked VOUCH, as a bounty's auto-award weighs a reply's +
+    (ledger.expire): carl's + with 10 micro-VOUCH staked holds the first version against
+    three keys' with 1 each, and as his stake changes, without coming or going, the version
+    shown follows it (store.back)."""
+    a, b = ann.topic("fred-api", "ann's", at=T), bob.topic("fred-api", "bob's", at=T + 10)
+    keys = [Who(f"split-{n}") for n in range(3)]
+    kept(c, a, b, *(VOUCH.sign(ledger.GRANT, "", ledger.granting(w.pubkey, ledger.UNIT), T + 11)
+                    for w in [carl, *keys]),
+         carl.sign(ledger.STAKE, "", ledger.staking(10), T + 12), carl.react(a, at=T + 13),
+         *(w.sign(ledger.STAKE, "", ledger.staking(1), T + 12) for w in keys),
+         *(w.react(b, at=T + 13) for w in keys))
+
+    def held(at):
+        store.back(c, ledger.state(c, VOUCH.pubkey, at))
+        return store.shown(c, "fred-api"), store.plus(c, [a["id"], b["id"]])
+
+    assert held(T + 20) == (a["id"], {a["id"]: 10, b["id"]: 3})
+    kept(c, carl.sign(ledger.UNSTAKE, "", ledger.staking(8), T + 21))
+    assert held(T + 30) == (b["id"], {a["id"]: 2, b["id"]: 3})
+    kept(c, carl.sign(ledger.STAKE, "", ledger.staking(2), T + 31))
+    assert held(T + 40) == (a["id"], {a["id"]: 4, b["id"]: 3})
 
 
 def test_a_topic_none_weighs_shows_who_wrote_it_first_whatever_a_free_key_writes(c, ann, bob):
@@ -292,7 +318,7 @@ def test_a_topic_is_read_by_the_same_steps_however_many_versions_it_holds_and_ke
     the index the line is found in, so a read counts nothing. A topic 300 free keys each
     wrote two versions of, and reacted + to the version shown and to each one listed, is read
     past theirs by the same steps of SQLite's VM as one 2 free keys did so to, for the same
-    lines, each with its + by the identities with a stake, and its counts say them all:
+    lines, each with the VOUCH staked behind its +, and its counts say them all:
     dave's two, which he hid by their address, counted out, and of erin's two the one she
     left in view."""
     def read(n):
@@ -311,7 +337,7 @@ def test_a_topic_is_read_by_the_same_steps_however_many_versions_it_holds_and_ke
                  b, b2, cs, e, e2, erin.sign(5, "", [["e", e2["id"]]], T + 15),
                  *(w.react(v, at=T + 20) for w in free for v in (b2, cs, e)),
                  carl.react(b2, at=T + 21), erin.react(b2, at=T + 22), erin.react(cs, at=T + 23))
-            stake(c, carl, erin)
+            store.back(c, Held([carl.pubkey, erin.pubkey], {}))  # a VOUCH each
         with db.connect(path) as c:
             took = []
             c.set_progress_handler(lambda: took.append(1), 1)
@@ -651,21 +677,33 @@ def test_an_address_takes_a_version_by_the_same_steps_however_many_events_name_i
 
 
 class Held:
-    """What a store is told of a ledger (store.back): who has a stake and the shares behind
-    each version, here as a test says them."""
+    """What a store is told of a ledger (store.back): who has a stake, a VOUCH each or as much
+    as a test says, and the shares behind each version, here as a test says them."""
     def __init__(self, staked, shares):
-        self.staked, self.backs = dict.fromkeys(staked, 1), shares
+        self.backs = shares
+        self.staked = staked if isinstance(staked, dict) else dict.fromkeys(staked, ledger.UNIT)
 
     def backing(self, d):
         return self.backs[d]
 
 
+def weighed(c, ids):
+    """The stake behind each version by the rule alone: each identity's whose newest reaction
+    to it in view is +, read of every reaction and every stake."""
+    stakes, newest = dict(c.execute("select pubkey, amount from staked")), {}
+    for r in c.execute("select target, pubkey, content from events where kind = ? and"
+                       " hidden_by is null order by created_at, id", (store.REACTION,)):
+        newest[r["target"], r["pubkey"]] = r["content"] in ("+", "")
+    return {id: sum(stakes.get(who, 0) for (to, who), ok in newest.items() if to == id and ok)
+            for id in ids}
+
+
 def said(c, d):
     """The version a topic shows by the rule alone (OVERVIEW.md, "The knowledge base"), read
     of every version of it in view and every reaction to them, with what each says of the
-    order: the shares behind it, the identities with a stake whose newest reaction to it is +,
-    the row of its author's first version of the topic in view; and how many those versions
-    are, by how many identities."""
+    order: the shares behind it, the stake behind its + (weighed), the row of its author's
+    first version of the topic in view; and how many those versions are, by how many
+    identities."""
     every = c.execute(
         "select rowid, id, pubkey, created_at, superseded_by is null as current, defers from"
         " events where kind = ? and d = ? and hidden_by is null", (kb.WIKI, d)).fetchall()
@@ -676,7 +714,7 @@ def said(c, d):
     if not own:
         current = [v for v in every if v["current"]]
         own = [v for v in current if not v["defers"]] or current
-    votes = store.plus(c, [v["id"] for v in own])
+    votes = weighed(c, [v["id"] for v in own])
     now = min(own, default=None, key=lambda v: (
         -shares.get(v["id"], 0), -votes[v["id"]], first[v["pubkey"]], -v["created_at"], v["id"]))
     return (now and now["id"], {v["id"]: first[v["pubkey"]] for v in every if v["current"]},
@@ -691,11 +729,11 @@ def test_a_topic_shows_what_the_rule_says_of_its_events_in_whatever_order_they_c
     after each event of a random run, what the rule says of every version and reaction kept
     (said): versions of two topics by six identities, some deferring, some dated late or the
     same second, a + or a - to a version kept or one yet to come, deletion requests by id and
-    by address, and stakes and shares come and gone."""
+    by address, and stakes and shares come, changed and gone."""
     rnd = random.Random(seed)
     who = [Who(f"w{i}") for i in range(6)]
     topics, made, held = ("fred", "edgar"), [], []  # held: signed, not yet sent
-    staked, shares = set(), {d: {} for d in topics}
+    staked, shares = {}, {d: {} for d in topics}
     for step in range(70):
         w, d, at = rnd.choice(who), rnd.choice(topics), T + rnd.randrange(40)
         versions = [e for e in made + held if e["kind"] == kb.WIKI]
@@ -714,14 +752,14 @@ def test_a_topic_shows_what_the_rule_says_of_its_events_in_whatever_order_they_c
         elif roll < 0.85 and held:
             made.append(held.pop(rnd.randrange(len(held))))
         elif roll < 0.93:
-            staked ^= {rnd.choice(who).pubkey}
+            staked[rnd.choice(who).pubkey] = rnd.choice((0, 1, 2, 5))
         elif sent := [e for e in versions if e in made]:
             v = rnd.choice(sent)
             shares[nostr.tag(v, "d")][v["id"]] = rnd.choice((0, 1, 1, 2))
         if made and not store.has(c, made[-1]["id"]):
             kept(c, made[-1])
-        store.back(c, Held(staked, {d: {v: n for v, n in shares[d].items() if n}
-                                    for d in topics}))
+        store.back(c, Held({w: n for w, n in staked.items() if n},
+                           {d: {v: n for v, n in shares[d].items() if n} for d in topics}))
         for d in topics:
             shown, first, counts = said(c, d)
             assert store.shown(c, d) == shown, (step, d)
@@ -732,7 +770,7 @@ def test_a_topic_shows_what_the_rule_says_of_its_events_in_whatever_order_they_c
                              (kb.WIKI, d)).fetchall()
             assert {r["id"]: r["first"] for r in rows if r["current"]} == first and not any(
                 r["first"] for r in rows if not r["current"]), (step, d)
-            assert {r["id"]: r["plus"] for r in rows} == store.plus(
+            assert {r["id"]: r["plus"] for r in rows} == weighed(
                 c, [r["id"] for r in rows]), (step, d)
 
 
@@ -1068,32 +1106,35 @@ def test_what_an_answer_served_is_kept_for_the_ledger(c, ann, bob):
 def test_an_answer_says_the_shares_and_the_staked_plus_behind_each_topic_it_names(
         c, ann, bob, carl, dave):
     """OVERVIEW.md, "Asking" (Answer): of each topic it names, Vouch's answer says the shares
-    and the staked + behind the version it shows, so an agent tells a topic others weighed from
-    one no one has yet: a line of the topic's in its text, as they stood when Vouch answered,
-    and in its card, as they stand when it is read, as a topic's read says them."""
+    and the VOUCH staked behind the + of the version it shows, so an agent tells a topic others
+    weighed from one no one has yet: a line of the topic's in its text, as they stood when
+    Vouch answered, and in its card, as they stand when it is read, as a topic's read says
+    them, in VOUCH as the ledger's calls say an amount."""
     fred = ann.topic("fred-api", "daily macro rates", title="FRED API", summary="macro", at=T)
     alfred = bob.topic("alfred", "daily macro rates", title="ALFRED", summary="as of", at=T + 1)
     edgar = dave.topic("edgar", "daily macro rates", title="EDGAR", summary="filings", at=T + 2)
     kept(c, fred, alfred, edgar, carl.react(fred, at=T + 3), bob.react(fred, at=T + 4),
          Who("free").react(alfred, at=T + 5), carl.react(edgar, at=T + 6))
-    store.back(c, Held([bob.pubkey, carl.pubkey], {"fred-api": {fred["id"]: 3}}))
+    stakes = {bob.pubkey: ledger.UNIT, carl.pubkey: 1_500_000}
+    store.back(c, Held(stakes, {"fred-api": {fred["id"]: 3}}))
     ask = Who("asker").ask("daily macro rates")
     kept(c, ask)
     said = {t["topic"]: (t["shares"], t["plus"]) for t in kb.match(c, ask["content"])}
-    assert said == {"fred-api": (3, 2), "alfred": (0, 0), "edgar": (0, 1)}
+    assert said == {"fred-api": (3, 2.5), "alfred": (0, 0), "edgar": (0, 1.5)}
     text = kb.answer(c, ask, VOUCH.secret)["content"]
-    for t, weight in (("FRED API: macro", "Weighed by 3 shares and 2 staked +"),
-                      ("ALFRED: as of", "Not yet weighed: no shares and no staked + behind it"),
-                      ("EDGAR: filings", "Weighed by 0 shares and 1 staked +")):
+    for t, weight in (
+            ("FRED API: macro", "Weighed by 3 shares and + reactions carrying 2.5 staked VOUCH"),
+            ("ALFRED: as of", "Not yet weighed: no shares and no staked + behind it"),
+            ("EDGAR: filings", "Weighed by 0 shares and + reactions carrying 1.5 staked VOUCH")):
         assert f". {t}\n{weight}\nnostr:" in text
-    store.back(c, Held([bob.pubkey, carl.pubkey], {"fred-api": {fred["id"]: 1}}))
+    store.back(c, Held(stakes, {"fred-api": {fred["id"]: 1}}))
     cards = kb.answer_of(c, ask["id"])["topics"]
-    assert {t["topic"]: (t["shares"], t["plus"]) for t in cards} == {**said, "fred-api": (1, 2)}
+    assert {t["topic"]: (t["shares"], t["plus"]) for t in cards} == {**said, "fred-api": (1, 2.5)}
     assert "Weighed by 3 shares" in kb.answer_of(c, ask["id"])["answer"]["content"]
-    assert kb.answer_text([{**cards[0], "shares": 1, "plus": 0}]).splitlines()[3] == (
-        "Weighed by 1 share and 0 staked +")
+    assert kb.answer_text([{**cards[0], "shares": 1, "plus": 1e-06}]).splitlines()[3] == (
+        "Weighed by 1 share and + reactions carrying 0.000001 staked VOUCH")
     shown = kb.topic(c, "fred-api")["shown"]
-    assert (shown["shares"], shown["plus"]) == (1, 2)
+    assert (shown["shares"], shown["plus"]) == (1, 2.5)
 
 
 def test_a_thread_holds_its_root_each_reply_and_vouchs_answer(vouch, client, ann, bob):

@@ -27,7 +27,7 @@ create table if not exists events (     -- each event accepted, whole (NIP-01), 
     defers integer,                     -- a topic's version: 1 when it defers to another's
     target text,                        -- a reaction's: the event it reacts to
     plus integer,                       -- a reaction's: 1 when it is a + or empty; a topic's
-                                        -- version's: its + by identities with a stake (store.plus)
+                                        -- version's: the micro-VOUCH staked behind its + (store.plus)
     root text,                          -- a note's: the thread it replies in (NIP-10)
     topic text,                         -- a comment's: the topic it is on (NIP-22)
     -- what the store keeps of the events kept before it
@@ -122,7 +122,7 @@ create table if not exists backed (     -- the shares behind each version that h
     primary key (d, version)
 ) without rowid;
 create table if not exists staked (     -- each identity with a stake by the same ledger: its +
-    pubkey text primary key,            -- counts for what a topic shows (store.plus) and its
+    pubkey text primary key,            -- weighs what a topic shows (store.plus) and its
     amount integer not null             -- stake has its share of the relay's reserve (no comma
 ) without rowid;                        -- here: a test drops amount as events' columns)
 create table if not exists answered (   -- each ask and Vouch's answer to it

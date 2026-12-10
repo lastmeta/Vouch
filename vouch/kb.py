@@ -5,7 +5,7 @@ import math
 import time
 import unicodedata
 
-from vouch import nostr, store
+from vouch import ledger, nostr, store
 
 WIKI = store.WIKI  # NIP-54's article
 COMMENT = store.COMMENT  # NIP-22's
@@ -85,11 +85,10 @@ def card(v, score=None):
 
 
 def behind(c, v, score=None):
-    """A version's card with what weighs it, as the store keeps them: how many identities with
-    a stake reacted + to it, kept in its row (store.plus), and the shares behind it
-    (store.backed)."""
+    """A version's card with what weighs it, as the store keeps them: the VOUCH staked behind
+    its +, kept in its row (store.plus), and the shares behind it (store.backed)."""
     (plus,) = c.execute("select plus from events where id = ?", (v["id"],)).fetchone()
-    return {**card(v, score), "plus": plus,
+    return {**card(v, score), "plus": ledger.as_vouch(plus),
             "shares": store.backed(c, nostr.tag(v, "d") or "").get(v["id"], 0)}
 
 
@@ -166,7 +165,8 @@ def behind_text(t):
     weighed, by a share or a staked +, from one no one has yet."""
     if not (t["shares"] or t["plus"]):
         return "Not yet weighed: no shares and no staked + behind it"
-    return f"Weighed by {t['shares']} share{'s' * (t['shares'] != 1)} and {t['plus']} staked +"
+    return (f"Weighed by {t['shares']} share{'s' * (t['shares'] != 1)} and + reactions carrying"
+            f" {ledger.decimal(round(t['plus'] * ledger.UNIT))} staked VOUCH")
 
 
 def answer(c, ask, secret, now=None, topics=None):
@@ -202,9 +202,9 @@ def answer_of(c, ask_id):
 
 
 def topic(c, name, cursor="", most=math.inf):
-    """A topic by name: its shown version, how many identities with a stake reacted + to it
-    (store.plus) and the shares behind it; how many versions it holds, and by how many
-    authors; its versions, each a line with its author and the same two counts; and the
+    """A topic by name: its shown version, the VOUCH staked behind its + (store.plus) and the
+    shares behind it; how many versions it holds, and by how many authors; its versions, each
+    a line with its author and the same two; and the
     comments on it (NIP-22: those whose A names an address of the topic, any version's), found
     in their index (db.py); None if it shows none. The versions and the comments are each a
     page, oldest first and cut on its own (versions, store.after): those after the one its
@@ -226,7 +226,7 @@ def topic(c, name, cursor="", most=math.inf):
                           "title": listed(nostr.tag(head, "title") or d),
                           "summary": listed(nostr.tag(head, "summary") or ""),
                           "current": bool(v["current"]),
-                          "plus": v["plus"], "shares": shares.get(v["id"], 0),
+                          "plus": ledger.as_vouch(v["plus"]), "shares": shares.get(v["id"], 0),
                           "fork": nostr.marked(head, "fork"),
                           "defer": nostr.marked(head, "defer")} for v, pubkey, head in lines],
             "versions_count": count, "authors": authors, "comments": comments,
@@ -234,8 +234,8 @@ def topic(c, name, cursor="", most=math.inf):
 
 
 def showing(c, d):
-    """(the version a topic shows, its card with how many identities with a stake reacted + to
-    it and the shares behind it), as the store keeps them; None when it shows none."""
+    """(the version a topic shows, its card with the VOUCH staked behind its + and the shares
+    behind it), as the store keeps them; None when it shows none."""
     if not (now := store.get(c, store.shown(c, d))):
         return None
     return now, behind(c, now)

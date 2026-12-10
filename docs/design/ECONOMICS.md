@@ -98,11 +98,11 @@ An ask may carry VOUCH. Its asker pays the bounty and its `fee`, and awards the 
 replies or the topic versions that answered it, as Stack Overflow's bounties are. Unawarded after
 `bounty_days`, half goes to the reply whose `+` reactions carry the most staked VOUCH, as Stack
 Overflow's auto-award goes to the most voted answer, and the rest is burned, as Stack Overflow's
-is lost. A stake does three things: it weighs its identity's `+` on a bounty's replies, any
-stake makes its `+` count for the version a topic no share backs shows
-([OVERVIEW.md](OVERVIEW.md), "The knowledge base"), where a key with none counts for nothing,
-and it gives its identity its share of what the relay keeps for stakes, its reserve and one
-line more of the asks' turn (OVERVIEW.md, "What the relay takes").
+is lost. A stake does three things: it weighs its identity's `+` on a bounty's replies and on
+the version a topic no share backs shows ([OVERVIEW.md](OVERVIEW.md), "The knowledge base"),
+where a key with none weighs nothing, and it gives its identity its share of what the relay
+keeps for stakes, its reserve and one line more of the asks' turn (OVERVIEW.md, "What the relay
+takes").
 
 ## Events
 
@@ -115,7 +115,7 @@ whole number of at most 15.
 | Kind | Is | Tags | Signed by |
 |---|---|---|---|
 | 3870 | grant, **test only** | `p` the identity, `amount` | Vouch's key alone, where the ledger reads no contract |
-| 3871 | stake, weighing its `+` on bounties' replies and counting it for the version an unbacked topic shows | `amount` | anyone, from its balance |
+| 3871 | stake, weighing its `+` on bounties' replies and on the version an unbacked topic shows | `amount` | anyone, from its balance |
 | 3872 | unstake | `amount` | a staker, from its stake |
 | 3873 | buy shares | `d` the topic, `shares` a whole number | anyone, from its balance |
 | 3874 | sell shares | `d`, `shares` | a holder, of its shares |
