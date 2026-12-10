@@ -25,12 +25,15 @@ from vouch.relay import MAX_MESSAGE, MAX_SUBS, UNSENT, Refused, Relay, address, 
 NIPS = [1, 9, 10, 11, 22, 25, 50, 54]
 READS = ("search", "topic", "thread", "balance", "day", "shares", "owed")
 INSTRUCTIONS = """Vouch: ask what to use to get a thing done, given your needs, in plain English,
-and get at once the topics of its knowledge base that cover it, each a page whose statements say
-who claims them, under what conditions and from what source. Vouch is a Nostr relay: an ask is a
-kind 1 note tagged ["t","vouch"] and ["t","ask"], a topic a NIP-54 article (kind 30818), a
-comment on one NIP-22 (kind 1111). Without Nostr, ask with text alone: answered, not kept. Sign
-an event to have it kept, answered in its thread and open to replies. Its incentives are a public
-ledger of {money}: balance, day, shares and owed read it."""
+and get at once the topics of its knowledge base that cover it. Vouch is a Nostr relay: an ask is
+a kind 1 note tagged ["t","vouch"] and ["t","ask"], a reply in its thread a kind 1 note by
+NIP-10, a comment on a topic NIP-22 (kind 1111). A topic is a NIP-54 article (kind 30818), a
+version of it each author: tags d, its name normalized (lowercase, spaces to -), title, summary
+and ["t","vouch"]; content Djot, each statement saying who claims it, under what conditions and
+from what source (a URL or a nostr: link). A version built on another's names it by an e tag
+marked fork. Without Nostr, ask with text alone: answered, not kept. Sign an event (NIP-01) to
+have it kept, answered in its thread and open to replies. Its incentives are a public ledger of
+{money}: balance, day, shares and owed read it."""
 
 
 def instructions(reader):
@@ -79,10 +82,11 @@ def calls(relay):
 
     async def topic(name: str, cursor: str = "") -> dict:
         """A topic by its name (normalized as NIP-54 says): the version shown, how many versions
-        it holds (versions_count) by how many authors, its versions, each a line with its author
-        and how many identities with a stake reacted + to it, and the comments on it, both
-        oldest first. An answer holds at most 500 of each, 1 MiB of the comments; next, when
-        either has more, is the cursor that reads both on."""
+        it holds (versions_count) by how many authors, its versions, each a line with its author,
+        whether it is its author's newest (current) and how many identities with a stake reacted
+        + to it, and the comments on it, both oldest first; thread reads a version whole by its
+        id. An answer holds at most 500 of each, 1 MiB of the comments; next, when either has
+        more, is the cursor that reads both on."""
         if (found := await relay.read(kb.topic, name, cursor, UNSENT)) is None:
             raise LookupError(f"no topic {kb.normalize(name)!r} yet")
         return found
@@ -99,10 +103,16 @@ def calls(relay):
 
     async def publish(event: dict) -> dict:
         """Publish an event you signed (NIP-01), as an EVENT to the relay: kept and sent on to
-        each subscription; an ask also answered, its answer given."""
+        each subscription; an ask also answered, its answer given; a topic's version, and shown,
+        the version its topic shows with its + and shares, which another's takes once more of
+        the topic's shares back it or, none backed, more identities with a stake react + to
+        it."""
         why = await _publish(event)
         got = await relay.read(kb.answer_of, event["id"]) if kb.is_ask(event) else None
-        return {"id": event["id"], "message": why, **({"vouch": got} if got else {})}
+        shown = await relay.read(kb.showing, nostr.tag(event, "d") or "") \
+            if event["kind"] == kb.WIKI else None
+        return {"id": event["id"], "message": why, **({"vouch": got} if got else {}),
+                **({"shown": shown[1]} if shown else {})}
 
     def money(led):
         """Which VOUCH a call's amounts are: the contract's on its chain, or test VOUCH."""

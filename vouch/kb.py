@@ -192,16 +192,16 @@ def topic(c, name, cursor="", most=math.inf):
     left. Nothing is counted for it: the topic's counts and each + are read as the store
     keeps them (store.counted, versions)."""
     d = normalize(name)
-    if not (now := store.get(c, store.shown(c, d))):
+    if not (found := showing(c, d)):
         return None
+    now, line = found
     lines_at, _, comments_at = cursor.partition(":")
     lines, lines_at, more_lines = versions(c, d, lines_at, most)
     comments, comments_at, more_comments = store.after(
         c, "events_comments", "topic", d, comments_at, most)
-    count, authors, plus = store.counted(c, d, now["id"])
+    count, authors, _ = store.counted(c, d, now["id"])
     shares = store.backed(c, d)
-    return {"topic": d, "shown": {**card(now), "event": now, "plus": plus,
-                                  "shares": shares.get(now["id"], 0)},
+    return {"topic": d, "shown": {**line, "event": now},
             "versions": [{"id": v["id"], "author": pubkey, "created_at": v["created_at"],
                           "title": listed(nostr.tag(head, "title") or d),
                           "summary": listed(nostr.tag(head, "summary") or ""),
@@ -211,6 +211,15 @@ def topic(c, name, cursor="", most=math.inf):
                           "defer": nostr.marked(head, "defer")} for v, pubkey, head in lines],
             "versions_count": count, "authors": authors, "comments": comments,
             **({"next": f"{lines_at}:{comments_at}"} if more_lines or more_comments else {})}
+
+
+def showing(c, d):
+    """(the version a topic shows, its card with how many identities with a stake reacted + to
+    it and the shares behind it), as the store keeps them; None when it shows none."""
+    if not (now := store.get(c, store.shown(c, d))):
+        return None
+    return now, {**card(now), "plus": store.counted(c, d, now["id"])[2],
+                 "shares": store.backed(c, d).get(now["id"], 0)}
 
 
 def thread(c, id, cursor="", most=math.inf):

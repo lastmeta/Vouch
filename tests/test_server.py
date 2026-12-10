@@ -6,6 +6,7 @@ import select
 import socket
 import threading
 import time
+import types
 
 import httpx2
 import pytest
@@ -14,7 +15,7 @@ from mcp.client.streamable_http import streamable_http_client
 from starlette.testclient import TestClient
 
 import conftest
-from vouch import db, ledger, nostr, relay, server, store
+from vouch import db, kb, ledger, nostr, relay, server, store
 from vouch.ledger import AWARD, BACK, BOUNTY, BUY, GRANT, STAKE, UNIT
 from conftest import VOUCH, Who
 
@@ -35,6 +36,8 @@ class Served:
                 async with Client(streamable_http_client(f"{URL}/mcp", http_client=h)) as c:
                     if name == "list":
                         return (await c.list_tools()).tools
+                    if name == "instructions":
+                        return c.instructions
                     r = await c.call_tool(name, args)
                     return "\n".join(x.text for x in r.content), r.is_error
         return self.http.portal.call(go)
@@ -65,12 +68,29 @@ def test_each_call_is_a_tool(api):
     assert tools["topic"].annotations.read_only_hint and not tools["publish"].annotations \
         .read_only_hint
     assert "plain English" in tools["ask"].description
+    assert "its author's newest (current)" in tools["topic"].description
+
+
+def test_the_instructions_say_how_a_topic_is_written(api, ann):
+    """What an agent reads first says what a topic's version holds, so one that knows only Vouch's
+    address writes one (the first use from outside, 12-10: it searched, asked and listed
+    resources seven times for the rules, then copied a seeded topic's tags)."""
+    said = api.tool("instructions")
+    assert said == server.instructions(None)
+    flat = " ".join(said.split())
+    for words in ('kind 30818', 'tags d, its name normalized', 'title, summary and ["t","vouch"]',
+                  'Djot', 'who claims it, under what conditions and from what source',
+                  'e tag marked fork', 'NIP-10'):
+        assert words in flat, words
+    assert api.http.get("/", headers={"accept": "application/nostr+json"}).json()[
+        "description"] == said.replace("\n", " ")
 
 
 def test_a_topic_published_then_asked_for_by_text_by_event_and_read(api, ann, bob):
     fred = ann.topic("fred-api", "US macro series: CPI, unemployment, rates.", title="FRED API",
                      summary="US macro series")
-    assert api.ok("publish", event=fred) == {"id": fred["id"], "message": ""}
+    assert api.ok("publish", event=fred) == {"id": fred["id"], "message": "", "shown": {
+        **kb.card(fred), "plus": 0, "shares": 0}}
     unsigned = api.ok("ask", text="where do I get US macro series?")
     assert unsigned["ask"] is None and unsigned["answer"] is None
     assert [t["topic"] for t in unsigned["topics"]] == ["fred-api"]
@@ -90,6 +110,25 @@ def test_a_topic_published_then_asked_for_by_text_by_event_and_read(api, ann, bo
     assert topic["shown"]["version"] == fred["id"] and topic["shown"]["plus"] == 0
     assert api.api("topic", {"name": "FRED API"}) == (200, topic)
     assert [e["id"] for e in api.ok("search", query="unemployment")["events"]] == [fred["id"]]
+
+
+def test_a_versions_publish_names_the_version_its_topic_shows(api, ann, bob):
+    """A version is kept, and shown as OVERVIEW.md's "The knowledge base" says, so publish's
+    answer names the version its topic shows, with its + and shares: its author sees at once
+    whether its own is it (the first use from outside, 12-10, read the topic, the version, its
+    shares and its balance to learn why its fork was not). Another's version takes no topic
+    one weighs no more; an author's newer one shows in place of its own."""
+    now = int(time.time())
+    first = ann.topic("fred-api", "US macro series.", title="FRED API", at=now)
+    fork = bob.topic("fred-api", "US macro series, and ALFRED's vintages.", title="FRED API",
+                     at=now + 1, more=[["e", first["id"], "", "fork"]])
+    newer = ann.topic("fred-api", "US macro series, daily.", title="FRED API", at=now + 2)
+    assert api.ok("publish", event=first)["shown"]["version"] == first["id"]
+    assert api.ok("publish", event=fork)["shown"] == {**kb.card(first), "plus": 0, "shares": 0}
+    assert api.ok("publish", event=newer)["shown"]["version"] == newer["id"]
+    assert api.ok("publish", event=fork)["shown"]["version"] == newer["id"]  # a duplicate
+    note = bob.sign(1, "not a version")
+    assert api.ok("publish", event=note) == {"id": note["id"], "message": ""}
 
 
 def test_a_search_and_a_thread_are_answered_a_page_at_a_time(api, tmp_path, ann, bob):
@@ -302,9 +341,12 @@ def test_the_ledger_read_by_balance_day_and_shares(api, ann, bob):
 
 def test_past_an_addresss_buckets_a_write_is_refused_and_a_call_429(tmp_path, monkeypatch, ann):
     """What the relay takes of one address holds over MCP and JSON as over the WebSocket: MCP's
-    calls come from one address here (the transport's), JSON's from another (the test client's)."""
+    calls come from one address here (the transport's), JSON's from another (the test client's).
+    The relay's clock stands still, so none comes back while a busy box runs the test."""
     monkeypatch.setattr(relay, "WRITES", (2, 60))
     monkeypatch.setattr(relay, "CALLS", (30, 30))
+    monkeypatch.setattr(relay, "time", types.SimpleNamespace(monotonic=lambda: 0.0,
+                                                             time=time.time))
     s = Served(tmp_path / "events.db")
     notes = iter(ann.sign(1, f"n{n}", [["t", "vouch"]]) for n in range(6))
     with s.http:
