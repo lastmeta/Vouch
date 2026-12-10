@@ -101,8 +101,8 @@ Overflow's auto-award goes to the most voted answer, and the rest is burned, as 
 is lost. A stake does three things: it weighs its identity's `+` on a bounty's replies, any
 stake makes its `+` count for the version a topic no share backs shows
 ([OVERVIEW.md](OVERVIEW.md), "The knowledge base"), where a key with none counts for nothing,
-and it gives its identity its share of the relay's reserve (OVERVIEW.md, "What the relay
-takes").
+and it gives its identity its share of what the relay keeps for stakes, its reserve and one
+line more of the asks' turn (OVERVIEW.md, "What the relay takes").
 
 ## Events
 

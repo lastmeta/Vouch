@@ -868,7 +868,7 @@ def test_so_many_asks_are_held_at_once_and_one_more_is_refused_at_once(
         held = [asyncio.ensure_future(call) for call in (
             ask(text="what sends email, by text alone?"), served.publish(kept),
             ask(text="and what sends a text?"))]
-        while not turn.reading.is_set() or len(served.asks.lines[False, None]) < 2:
+        while not turn.reading.is_set() or len(served.asks.lines[None]) < 2:
             await asyncio.sleep(0.01)  # till the first is in its turn and the others wait for it
         with pytest.raises(server.Refused) as refused:
             await ask(text="one more")
@@ -884,12 +884,15 @@ def test_so_many_asks_are_held_at_once_and_one_more_is_refused_at_once(
         assert kb.answer_of(c, kept["id"])["answer"]["pubkey"] == VOUCH.pubkey
 
 
-def test_the_turn_goes_round_the_lines_and_the_longest_lines_newest_gives_way():
-    """relay.Turn alone, fair queuing (RFC 970): each waits in whose line it is, the turn goes
-    round the lines, to the first of each, a new line last; with most held, one more and the
-    longest line's newest is refused, of lines as long a free one before an identity with a
-    stake's, then the one whose turn comes last. One ended as it waits leaves its line, and
-    one ended as the turn is given to it gives it on."""
+def test_the_turn_goes_round_the_lines_each_as_often_as_it_weighs_and_gives_way_by_weight():
+    """relay.Turn alone, weighted fair queuing (RFC 970, by deficit round robin): each waits in
+    its address's line, the turn goes round the lines, a new line last, each taking as many
+    turns a round as it weighs: 1, and each identity with a stake waiting in it its share of
+    all staked, spread over its asks waiting, so a stake weighs the same however many keys and
+    addresses it is split over. With most held, one more and the newest of the line with the
+    most waiting for its weight is refused, of lines as much the one whose turn comes last.
+    One ended as it waits leaves its line, and one ended as the turn is given to it gives it
+    on."""
     async def come(turn, said, *asks):
         """Each ask come, in the order given, a name and take's arguments: said as its turn
         comes, which lasts till the test gives it on, or as it is refused. Their tasks."""
@@ -922,22 +925,39 @@ def test_the_turn_goes_round_the_lines_and_the_longest_lines_newest_gives_way():
         assert await given(turn, said) == ["a2", "b1", "c1", "a3", "c2"]
         assert not turn.taken and not turn.lines
 
+    async def weighed():
+        """A line with an identity holding the whole stake waiting in it weighs 2, half of it
+        1.5: two turns a round, or one and two in turn. Split over keys, the stake weighs the
+        same; over addresses, its share is spread over them."""
+        frees = [("a1", "a"), ("a2", "a"), ("a3", "a"), ("a4", "a")]
+        for stakers, order in (
+                ([("S", 1)] * 3, ["a2", "s1", "s2", "a3", "s3", "a4"]),
+                ([("S", 0.5)] * 3, ["a2", "s1", "a3", "s2", "s3", "a4"]),
+                ([("S", 0.5), ("T", 0.5), ("S", 0.5)], ["a2", "s1", "s2", "a3", "s3", "a4"])):
+            turn, said = relay.Turn(12), []
+            await come(turn, said, *frees, *(
+                (f"s{n}", "s", staker) for n, staker in enumerate(stakers, 1)))
+            assert said == ["a1"] and await given(turn, said) == order, stakers
+        turn, said = relay.Turn(12), []
+        await come(turn, said, ("a1", "a"), ("s1", "s", ("S", 1)), ("s2", "s", ("S", 1)),
+                   ("t1", "t", ("S", 1)), ("u1", "u", ("T", 0.5)), ("u2", "u", ("U", 0.5)))
+        assert [turn.weight(k) for k in "stu"] == pytest.approx([5 / 3, 4 / 3, 2])
+
     async def one_more():
         turn, said = relay.Turn(5), []
         await come(turn, said, ("a1", "a"), ("a2", "a"), ("b1", "b"), ("b2", "b"), ("c1", "c"))
         assert said == ["a1"]
+        half = ("S", 0.5)
         for one, refused in ((("a3", "a"), "b2"),  # as long as a's now, its turn after a's
                              (("d1", "d"), "a3"),  # the longest line's newest
-                             (("s1", "s", True), "d1"),  # each line one: a free one's, the last
-                             (("e1", "e"), "e1"),  # in turn, which is the one that came
-                             (("t1", "t", True), "c1"), (("u1", "u", True), "b1"),
-                             (("v1", "v", True), "a2"),
-                             (("w1", "w", True), "w1"),  # each an identity's: the last in turn
-                             (("f1", "f"), "f1"),  # a free one before an identity's
-                             (("s2", "s", True), "s2")):  # an identity's, the longest, as any
-            await come(turn, said, one)
+                             (("s1", "s", half), "d1"),  # weighing 1.5, the free ones' 1 more:
+                             (("e1", "e"), "e1"),  # the last in turn, which is the one that came
+                             (("s2", "s", half), "s2"),  # 2 for 1.5, the most for its weight
+                             (("t1", "t", ("T", 0.5)), "c1"),
+                             (("u1", "s", ("U", 0.5)), "u1")):  # s, a key more, weighs 2 as
+            await come(turn, said, one)  # S whole's two would: 1 each, its turn after b's
             assert said.pop() == f"{refused} refused" and said == ["a1"], one
-        assert await given(turn, said) == ["s1", "t1", "u1", "v1"]
+        assert await given(turn, said) == ["a2", "b1", "s1", "t1"]
 
     async def ended():
         turn, said = relay.Turn(3), []
@@ -945,38 +965,40 @@ def test_the_turn_goes_round_the_lines_and_the_longest_lines_newest_gives_way():
         b, c = await come(turn, said, ("b1", "b"), ("c1", "c"))
         b.cancel()  # as it waits: out of its line, so one more is held
         d, = await come(turn, said, ("d1", "d"))
-        assert said == [] and [whose for _, whose in turn.lines] == ["c", "d"]
+        assert said == [] and list(turn.lines) == ["c", "d"]
         turn.give()
         c.cancel()  # as the turn is given to it: given on
         e, = await come(turn, said, ("e1", "e"))
-        assert said == ["d1"] and [whose for _, whose in turn.lines] == ["e"]
+        assert said == ["d1"] and list(turn.lines) == ["e"]
         e.cancel()
         assert await given(turn, said) == [] and not turn.taken
+
     async def own():
         """The relay's own line, where it makes vectors (relay.OWN), is one of the most held
         and never the one that gives way."""
         turn, said = relay.Turn(3), []
-        await come(turn, said, ("a1", "a"), ("v1", relay.OWN, True), ("b1", "b"))
+        await come(turn, said, ("a1", "a"), ("v1", relay.OWN), ("b1", "b"))
         for one, refused in ((("c1", "c"), "c1"),  # each line one: the last in turn but the own
-                             (("v2", relay.OWN, True), "b1")):  # it came, the last other gives
+                             (("v2", relay.OWN), "b1")):  # it came, the last other gives way
             await come(turn, said, one)
             assert said.pop() == f"{refused} refused" and said == ["a1"], one
         assert await given(turn, said) == ["v1", "v2"]
-    for scene in (round_the_lines, one_more, ended, own):
+    for scene in (round_the_lines, weighed, one_more, ended, own):
         asyncio.run(scene())
 
 
-def test_the_asks_turn_is_shared_by_address_and_an_identity_with_a_stake_is_refused_last(
+def test_the_asks_turn_is_shared_by_address_and_a_stake_weighs_its_address_line_more(
         tmp_path, monkeypatch, turn, ann, bob, carl, dave):
     """The relay held ASKS asks whoever sent them and refused the one that came next, so a few
     addresses asking faster than the turn answers held them all, and another's ask was held
     only as often as one was free. An ask now waits in its address's line and the turn goes
     round the lines (relay.Turn; OVERVIEW.md, "What the relay takes"): with ASKS held, one more
-    and the newest of the address with the most waiting is refused (rate-limited:), of
-    addresses with as many the one whose turn comes last. An ask signed by an identity with
-    a stake waits in that identity's line, wherever it is sent from, and is refused after a
-    free line's as long; a free key's signed ask is its address's. An ask the store keeps,
-    sent again, is a duplicate as any event: it waits for no turn."""
+    and the newest of the address with the most waiting for its weight is refused
+    (rate-limited:), of addresses with as much the one whose turn comes last. An ask signed by
+    an identity with a stake weighs its address's line its stake's share more, where it had a
+    line of its own, so a stake split over many keys held a line each; a free key's signed ask
+    weighs nothing more. An ask the store keeps, sent again, is a duplicate as any event: it
+    waits for no turn."""
     monkeypatch.setattr(relay, "ASKS", 4)
     served = relay.Relay(tmp_path / "events.db", VOUCH.secret)
     ask = server.calls(served)["ask"]
@@ -1020,18 +1042,18 @@ def test_the_asks_turn_is_shared_by_address_and_an_identity_with_a_stake_is_refu
         a0, a1, a2, a3 = come("203.0.113.1", *(ask(text=f"a{n}") for n in range(4)))
         while not turn.reading.is_set():  # a0 in its turn, three of its address waiting
             await asyncio.sleep(0.01)
-        b0, = come("203.0.113.2", ask(text="b0"))
+        by_bob, = come("203.0.113.2", served.publish(staked))  # bob's stake, a half
         assert await settled(a3) == [True] and a3.result() == why  # the longest line's newest
-        b1, by_carl = come("203.0.113.2", ask(text="b1"), served.publish(free))
-        assert await settled(b1, by_carl) == [True, True]  # as long as a's, its turn after
-        assert b1.result() == why and by_carl.result() == (False, why)
-        by_bob, = come("203.0.113.2", served.publish(staked))  # his own line, not his address's
+        b0, = come("203.0.113.2", ask(text="b0"))  # 2 for 1.5 holds where a's 2 for 1 gives way
         assert await settled(a2) == [True] and a2.result() == why
-        c0, = come("203.0.113.3", ask(text="c0"))  # each line one: the last in turn, its own
+        b1, by_carl = come("203.0.113.2", ask(text="b1"), served.publish(free))
+        assert await settled(b1, by_carl) == [True, True]  # 3 for 1.5, a free key's no more
+        assert b1.result() == why and by_carl.result() == (False, why)
+        by_dave, = come("203.0.113.3", served.publish(last))  # his 1 for 1.5 held, and the
+        assert await settled(b0) == [True] and b0.result() == why  # newest of 2 for 1.5 gives way
+        c0, = come("203.0.113.4", ask(text="c0"))  # of the lines of 1 for 1, the last in turn
         assert await settled(c0) == [True] and c0.result() == why
-        by_dave, = come("203.0.113.3", served.publish(last))  # a free line's, the last in turn
-        assert await settled(b0) == [True] and b0.result() == why
-        again, kept = come("203.0.113.3", served.publish(old), served.publish(note))
+        again, kept = come("203.0.113.4", served.publish(old), served.publish(note))
         assert await settled(again, kept) == [True, True]  # neither waits for a turn
         assert again.result() == (True, "duplicate: already have this event")
         assert kept.result() == (True, "")

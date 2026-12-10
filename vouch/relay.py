@@ -64,9 +64,10 @@ TRY_AGAIN = 1013  # the close code of a WebSocket that gave its place up: RFC 64
 # "Try Again Later"
 ASKS = 12  # asks the relay holds at once, every address's together, one in its turn and the rest
 # waiting for it, each in its address's line (Turn), and a version waiting for its vector in the
-# relay's own (OWN): an address's first is answered within 12 turns, 11 asks' and at most one
+# relay's own (OWN): an address's first is answered within 12 turns, 11 asks', at most one
 # version's, whose 512 tokens the model reads in about ten times an ask's 128 (near.ASK), and
-# the 10 calls one address has answered at once, each an ask, fit while no other address asks
+# one more for each line an identity with a stake waits in (Turn.weight); the 10 calls one
+# address has answered at once, each an ask, fit while no other address asks
 OWN = object()  # whose line that is
 client = contextvars.ContextVar("client", default=None)  # the address being served (address()),
 # set as its WebSocket or HTTP call comes in; None is this process's own caller, not bounded
@@ -160,60 +161,84 @@ class Held:
             del self.now[address]
 
 
+class Line(collections.deque):
+    """Those waiting in one line of the turn, the first to come first, each (its future, the
+    identity that signed it and its stake's share, or None and 0), and its credit: the turns
+    left of its weight this round (Turn.give)."""
+    credit = 0
+
+
 class Turn:
-    """One turn, shared by fair queuing (Nagle, RFC 970, as Linux's sfq): whoever waits for it
-    waits in a line, its address's or, an identity with a stake, its own, and the turn goes
-    round the lines, to the first of each, a new line last. The turn and the lines hold most
-    at once: one more, and the newest of the longest line is refused, "the one that would be
-    transmitted last"; of lines as long a free one before an identity's, then the one whose
-    turn comes last. The relay's own line (OWN) is one of them, its version waiting for its
-    vector one of the most held, and never the one refused."""
+    """One turn, shared by weighted fair queuing (Nagle, RFC 970, as Linux's sfq, weighted by
+    deficit round robin, Shreedhar and Varghese's, as Linux's drr): whoever waits for it waits
+    in its address's line, and the turn goes round the lines, to the first of each, a new line
+    last, each taking as many turns a round as it weighs (weight): one, and an identity with a
+    stake waiting in it its stake's share of all staked. The turn and the lines hold most at
+    once: one more, and the newest of the line with the most waiting for its weight is refused,
+    "the one that would be transmitted last"; of lines as much, the one whose turn comes last.
+    The relay's own line (OWN) is one of them, its version waiting for its vector one of the
+    most held, and never the one refused."""
     def __init__(self, most):
         self.most, self.taken = most, False
-        self.lines = {}  # (whether an identity's, whose) to those waiting, the first to come
-        # first, in the order the turn goes round them
+        self.lines = collections.OrderedDict()  # whose to its Line, in the order the turn goes
+        # round them
 
-    async def take(self, whose, last=False):
-        """Waits for the turn in whose line, an identity with a stake's when last, till give
-        hands it on; Refused when it gives way to one more."""
+    def weight(self, whose):
+        """A line's: one, and each identity with a stake its share, spread over its asks
+        waiting: so the stakes together weigh one line more, as the reserve is one address's
+        (RESERVE), and a stake split over many keys or addresses weighs what it does whole."""
+        staked = [(who, share) for _, who, share in self.lines[whose] if share]
+        waiting = staked and collections.Counter(
+            who for line in self.lines.values() for _, who, _ in line)
+        return 1 + sum(share / waiting[who] for who, share in staked)
+
+    async def take(self, whose, staker=(None, 0)):
+        """Waits for the turn in whose line, signed by staker, an identity and its stake's
+        share, till give hands it on; Refused when it gives way to one more."""
         if not self.taken:
             self.taken = True
             return
-        key, mine = (last, whose), asyncio.get_running_loop().create_future()
-        self.lines.setdefault(key, collections.deque()).append(mine)
-        if 1 + sum(map(len, self.lines.values())) > self.most and (longest := max(
-                (k for k in reversed(self.lines) if k[1] is not OWN), default=None,
-                key=lambda k: (len(self.lines[k]), not k[0]))):
-            self.leave(longest, self.lines[longest][-1]).set_exception(Refused(
+        mine = (asyncio.get_running_loop().create_future(), *staker)
+        self.lines.setdefault(whose, Line()).append(mine)
+        if 1 + sum(map(len, self.lines.values())) > self.most and (most := max(
+                (k for k in reversed(self.lines) if k is not OWN), default=OWN,
+                key=lambda k: len(self.lines[k]) / self.weight(k))) is not OWN:
+            self.leave(most, self.lines[most][-1])[0].set_exception(Refused(
                 f"rate-limited: Vouch holds {self.most} asks at once, answered one at a time,"
                 " and whoever has the most waiting gives up its newest: again once one is"
                 " answered"))
         try:
-            await asyncio.shield(mine)  # so one ended as it waits is still in its line, or out
+            await asyncio.shield(mine[0])  # so one ended as it waits is still in its line, or out
         except asyncio.CancelledError:
-            if not mine.done():
-                self.leave(key, mine)
-            elif not mine.exception():  # given the turn meanwhile
+            if not mine[0].done():
+                self.leave(whose, mine)
+            elif not mine[0].exception():  # given the turn meanwhile
                 self.give()
             raise
 
-    def leave(self, key, waiter):
+    def leave(self, whose, waiter):
         """A waiter out of its line, an empty line gone: the waiter."""
-        self.lines[key].remove(waiter)
-        if not self.lines[key]:
-            del self.lines[key]
+        self.lines[whose].remove(waiter)
+        if not self.lines[whose]:
+            del self.lines[whose]
         return waiter
 
     def give(self):
-        """The turn given on, to the first of the line whose it is next, which goes behind the
-        others; free when none waits."""
+        """The turn given on, to the first of the line whose it is next, which keeps it while
+        its credit holds a turn, a round beginning with its weight more, and then goes behind
+        the others; free when none waits."""
         if not self.lines:
             self.taken = False
             return
-        line = self.lines.pop(key := next(iter(self.lines)))
-        line.popleft().set_result(None)
-        if line:
-            self.lines[key] = line
+        whose, line = next(iter(self.lines.items()))
+        if line.credit < 1:
+            line.credit += self.weight(whose)
+        line.credit -= 1
+        line.popleft()[0].set_result(None)
+        if not line:
+            del self.lines[whose]
+        elif line.credit < 1:
+            self.lines.move_to_end(whose)
 
 
 def again(why, wait=1):
@@ -344,11 +369,11 @@ class Relay:
                 f" address's events together, {round(60 / self.growth.every)} back each"
                 f" minute, and {last}: again in {math.ceil(wait)} s")
 
-    async def turn(self, line, fn, *args):
+    async def turn(self, line, fn, *args, staker=(None, 0)):
         """fn(*args) on a thread in the asks' turn, waited for in the line of the address
-        served, or of line, an identity with a stake or the relay's own (OWN), when given;
-        Refused when it gives way to one more (Turn)."""
-        await self.asks.take(line or client.get(), bool(line))
+        served, or of line, the relay's own (OWN), when given, signed by staker, an identity
+        and its stake's share (Turn.weight); Refused when it gives way to one more."""
+        await self.asks.take(line or client.get(), staker)
         try:
             return await anyio.to_thread.run_sync(fn, *args, limiter=self.thread)
         finally:
@@ -439,17 +464,18 @@ class Relay:
         """(ok, message) for an event, as its OK says; a new one pushed to each subscription it
         matches, and an ask's answer after it. Each takes of its address's events by its
         size (events). An ask is matched, then kept with its answer, in its turn, waited for
-        in its identity's line when that has a stake; one the store keeps already is a
-        duplicate, as any event, and waits for none, whoever sends it again."""
+        in its address's line, which its identity's stake weighs more; one the store keeps
+        already is a duplicate, as any event, and waits for none, whoever sends it again."""
         n = events(e)
         if wait := self.writes.take(client.get(), n=n):
             return False, self.writes.why(wait, n, f"{EVENT} bytes")
         ask = isinstance(e, dict) and e.get("kind") == 1 and not nostr.problem(e) and kb.is_ask(e)
-        kept, staked = await self.read(lambda c: (
-            store.has(c, e["id"]), store.staked(c, e["pubkey"]))) if ask else (False, False)
+        kept, share = await self.read(lambda c: (
+            store.has(c, e["id"]), store.share(c, e["pubkey"]))) if ask else (False, 0)
         try:
             ok, why, made = await (
-                self.turn(staked and e["pubkey"], self._accept, e, True) if ask and not kept
+                self.turn(None, self._accept, e, True, staker=(e["pubkey"], share))
+                if ask and not kept
                 else anyio.to_thread.run_sync(self._accept, e))
         except Refused as refused:
             return False, str(refused)

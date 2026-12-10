@@ -141,7 +141,7 @@ bounds (`limitation`) and a refusal says why by NIP-01's prefix.
 | A filter's tag | `#` and one letter, a to z or A to Z | `nostr.letter` | `CLOSED` `invalid:` | NIP-01 |
 | Words | a search or an ask matched on 1,024 different ones, stop words aside, each read once | `store.MAX_WORDS` | `invalid:`, the ask not kept | Lucene's `maxClauseCount` |
 | An ask's tokens | the model reads its first 128, sought in its first 2,048 characters, and a version's first 512 | `near.ASK`, `near.SPAN` | read no further | |
-| Asks held | 12, every address's together, a version waiting for its vector one of them, one matched at a time on 2 CPUs | `relay.ASKS`, `near.THREADS` | `rate-limited:`, HTTP 429 | RFC 970's fair queuing |
+| Asks held | 12, every address's together, a version waiting for its vector one of them, one matched at a time on 2 CPUs; an address's line weighs 1 and its staked identities' shares | `relay.ASKS`, `near.THREADS` | `rate-limited:`, HTTP 429 | RFC 970's fair queuing, weighted by deficit round robin (Linux's drr) |
 | Writes | an address's bucket of 30 events, one back a minute; an event takes one for each 4 KB | `relay.WRITES`, `relay.EVENT` | `rate-limited:`, how many it takes, the seconds till | a token bucket |
 | Growth | the relay's own bucket of its store's file's growth: 12 MB, 400 KB back a minute | `relay.GROWTH` | `rate-limited:`, the seconds till | nginx's example, a server's beside an address's |
 | Reserve | the last 1.2 MB of it, for identities with a stake, each its stake's share wherever it sends from | `relay.RESERVE` | a free key's `rate-limited:`, and one past its share | PostgreSQL's `superuser_reserved_connections`; Agave's stake-weighted QoS, a peer's capacity times its stake over all staked |
@@ -180,11 +180,14 @@ bounds (`limitation`) and a refusal says why by NIP-01's prefix.
   holding one each end no one's. With the 100 calls held, the one longest waiting on its client gives way (its body not come,
   HTTP 408; its answer not taken, closed); one the relay is making never does, nor
   a WebSocket it is making something for.
-- **The asks' turn** goes round the lines, an address's or a staked identity's own wherever it
-  sends from, to the first of each, a new line last. With 12 held the newest of the longest line
-  is refused, a free one's before a staked one's, then the one whose turn comes last. A signed
-  ask kept already is a duplicate and waits for none. The relay's own line, a version waiting
-  for its vector, is one of the 12 and never refused.
+- **The asks' turn** goes round the addresses' lines, to the first of each, a new line last,
+  each taking as many turns a round as it weighs (`Turn.weight`): one, and each identity with a
+  stake whose ask waits in it its stake's share of all staked, spread over its asks waiting.
+  The stakes together weigh one line more, as the reserve is one address's, and a stake split
+  over many keys or addresses weighs what it does whole. With 12 held the newest of the line
+  with the most waiting for its weight is refused, of lines as much the one whose turn comes
+  last. A signed ask kept already is a duplicate and waits for none. The relay's own line, a
+  version waiting for its vector, is one of the 12 and never refused.
 - **An ask** is matched on a read, so the model holds no write: the topics' index, then of the
   30 best by words (`kb.CONSIDERED`) those whose vector is kept weighed by meaning, the model
   embedding the ask alone. A version's vector is made as its topic comes to show it, the longest
