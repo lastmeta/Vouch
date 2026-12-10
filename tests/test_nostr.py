@@ -4,6 +4,7 @@ and a Base address."""
 import csv
 import hashlib
 import json
+import random
 import stat
 from pathlib import Path
 
@@ -74,6 +75,26 @@ def test_npub_and_note_are_bech32_as_nip19s_examples():
     assert nostr.decode("nostr:" + nostr.note("cd" * 32)) == {"type": "note", "id": "cd" * 32}
     with pytest.raises(ValueError, match="bad checksum"):
         nostr.decode("npub10elfcs4fr0l0r8af98jlmgdh9c8tcxjvz9qkw038js35mp4dma8qzvjptq")
+
+
+def test_bech32s_checksum_is_bip173s_generator_loop():
+    def loop(values):  # BIP-173's reference polymod, a generator a bit of each symbol's top
+        chk = 1
+        for v in values:
+            top = chk >> 25
+            chk = (chk & 0x1FFFFFF) << 5 ^ v
+            for i, g in enumerate((0x3B6A57B2, 0x26508E6D, 0x1EA119FA, 0x3D4233DD, 0x2A1462B3)):
+                chk ^= g if (top >> i) & 1 else 0
+        return chk
+    rng = random.Random(173)
+    for _ in range(300):
+        values = [rng.randrange(32) for _ in range(rng.randrange(120))]
+        assert nostr._polymod(values) == loop(values)
+    name = nostr.npub("ab" * 32)
+    for at in range(5, len(name)):
+        wrong = name[:at] + nostr.CHARSET[(nostr.CHARSET.index(name[at]) + 1) % 32] + name[at + 1:]
+        with pytest.raises(ValueError, match="bad checksum"):
+            nostr.decode(wrong)
 
 
 def test_an_naddr_holds_the_topic_its_author_and_kind():

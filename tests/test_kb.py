@@ -260,7 +260,7 @@ def test_a_topics_read_answers_a_page_of_its_versions_and_one_of_its_comments(
     plan = [r["detail"] for r in c.execute(f"explain query plan {found}")]
     assert len(plan) == 1 and "USING COVERING INDEX events_topic" in plan[0], plan
     assert lines[0] == {
-        "id": a["id"], "author": ann.pubkey, "npub": nostr.npub(ann.pubkey), "created_at": T,
+        "id": a["id"], "author": ann.pubkey, "created_at": T,
         "title": "hinge-pins", "summary": "", "current": False, "plus": 0, "shares": 0,
         "fork": None, "defer": None}
     assert [(x["current"], x["summary"]) for x in lines[1:]] == [

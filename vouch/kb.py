@@ -201,8 +201,7 @@ def topic(c, name, cursor="", most=math.inf):
     shares = store.backed(c, d)
     return {"topic": d, "shown": {**card(now), "event": now, "plus": plus,
                                   "shares": shares.get(now["id"], 0)},
-            "versions": [{"id": v["id"], "author": pubkey, "npub": nostr.npub(pubkey),
-                          "created_at": v["created_at"],
+            "versions": [{"id": v["id"], "author": pubkey, "created_at": v["created_at"],
                           "title": listed(nostr.tag(head, "title") or d),
                           "summary": listed(nostr.tag(head, "summary") or ""),
                           "current": bool(v["current"]),

@@ -184,8 +184,7 @@ def test_a_topic_is_answered_a_page_of_its_versions_and_one_of_its_comments(
     first = api.ok("topic", name="hinge-pins")
     assert first == api.api("topic", {"name": "hinge-pins"})[1] and first["next"] == got[0][2]
     assert first["versions"][0] == {
-        "id": v[0], "author": fat[0]["pubkey"], "npub": nostr.npub(fat[0]["pubkey"]),
-        "created_at": at, "title": "hinge-pins", "summary": long[:192] + "...", "current": True,
+        "id": v[0], "author": fat[0]["pubkey"], "created_at": at, "title": "hinge-pins", "summary": long[:192] + "...", "current": True,
         "plus": 0, "shares": 0, "fork": None, "defer": None}
     assert api.api("topic", {"name": "hinge-pins", "cursor": "ab" * 32}) == (404, {
         "error": f"no event {'ab' * 32}: a cursor is an answer's next"})

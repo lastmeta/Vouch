@@ -4,6 +4,8 @@ import hashlib
 import json
 import re
 import time
+from functools import reduce
+from operator import xor
 
 from coincurve import PrivateKey, PublicKeyXOnly
 
@@ -224,13 +226,15 @@ def matches(e, f, tags=None):
 CHARSET = "qpzry9x8gf2tvdw0s3jn54khce6mua7l"
 
 
+_GEN = (0x3B6A57B2, 0x26508E6D, 0x1EA119FA, 0x3D4233DD, 0x2A1462B3)
+# the generators' XOR for each value of the checksum's top five bits: one lookup a symbol
+_TOP = [reduce(xor, (g for i, g in enumerate(_GEN) if t >> i & 1), 0) for t in range(32)]
+
+
 def _polymod(values):
     chk = 1
     for v in values:
-        top = chk >> 25
-        chk = (chk & 0x1FFFFFF) << 5 ^ v
-        for i, g in enumerate((0x3B6A57B2, 0x26508E6D, 0x1EA119FA, 0x3D4233DD, 0x2A1462B3)):
-            chk ^= g if (top >> i) & 1 else 0
+        chk = (chk & 0x1FFFFFF) << 5 ^ v ^ _TOP[chk >> 25]
     return chk
 
 
