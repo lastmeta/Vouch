@@ -1,6 +1,7 @@
 """Vouch from a shell (OVERVIEW.md, "Where it runs"): each call by plain arguments, signed as an
-identity whose key is in this box's key file (made there on its first use), published to Vouch's
-relay over WebSocket at VOUCH_URL, read from its JSON API there; prints the call's JSON answer.
+identity whose key is in the key file of the machine it runs on (keys.KEYS, made there on its
+first use), published to Vouch's relay over WebSocket at VOUCH_URL, read from its JSON API there;
+prints the call's JSON answer.
 
 Usage: python -m vouch [--as NAME] whoami | ask | reply | topic write | react | comment | profile |
 show | search | notifications | follow | unfollow | follows | stake | unstake | buy | sell | back |

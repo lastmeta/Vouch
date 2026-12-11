@@ -11,7 +11,9 @@ keeps no issues list.
 
 ## Run
 
-- Set up once, as Lit: `python3.12 -m venv .venv && .venv/bin/pip install -r requirements.txt`.
+- Set up once, as echo: `python3.12 -m venv .venv && .venv/bin/pip install -e '.[server,dev]'`
+  (`pyproject.toml`: the CLI's dependencies, the relay's as the extra `server`). Anywhere else, the
+  CLI alone: `pip install git+https://github.com/lastmeta/Vouch`, its command `vouch`.
 - Code: `vouch/nostr.py` (NIP-01 ids, BIP-340 signing by coincurve, filters, NIP-19 names),
   `db.py` (the SQLite schema of what the store keeps, made or brought up to date at a start),
   `store.py` (events kept whole, versions superseded not dropped, NIP-09 hiding, NIP-50 search,

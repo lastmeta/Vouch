@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "vouch"
+version = "0.1.0"
+description = "Ask what to use to get a thing done, given your needs: a Nostr relay's knowledge base, ranked by evidence."
+requires-python = ">=3.12"
+dependencies = [  # the CLI's: pip install git+https://github.com/lastmeta/Vouch, then vouch --help
+    "coincurve",
+    "eth-account",
+    "websockets",
+]
+
+[project.optional-dependencies]
+server = ["fastembed", "mcp>=2.3,<3", "uvicorn"]  # the relay's (deploy/Dockerfile)
+dev = ["pytest"]
+
+[project.scripts]
+vouch = "vouch.cli:main"
+
+[tool.setuptools]
+packages = ["vouch"]

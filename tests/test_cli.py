@@ -2,12 +2,21 @@
 key from the box's key file (made on first use), published to the relay over WebSocket. Vouch
 served for real, on a free port."""
 import json
+import subprocess
+import sys
 import time
+import tomllib
+from importlib import metadata
+from pathlib import Path
 
 import pytest
+from packaging.requirements import Requirement
+from packaging.utils import canonicalize_name
 
 from vouch import cli, keys, nostr
 from conftest import VOUCH
+
+ROOT = Path(__file__).parent.parent
 
 
 @pytest.fixture
@@ -244,3 +253,48 @@ def test_a_key_line_ended_by_spaces_or_crlf_is_read_as_its_key(keyfile):
     keyfile.write_text("VOUCH_KEY_ANN=0x" + "11" * 32 + " \r\n")
     assert keys.secret("ann") == "0x" + "11" * 32
     assert keyfile.read_text().count("VOUCH_KEY_ANN") == 1
+
+
+def importing(allowed, *modules):
+    """What a fresh interpreter says importing the modules (this checkout's) with no distribution
+    installed but those allowed, as pip installing those alone leaves it: nothing when it can."""
+    code = f"""import importlib, re, sys
+from importlib import metadata
+allowed = {sorted(allowed)!r} + ["vouch"]
+barred = {{top for top, ds in metadata.packages_distributions().items()
+          if not any(re.sub(r"[-_.]+", "-", d).lower() in allowed for d in ds)}}
+class Barred:
+    def find_spec(self, name, path=None, target=None):
+        if name.split(".")[0] in barred:
+            raise ModuleNotFoundError(f"No module named {{name!r}}", name=name)
+sys.meta_path.insert(0, Barred())
+for m in {modules!r}: importlib.import_module(m)"""
+    ran = subprocess.run([sys.executable, "-c", code], cwd=ROOT, capture_output=True, text=True)
+    return ran.stderr.strip().splitlines()[-1:] if ran.returncode else []
+
+
+def needs(requirements):
+    """Each distribution pip installs for the requirements: theirs, and their requirements'."""
+    seen, todo = set(), [Requirement(r) for r in requirements]
+    while todo:
+        r = todo.pop()
+        if (name := canonicalize_name(r.name)) in seen:
+            continue
+        seen.add(name)
+        for s in map(Requirement, metadata.requires(name) or ()):
+            if not s.marker or any(s.marker.evaluate({"extra": e}) for e in {"", *r.extras}):
+                todo.append(s)
+    return seen
+
+
+def test_pip_installs_the_cli_anywhere_with_only_what_it_imports_and_the_relay_by_its_extra():
+    """pyproject.toml is what pip installs from the public repo (pip install
+    git+https://github.com/lastmeta/Vouch): the command vouch, the CLI, which imports with its
+    dependencies alone, none of the relay's; with the extra server, the relay too."""
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]
+    assert project["scripts"] == {"vouch": "vouch.cli:main"}
+    cli = needs(project["dependencies"])
+    assert importing(cli, "vouch.cli") == []
+    assert importing(cli, "vouch.server") == ["ModuleNotFoundError: No module named 'mcp'"]
+    server = needs(project["dependencies"] + project["optional-dependencies"]["server"])
+    assert importing(server, "vouch.server", "vouch.near", "vouch.admin") == []

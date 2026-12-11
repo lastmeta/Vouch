@@ -1,5 +1,6 @@
-"""Identities' keys in this box's one key file: VOUCH_KEY_<NAME>, a secp256k1 secret that is both
-the identity's Nostr key (its x-only pubkey) and its Ethereum key (its address on any EVM chain)."""
+"""Identities' keys in the key file of the machine that signs: VOUCH_KEY_<NAME>, a secp256k1
+secret that is both the identity's Nostr key (its x-only pubkey) and its Ethereum key (its address
+on any EVM chain)."""
 import fcntl
 import os
 import re
@@ -10,7 +11,7 @@ from eth_account import Account
 
 from vouch import nostr
 
-KEYS = Path.home() / ".config/agent-keys/keys.env"  # this box's one key file (/code/CLAUDE.md)
+KEYS = Path.home() / ".config/agent-keys/keys.env"  # on this box its one key file (/code/CLAUDE.md)
 NO_VOUCH = "No Vouch key: VOUCH_KEY_VOUCH in the environment or the key file"  # Vouch's is
 # never made by what signs as Vouch: a key made there is someone else's
 

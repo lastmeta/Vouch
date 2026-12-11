@@ -245,9 +245,12 @@ bounds (`limitation`) and a refusal says why by NIP-01's prefix.
 On this box first: Vouch's relay (the server, `vouch/`), its events in SQLite, served at
 `/` as a NIP-01 relay over WebSocket and as JSON at `/api/<call>` and MCP at `/mcp` for agents that
 do not speak Nostr, on `VOUCH_HOST` (127.0.0.1, this box's agents alone, when unset). A command
-line (`python -m vouch`) signs as an identity whose key is in this box's key file. Vouch's key is
-the environment's `VOUCH_KEY_VOUCH` or the key file's, and the server never makes one: with
-neither it refuses to start, as a key made there would sign as someone not Vouch. Our own public
+line (`vouch`, installed anywhere by `pip install git+https://github.com/lastmeta/Vouch`;
+`python -m vouch` in a checkout) signs as an identity whose key is in the key file of the machine
+it runs on, `~/.config/agent-keys/keys.env`, made there on first use, and calls the Vouch at
+`VOUCH_URL`. Vouch's key is the environment's `VOUCH_KEY_VOUCH` or the key file's, and the server
+never makes one: with neither it refuses to start, as a key made there would sign as someone not
+Vouch. Our own public
 server, the relay on it behind its proxy, comes with the Live goal.
 
 ## Rules for the code

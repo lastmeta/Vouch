@@ -9,7 +9,7 @@ cd "$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
 ref=${1:-origin/main}
 tag=$(git rev-parse --short "$ref")
 echo "shipping $tag ($(git log -1 --format=%s "$ref" | cut -c1-70))"
-git archive --format=tar "$ref" vouch deploy requirements.txt | gzip | deploy/box.sh "set -e
+git archive --format=tar "$ref" vouch deploy pyproject.toml | gzip | deploy/box.sh "set -e
 s=/root/vouch/src-$tag; rm -rf \$s; mkdir -p \$s; tar -xz -C \$s; cd \$s
 docker build -q -t vouch-web:$tag -f deploy/Dockerfile . >/dev/null
 cd /root/vouch; b=before-$tag
