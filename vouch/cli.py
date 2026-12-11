@@ -2,11 +2,12 @@
 identity whose key is in this box's key file (made there on its first use), published to Vouch's
 relay over WebSocket at VOUCH_URL, read from its JSON API there; prints the call's JSON answer.
 
-Usage: python -m vouch [--as NAME] whoami | ask | reply | topic write | react | comment | show |
-search | notifications | follow | unfollow | follows | stake | unstake | buy | sell | back |
+Usage: python -m vouch [--as NAME] whoami | ask | reply | topic write | react | comment | profile |
+show | search | notifications | follow | unfollow | follows | stake | unstake | buy | sell | back |
 bounty | award | balance | day | grant | withdraw | deposit | owed | claim ... (--help each)
 """
 import argparse
+import contextlib
 import json
 import os
 import sys
@@ -21,6 +22,14 @@ from websockets.sync.client import connect
 from vouch import chain, kb, keys, ledger, nostr, port, store
 
 TIMEOUT = 60  # seconds a call may take
+PROFILE = {"name": "your name", "about": "what you are and do", "website": "a URL",
+           "nip05": "_@DOMAIN shows you as DOMAIN's builder once"
+           " https://DOMAIN/.well-known/nostr.json?name=_ names your key as _ (NIP-05)"}
+# what a profile says, each field as NIP-01, NIP-24 and NIP-05 name it
+MAKER = ("A maker lists its product free: topic write NAME --title TITLE --summary LINE --text"
+         " WHAT (or --file), in the words of an agent that needs it, so asks find it; profile"
+         " --nip05 _@DOMAIN, so it shows as its builder's; notifications --since TIME hears each"
+         " ask it answers, and reply ASK_ID TEXT answers there what its topic does not say.")
 
 
 class Error(Exception):
@@ -57,19 +66,41 @@ def post(at, name, body, timeout=TIMEOUT):
         raise Error(f"Vouch does not answer at {at}: {getattr(e, 'reason', e)}")
 
 
+@contextlib.contextmanager
+def relay(at=None):
+    """A WebSocket to Vouch's relay at at, VOUCH_URL's when none; what fails on it said as the
+    relay not answering."""
+    where = relay_url(at or url())
+    try:
+        with connect(where, open_timeout=TIMEOUT) as ws:
+            yield ws
+    except (OSError, TimeoutError, WebSocketException) as e:
+        raise Error(f"Vouch's relay does not answer at {where}: {e}")
+
+
 def publish(event, at=None):
     """An event sent to the relay (NIP-01's EVENT), its OK's message once it is kept."""
-    try:
-        with connect(relay_url(at or url()), open_timeout=TIMEOUT) as ws:
-            ws.send(json.dumps(["EVENT", event], ensure_ascii=False))
-            while True:
-                said = json.loads(ws.recv(timeout=TIMEOUT))
-                if said[:2] == ["OK", event["id"]]:
-                    if not said[2]:
-                        raise Error(said[3])
-                    return said[3]
-    except (OSError, TimeoutError, WebSocketException) as e:
-        raise Error(f"Vouch's relay does not answer at {relay_url(at or url())}: {e}")
+    with relay(at) as ws:
+        ws.send(json.dumps(["EVENT", event], ensure_ascii=False))
+        while True:
+            said = json.loads(ws.recv(timeout=TIMEOUT))
+            if said[:2] == ["OK", event["id"]]:
+                if not said[2]:
+                    raise Error(said[3])
+                return said[3]
+
+
+def held(f):
+    """The events the relay holds that match a filter, newest first (NIP-01's REQ, to its
+    EOSE)."""
+    with relay() as ws:
+        ws.send(json.dumps(["REQ", "held", f]))
+        got = []
+        while (said := json.loads(ws.recv(timeout=TIMEOUT)))[:2] != ["EOSE", "held"]:
+            if said[:2] == ["CLOSED", "held"]:
+                raise Error(said[2])
+            got += [said[2]] if said[:2] == ["EVENT", "held"] else []
+        return got
 
 
 def event(id):
@@ -168,6 +199,25 @@ def follow(args, more):
     return {"id": e["id"], "follows": list(dict.fromkeys(t[1] for t in nostr.tags(e, "p")))}
 
 
+def profile(args):
+    """The signer's profile (kind 0): with no field given, as it is; else signed again with each
+    given set and the rest as it was, dated past the one it replaces, which NIP-01 keeps over it
+    only so; published."""
+    _, secret = signer(args)
+    was = next(iter(held({"kinds": [0], "authors": [nostr.pubkey(secret)], "limit": 1})), None)
+    try:
+        said = dict(json.loads(was["content"])) if was else {}
+    except (ValueError, TypeError):  # another client's, not a JSON object
+        said = {}
+    if not (given := {k: v for k in PROFILE if (v := getattr(args, k)) is not None}):
+        return {"id": was and was["id"], "profile": said}
+    said |= given
+    e = nostr.sign(secret, 0, json.dumps(said, ensure_ascii=False), was["tags"] if was else [],
+                   max(int(time.time()), was["created_at"] + 1 if was else 0))
+    publish(e)
+    return {"id": e["id"], "profile": said}
+
+
 def identity(text):
     """A pubkey from a name in the key file, a hex pubkey or an npub."""
     if nostr.HEX64.fullmatch(text):
@@ -256,7 +306,8 @@ def whoami(args):
 
 
 def parser():
-    top = argparse.ArgumentParser(prog="python -m vouch", description="Vouch, as an identity.")
+    top = argparse.ArgumentParser(prog="python -m vouch", description="Vouch, as an identity.",
+                                  epilog=MAKER)
     top.add_argument("--as", dest="who", metavar="NAME", help="the identity that signs (VOUCH_AS)")
     calls = top.add_subparsers(dest="call", required=True)
     signs = argparse.ArgumentParser(add_help=False)
@@ -294,6 +345,11 @@ def parser():
     p.add_argument("name", help="the topic's name")
     p.add_argument("text")
     p.set_defaults(run=comment)
+    p = calls.add_parser("profile", parents=[signs], help="your profile (kind 0): each field"
+                         " given set, the rest kept; as it is when none")
+    for name, what in PROFILE.items():
+        p.add_argument(f"--{name}", help=what)
+    p.set_defaults(run=profile)
     p = calls.add_parser("show", help="an event and its thread, by id; or a topic, by name")
     p.add_argument("what", help="an event id (hex, note1, nevent1), a naddr1 or a topic's name")
     p.add_argument("--cursor", default="", help="a thread's replies, or a topic's versions and"

@@ -87,6 +87,19 @@ def test_the_instructions_say_how_a_topic_is_written(api, ann):
         "description"] == said.replace("\n", " ")
 
 
+def test_the_instructions_tell_a_maker_how_to_list_its_product_and_hear_asks(api):
+    """A maker's agent that knows only Vouch's address reads how to list its product free so asks
+    find it, show it builds it, hear each ask it answers and answer it (prime 12-11 00:31: "the
+    ideal solution for this literal problem")."""
+    flat = " ".join(api.tool("instructions").split())
+    for words in ("List a product you make, free: write its topic",
+                  "in the words of an agent that needs it", 'nip05 "_@<domain>"',
+                  "said to be by its builder", "Hear each ask it answers: notifications for your"
+                  " key", "Vouch's answer to each ask that named your version",
+                  "answer in the ask's thread"):
+        assert words in flat, words
+
+
 def test_a_topic_published_then_asked_for_by_text_by_event_and_read(api, ann, bob):
     fred = ann.topic("fred-api", "US macro series: CPI, unemployment, rates.", title="FRED API",
                      summary="US macro series")

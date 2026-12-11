@@ -112,6 +112,40 @@ def test_a_maker_hears_each_ask_its_topic_answers_and_each_reply_to_it(run, keyf
         0, {"identity": bob["pubkey"], "events": []})
 
 
+def test_a_maker_shows_it_builds_its_product_by_its_profile(run, vouch):
+    """profile: the signer's profile (kind 0) signed again with each field given set and the rest
+    as it was, dated past the one it replaces, or with none given read; its nip05 _@domain is how
+    a builder shows."""
+    code, named = run("--as", "ann", "profile", "--name", "Ann's API", "--nip05", "_@ann.example")
+    assert code == 0 and named["profile"] == {"name": "Ann's API", "nip05": "_@ann.example"}
+    code, more = run("--as", "ann", "profile", "--about", "US macro series", "--website",
+                     "https://ann.example")
+    assert code == 0 and more["profile"] == {"name": "Ann's API", "nip05": "_@ann.example",
+                                             "about": "US macro series",
+                                             "website": "https://ann.example"}
+    c = vouch.ws()
+    held = c.req("p", {"kinds": [0], "authors": [keys.identity("ann", keys.secret("ann"))[
+        "pubkey"]]})
+    c.close()
+    assert [e["id"] for e in held] == [more["id"]]
+    assert json.loads(held[0]["content"]) == more["profile"]
+    assert run("--as", "ann", "profile") == (0, more)
+    ahead = nostr.sign(keys.secret("ann"), 0, '{"name": "Ann"}', [], int(time.time()) + 600)
+    cli.publish(ahead)  # another client's, dated ahead of this box's clock
+    code, after = run("--as", "ann", "profile", "--about", "rates too")
+    assert code == 0 and after["profile"] == {"name": "Ann", "about": "rates too"}
+    assert run("--as", "ann", "profile") == (0, after)
+
+
+def test_the_help_tells_a_maker_how_to_list_be_found_and_hear(capsys):
+    with pytest.raises(SystemExit):
+        cli.main(["--help"])
+    said = " ".join(capsys.readouterr().out.split())
+    for words in ("A maker lists its product", "topic write", "profile --nip05 _@DOMAIN",
+                  "notifications", "reply"):
+        assert words in said, words
+
+
 def test_an_identity_follows_and_unfollows_hears_what_they_post_and_sees_who_follows(run):
     """follow and unfollow: the signer's follow list (NIP-02) signed again with each named added
     or taken out, dated past the one it replaces; follows: whom an identity follows and who
