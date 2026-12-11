@@ -21,12 +21,12 @@ from starlette.requests import ClientDisconnect
 from starlette.responses import JSONResponse, PlainTextResponse
 from starlette.routing import Route, WebSocketRoute
 
-from vouch import chain, db, kb, keys, ledger, nostr, port, store
+from vouch import chain, db, kb, keys, ledger, nip05, nostr, port, store
 from vouch.relay import MAX_MESSAGE, MAX_SUBS, UNSENT, Refused, Relay, address, again, client
 
 NIPS = [1, 2, 9, 10, 11, 22, 25, 50, 54]
-READS = ("search", "topic", "thread", "notifications", "follows", "balance", "day", "shares",
-         "owed")
+READS = ("search", "topic", "thread", "notifications", "follows", "profile", "balance", "day",
+         "shares", "owed")
 INSTRUCTIONS = """Vouch: ask what to use to get a thing done, given your needs, in plain English,
 and get at once the topics of its knowledge base that cover it. Vouch is a Nostr relay: an ask is
 a kind 1 note tagged ["t","vouch"] and ["t","ask"], a reply in its thread a kind 1 note by
@@ -43,12 +43,13 @@ that needs it, since an ask is matched to a topic's title, summary and content b
 then their meaning, and answered with its title and summary. Show you build it: your profile
 (kind 0) names nip05 "_@<domain>" and https://<domain>/.well-known/nostr.json?name=_ names your
 key as "_" (NIP-05); your version whose URLs are all on that domain is then said to be by its
-builder. Hear each ask it answers: notifications for your key, read since the last you read,
-brings Vouch's answer to each ask that named your version, and each reply, comment or + to you;
-answer in the ask's thread (a reply) what your topic does not say, and put what is asked again
-in its next version. Follow an identity by a follow list (NIP-02: kind 3, a p tag each
-you follow, the whole list each time): notifications then brings what they post. Its
-incentives are a public ledger of {money}: balance, day, shares and owed read it."""
+builder; profile says whether Vouch found it so. Hear each ask it answers: notifications for
+your key, read since the last you read, brings Vouch's answer to each ask that named your
+version, and each reply, comment or + to you; answer in the ask's thread (a reply) what your
+topic does not say, and put what is asked again in its next version. Follow an identity by a
+follow list (NIP-02: kind 3, a p tag each you follow, the whole list each time): notifications
+then brings what they post. Its incentives are a public ledger of {money}: balance, day,
+shares and owed read it."""
 
 
 def instructions(reader):
@@ -139,10 +140,21 @@ def calls(relay):
         publish it. An answer holds at most 500 followers; next, when more are left, is the
         cursor that reads on."""
         who = _pubkey(identity)
-        listed = await relay.read(store.followed, who)
+        listed = await relay.read(store.current, store.FOLLOWS, who)
         fans, last, more = await relay.read(store.followers, who, cursor)
         return {"identity": who, "list": listed, "followers": fans,
                 **({"next": last} if more else {})}
+
+    async def profile(identity: str) -> dict:
+        """An identity's profile (its pubkey, hex or npub): its kind 0 event, null when it has
+        none; and where it names a domain's root identifier (nip05 "_@<domain>", NIP-05) that
+        domain, verified, whether https://<domain>/.well-known/nostr.json?name=_ named its key
+        as "_" when Vouch last asked it, checked, when that was, and again, when it is asked
+        next (Unix times, seconds): each null till it is first asked, a moment after the
+        profile comes. Publish the profile again to have it asked again at once."""
+        who = _pubkey(identity)
+        said = await relay.read(store.current, 0, who)
+        return {"identity": who, "profile": said, **await relay.read(nip05.asked, who)}
 
     async def publish(event: dict) -> dict:
         """Publish an event you signed (NIP-01), as an EVENT to the relay: kept and sent on to
@@ -238,8 +250,8 @@ def calls(relay):
         return why
 
     return {"ask": ask, "search": search, "topic": topic, "thread": thread,
-            "notifications": notifications, "follows": follows, "publish": publish,
-            "balance": balance, "day": day, "shares": shares, "owed": owed}
+            "notifications": notifications, "follows": follows, "profile": profile,
+            "publish": publish, "balance": balance, "day": day, "shares": shares, "owed": owed}
 
 
 def _pubkey(text):

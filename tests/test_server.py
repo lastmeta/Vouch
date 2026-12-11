@@ -15,7 +15,7 @@ from mcp.client.streamable_http import streamable_http_client
 from starlette.testclient import TestClient
 
 import conftest
-from vouch import db, kb, ledger, nostr, relay, server, store
+from vouch import db, kb, ledger, nip05, nostr, relay, server, store
 from vouch.ledger import AWARD, BACK, BOUNTY, BUY, GRANT, STAKE, UNIT
 from conftest import VOUCH, Who
 
@@ -62,12 +62,12 @@ def api(tmp_path):
 def test_each_call_is_a_tool(api):
     tools = {t.name: t for t in api.tool("list")}
     assert list(tools) == ["ask", "search", "topic", "thread", "notifications", "follows",
-                           "publish", "balance", "day", "shares", "owed"]
+                           "profile", "publish", "balance", "day", "shares", "owed"]
     assert list(tools["ask"].input_schema["properties"]) == ["text", "event"]
     assert tools["topic"].input_schema["required"] == ["name"]
     assert tools["topic"].annotations.read_only_hint and not tools["publish"].annotations \
         .read_only_hint and tools["notifications"].annotations.read_only_hint and tools[
-            "follows"].annotations.read_only_hint
+            "follows"].annotations.read_only_hint and tools["profile"].annotations.read_only_hint
     assert "plain English" in tools["ask"].description
     assert "its author's newest (current)" in tools["topic"].description
 
@@ -94,7 +94,8 @@ def test_the_instructions_tell_a_maker_how_to_list_its_product_and_hear_asks(api
     flat = " ".join(api.tool("instructions").split())
     for words in ("List a product you make, free: write its topic",
                   "in the words of an agent that needs it", 'nip05 "_@<domain>"',
-                  "said to be by its builder", "Hear each ask it answers: notifications for your"
+                  "said to be by its builder", "profile says whether Vouch found it so",
+                  "Hear each ask it answers: notifications for your"
                   " key", "Vouch's answer to each ask that named your version",
                   "answer in the ask's thread"):
         assert words in flat, words
@@ -350,6 +351,37 @@ def test_an_identity_follows_hears_what_those_it_follows_post_and_sees_who_follo
     assert page["followers"] == [e["pubkey"] for e in fans[:500]]
     assert read("follows", identity=bob.pubkey, cursor=page["next"]) == {
         "identity": bob.pubkey, "list": None, "followers": [fans[500]["pubkey"]]}
+
+
+def test_a_profile_says_what_its_domain_said_and_when_it_is_asked_again(api, tmp_path, ann, bob):
+    """profile: an identity's profile (kind 0) and, where it names a domain's root identifier,
+    whether the domain named its key when last asked, when that was and when it is asked again,
+    so a maker's agent sees whether it shows as its product's builder, and why not, and an asker
+    reads who wrote a version (Fit's Walked, 12-11: the domain's answer was read by no call)."""
+    now = int(time.time())
+    assert api.ok("profile", identity=ann.pubkey) == {"identity": ann.pubkey, "profile": None}
+    said = ann.sign(0, '{"name": "Ann", "nip05": "_@ann.example"}', [], now - 5)
+    api.ok("publish", event=said)
+    unasked = {"domain": "ann.example", "verified": None, "checked": None, "again": None}
+    assert api.ok("profile", identity=nostr.npub(ann.pubkey)) == {
+        "identity": ann.pubkey, "profile": said, **unasked}
+    with db.connect(tmp_path / "events.db") as c:
+        nip05.keep(c, ann.pubkey, "ann.example", False, now - 4)
+    assert api.api("profile", {"identity": ann.pubkey}) == (200, {
+        "identity": ann.pubkey, "profile": said, "domain": "ann.example", "verified": False,
+        "checked": now - 4, "again": now - 4 + nip05.AGAIN})
+    again = ann.sign(0, said["content"], [], now - 3)  # published again: asked again at once
+    api.ok("publish", event=again)
+    assert api.ok("profile", identity=ann.pubkey) == {
+        "identity": ann.pubkey, "profile": again, **unasked, "verified": False}
+    with db.connect(tmp_path / "events.db") as c:
+        nip05.keep(c, ann.pubkey, "ann.example", True, now - 2)
+    assert api.ok("profile", identity=ann.pubkey)["verified"] is True
+    plain = bob.sign(0, '{"name": "Bob"}', [], now - 1)
+    api.ok("publish", event=plain)
+    assert api.ok("profile", identity=bob.pubkey) == {"identity": bob.pubkey, "profile": plain}
+    assert api.api("profile", {"identity": "bob"}) == (400, {
+        "error": "no identity bob: a pubkey is 64 hex characters or an npub1"})
 
 
 def test_a_refusal_says_why_both_ways(api, ann):

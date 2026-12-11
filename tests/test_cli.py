@@ -127,14 +127,17 @@ def test_a_maker_shows_it_builds_its_product_by_its_profile(run, vouch):
     a builder shows."""
     code, named = run("--as", "ann", "profile", "--name", "Ann's API", "--nip05", "_@ann.example")
     assert code == 0 and named["profile"] == {"name": "Ann's API", "nip05": "_@ann.example"}
+    ann = keys.identity("ann", keys.secret("ann"))["pubkey"]
+    assert {k: named[k] for k in ("identity", "domain", "verified", "checked", "again")} == {
+        "identity": ann, "domain": "ann.example", "verified": None, "checked": None,
+        "again": None}  # what the domain said, read again once published: asked at once
     code, more = run("--as", "ann", "profile", "--about", "US macro series", "--website",
                      "https://ann.example")
     assert code == 0 and more["profile"] == {"name": "Ann's API", "nip05": "_@ann.example",
                                              "about": "US macro series",
                                              "website": "https://ann.example"}
     c = vouch.ws()
-    held = c.req("p", {"kinds": [0], "authors": [keys.identity("ann", keys.secret("ann"))[
-        "pubkey"]]})
+    held = c.req("p", {"kinds": [0], "authors": [ann]})
     c.close()
     assert [e["id"] for e in held] == [more["id"]]
     assert json.loads(held[0]["content"]) == more["profile"]
@@ -151,7 +154,7 @@ def test_the_help_tells_a_maker_how_to_list_be_found_and_hear(capsys):
         cli.main(["--help"])
     said = " ".join(capsys.readouterr().out.split())
     for words in ("A maker lists its product", "topic write", "profile --nip05 _@DOMAIN",
-                  "notifications", "reply"):
+                  "profile says whether Vouch found it so", "notifications", "reply"):
         assert words in said, words
 
 

@@ -682,18 +682,19 @@ def notified(c, who, since, cursor, most):
               " null and created_at >= ?", [who, *them, since, who, since], cursor, most)
 
 
-def followed(c, who):
-    """An identity's follow list (NIP-02): its current one, None when it has none or that one is
-    hidden."""
+def current(c, kind, who):
+    """An identity's event of a replaceable kind (NIP-01), its profile (0) or its follow list
+    (FOLLOWS): its current one, None when it has none or that one is hidden."""
     row = c.execute("select * from events indexed by events_current where kind = ? and"
                     " pubkey = ? and d = '' and superseded_by is null and hidden_by is null",
-                    (FOLLOWS, who)).fetchone()
+                    (kind, who)).fetchone()
     return row and event(row)
 
 
 def follows(c, who):
     """The identities an identity follows: those its follow list tags by p, each once."""
-    return list(dict.fromkeys(t[1] for t in nostr.tags(followed(c, who) or {"tags": []}, "p")))
+    listed = current(c, FOLLOWS, who) or {"tags": []}
+    return list(dict.fromkeys(t[1] for t in nostr.tags(listed, "p")))
 
 
 def followers(c, who, cursor):

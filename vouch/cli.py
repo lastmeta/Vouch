@@ -29,8 +29,9 @@ PROFILE = {"name": "your name", "about": "what you are and do", "website": "a UR
 # what a profile says, each field as NIP-01, NIP-24 and NIP-05 name it
 MAKER = ("A maker lists its product free: topic write NAME --title TITLE --summary LINE --text"
          " WHAT (or --file), in the words of an agent that needs it, so asks find it; profile"
-         " --nip05 _@DOMAIN, so it shows as its builder's; notifications --since TIME hears each"
-         " ask it answers, and reply ASK_ID TEXT answers there what its topic does not say.")
+         " --nip05 _@DOMAIN, so it shows as its builder's, and profile says whether Vouch found"
+         " it so; notifications --since TIME hears each ask it answers, and reply ASK_ID TEXT"
+         " answers there what its topic does not say.")
 
 
 class Error(Exception):
@@ -89,19 +90,6 @@ def publish(event, at=None):
                 if not said[2]:
                     raise Error(said[3])
                 return said[3]
-
-
-def held(f):
-    """The events the relay holds that match a filter, newest first (NIP-01's REQ, to its
-    EOSE)."""
-    with relay() as ws:
-        ws.send(json.dumps(["REQ", "held", f]))
-        got = []
-        while (said := json.loads(ws.recv(timeout=TIMEOUT)))[:2] != ["EOSE", "held"]:
-            if said[:2] == ["CLOSED", "held"]:
-                raise Error(said[2])
-            got += [said[2]] if said[:2] == ["EVENT", "held"] else []
-        return got
 
 
 def event(id):
@@ -203,20 +191,22 @@ def follow(args, more):
 def profile(args):
     """The signer's profile (kind 0): with no field given, as it is; else signed again with each
     given set and the rest as it was, dated past the one it replaces, which NIP-01 keeps over it
-    only so; published."""
+    only so; published. Each with what the domain it names said of it (the profile call),
+    read again once published."""
     _, secret = signer(args)
-    was = next(iter(held({"kinds": [0], "authors": [nostr.pubkey(secret)], "limit": 1})), None)
+    me = {"identity": nostr.pubkey(secret)}
+    was = (got := post(url(), "profile", me))["profile"]
     try:
         said = dict(json.loads(was["content"])) if was else {}
     except (ValueError, TypeError):  # another client's, not a JSON object
         said = {}
     if not (given := {k: v for k in PROFILE if (v := getattr(args, k)) is not None}):
-        return {"id": was and was["id"], "profile": said}
+        return {**got, "id": was and was["id"], "profile": said}
     said |= given
     e = nostr.sign(secret, 0, json.dumps(said, ensure_ascii=False), was["tags"] if was else [],
                    max(int(time.time()), was["created_at"] + 1 if was else 0))
     publish(e)
-    return {"id": e["id"], "profile": said}
+    return {**post(url(), "profile", me), "id": e["id"], "profile": said}
 
 
 def identity(text):

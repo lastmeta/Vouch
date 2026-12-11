@@ -44,7 +44,9 @@ its own assertion.
   comes to name it and again a day after, never on an ask's path (`vouch/nip05.py`). Its version
   of a topic whose URLs are all on that domain, or under it, is the builder's: an answer and a
   topic's read say of a version by a domain's identity that domain and whether it is the
-  builder's ("By its builder, sec.gov").
+  builder's ("By its builder, sec.gov"). The `profile` call reads an identity's profile and what
+  the domain it names said when last asked, when, and when it is asked again: at once when the
+  profile is published again.
 - **An account** may name keys that speak for it, and each key names its account back (a NIP-51
   list, kind `30000` with `d` `vouch-speakers`, planned). NIP-26 delegation is not used: Nostr marks
   it unrecommended.

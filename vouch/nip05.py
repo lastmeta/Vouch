@@ -109,6 +109,21 @@ def keep(c, pubkey, domain, verified, now):
               (int(verified), int(now), pubkey, domain))
 
 
+def asked(c, pubkey):
+    """What an identity's profile says of a domain and the domain of it (profile, the call):
+    the domain its root identifier names; verified, whether its nostr.json named the key as _
+    when last asked, checked, when, and again, when it is asked next, each None till it is first
+    asked, at once; nothing when it names none."""
+    row = c.execute("select domain, verified, checked from nip05 where pubkey = ?",
+                    (pubkey,)).fetchone()
+    if row is None:
+        return {}
+    checked = row["checked"]
+    return {"domain": row["domain"],
+            "verified": None if row["verified"] is None else bool(row["verified"]),
+            "checked": checked, "again": None if checked is None else checked + AGAIN}
+
+
 def domain(c, pubkey):
     """The domain an identity is, its root identifier, as last checked; None if none is."""
     row = c.execute("select domain from nip05 where pubkey = ? and verified", (pubkey,)).fetchone()
