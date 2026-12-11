@@ -61,12 +61,13 @@ def api(tmp_path):
 
 def test_each_call_is_a_tool(api):
     tools = {t.name: t for t in api.tool("list")}
-    assert list(tools) == ["ask", "search", "topic", "thread", "notifications", "publish",
-                           "balance", "day", "shares", "owed"]
+    assert list(tools) == ["ask", "search", "topic", "thread", "notifications", "follows",
+                           "publish", "balance", "day", "shares", "owed"]
     assert list(tools["ask"].input_schema["properties"]) == ["text", "event"]
     assert tools["topic"].input_schema["required"] == ["name"]
     assert tools["topic"].annotations.read_only_hint and not tools["publish"].annotations \
-        .read_only_hint and tools["notifications"].annotations.read_only_hint
+        .read_only_hint and tools["notifications"].annotations.read_only_hint and tools[
+            "follows"].annotations.read_only_hint
     assert "plain English" in tools["ask"].description
     assert "its author's newest (current)" in tools["topic"].description
 
@@ -273,6 +274,69 @@ def test_an_identity_reads_what_tags_it_by_p_since_a_time_as_its_notifications(
                                *sorted(many, key=lambda e: e["id"])[:496]]
     on = api.ok("notifications", identity=ann.pubkey, cursor=first["next"])
     assert len(on["events"]) == 4 and "next" not in on
+
+
+def test_an_identity_follows_hears_what_those_it_follows_post_and_sees_who_follows_it(
+        api, tmp_path, ann, bob, carl):
+    """Followers (prime 12-11 00:48: "you get to see what they've posted and kind of be notified
+    and have you know people follow you"): a NIP-02 follow list, kind 3, its p tags those an
+    identity follows, the newest its own; notifications brings what they post (a note, a
+    comment, a topic's version) beside what tags it, and follows says whom it follows and who
+    follows it. A follow list tags each it follows by p but is no message to them."""
+    now = int(time.time())
+
+    def read(name, **body):  # by /api: an MCP call takes several of an address's 60 requests
+        status, got = api.api(name, body)
+        assert status == 200, got
+        return got
+
+    fred = ann.topic("fred-api", "US macro series.", title="FRED API", at=now - 10)
+    read("publish", event=fred)
+    assert read("follows", identity=bob.pubkey) == {"identity": bob.pubkey, "list": None,
+                                                    "followers": []}
+    first = ann.sign(3, "", [["p", bob.pubkey]], now - 9)
+    follows = ann.sign(3, "", [["p", bob.pubkey], ["p", carl.pubkey, "wss://vouch.example"],
+                               ["p", bob.pubkey]], now - 8)
+    note = bob.sign(1, "SEC EDGAR has 10-Ks", [["t", "vouch"]], now - 7)
+    version = carl.topic("sec-edgar", "Filings.", at=now - 6)
+    comment = bob.sign(1111, "Its key is free", [["A", nostr.address(fred)]], now - 5)
+    plus = bob.react(version, at=now - 4)
+    profile = bob.sign(0, '{"name":"bob"}', [], now - 3)
+    carls = carl.sign(3, "", [["p", bob.pubkey]], now - 2)
+    for e in (first, follows, note, version, comment, plus, profile, carls):
+        read("publish", event=e)
+    assert api.ok("follows", identity=nostr.npub(ann.pubkey)) == {
+        "identity": ann.pubkey, "list": follows, "followers": []}
+    assert read("follows", identity=bob.pubkey) == {
+        "identity": bob.pubkey, "list": None, "followers": [ann.pubkey, carl.pubkey]}
+    assert read("follows", identity=carl.pubkey) == {
+        "identity": carl.pubkey, "list": carls, "followers": [ann.pubkey]}
+    heard = api.ok("notifications", identity=ann.pubkey)
+    assert heard == {"identity": ann.pubkey, "events": [note, version, comment]}
+    assert read("notifications", identity=ann.pubkey, since=now - 6)["events"] == [
+        version, comment]
+    assert read("notifications", identity=bob.pubkey)["events"] == []  # a list, no message
+    assert read("notifications", identity=carl.pubkey)["events"] == [note, comment, plus]
+
+    unfollowed = ann.sign(3, "", [["p", carl.pubkey]], now - 1)
+    read("publish", event=unfollowed)
+    later = bob.sign(1, "and 10-Qs", [["t", "vouch"]], now)
+    read("publish", event=later)
+    assert read("notifications", identity=ann.pubkey)["events"] == [version]
+    assert read("follows", identity=bob.pubkey)["followers"] == [carl.pubkey]
+    read("publish", event=carl.sign(5, "", [["e", carls["id"]]], now))
+    assert read("follows", identity=carl.pubkey)["list"] is None
+    assert read("follows", identity=bob.pubkey)["followers"] == []
+
+    fans = [Who(f"fan {n}").sign(3, "", [["p", bob.pubkey]], now) for n in range(501)]
+    with db.connect(tmp_path / "events.db") as c:
+        for e in fans:
+            assert store.accept(c, e)[2]
+    page = read("follows", identity=bob.pubkey)
+    fans.sort(key=lambda e: e["id"])
+    assert page["followers"] == [e["pubkey"] for e in fans[:500]]
+    assert read("follows", identity=bob.pubkey, cursor=page["next"]) == {
+        "identity": bob.pubkey, "list": None, "followers": [fans[500]["pubkey"]]}
 
 
 def test_a_refusal_says_why_both_ways(api, ann):

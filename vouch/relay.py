@@ -37,7 +37,7 @@ MAX_VALUES = 2000  # values a connection's subscriptions hold together, each of 
 # once and each word of a search: what a message holds of ids (1,950), where each of the 20 held
 # what its message's 128 KB named, 25,000 values of two characters, a Python object each
 REQS = MAX_MESSAGE  # and the bytes of the REQs they came in, one message's, so no more of text
-KINDS = {0, 1, 5, 7, kb.COMMENT, kb.WIKI, *ledger.KINDS}  # Vouch's conversation: all it keeps
+KINDS = {0, 1, store.FOLLOWS, 5, 7, kb.COMMENT, kb.WIKI, *ledger.KINDS}  # all it keeps
 WRITES = (30, 60)  # an address's bucket of events: how many it holds, the seconds till one is back
 EVENT = 4096  # bytes of an event that take one of them, as its id hashes it (nostr.serialized): a
 # bigger one takes one for each, at most all the bucket holds. What a money event holds at most

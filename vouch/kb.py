@@ -183,7 +183,7 @@ def answer(c, ask, secret, now=None, topics=None):
     naming the topics that match (NIP-10, e marked root), each by its address (a) and the
     version it shows by id (q, NIP-18), which an award may go to (named), and tagging by p the
     asker, then each named version's author, once each, so its maker hears the ask as Nostr
-    notifies one (store.tagged): topics, as match gave them for the ask's content (the
+    notifies one (store.notified): topics, as match gave them for the ask's content (the
     relay's, matched before it kept the ask), or with none given those that match by words;
     kept with each one's nearness (answer_of)."""
     now = int(time.time()) if now is None else now

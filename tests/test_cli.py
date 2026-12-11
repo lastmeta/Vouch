@@ -112,6 +112,27 @@ def test_a_maker_hears_each_ask_its_topic_answers_and_each_reply_to_it(run, keyf
         0, {"identity": bob["pubkey"], "events": []})
 
 
+def test_an_identity_follows_and_unfollows_hears_what_they_post_and_sees_who_follows(run):
+    """follow and unfollow: the signer's follow list (NIP-02) signed again with each named added
+    or taken out, dated past the one it replaces; follows: whom an identity follows and who
+    follows it; notifications: what those it follows post."""
+    bob, carl = (keys.identity(n, keys.secret(n)) for n in ("bob", "carl"))
+    code, followed = run("--as", "ann", "follow", "bob", carl["npub"])
+    assert code == 0 and followed["follows"] == [bob["pubkey"], carl["pubkey"]]
+    code, wrote = run("--as", "bob", "topic", "write", "FRED API", "--text", "US macro series.")
+    code, heard = run("--as", "ann", "notifications")
+    assert code == 0 and [e["id"] for e in heard["events"]] == [wrote["id"]]
+    code, unfollowed = run("--as", "ann", "unfollow", "carl")
+    assert code == 0 and unfollowed["follows"] == [bob["pubkey"]]
+    code, mine = run("--as", "ann", "follows")
+    assert code == 0 and mine["list"]["id"] == unfollowed["id"]
+    assert mine["list"]["tags"] == [["p", bob["pubkey"]]]
+    ann = keys.identity("ann", keys.secret("ann"))
+    assert run("follows", "bob") == (0, {"identity": bob["pubkey"], "list": None,
+                                         "followers": [ann["pubkey"]]})
+    assert run("follows", "carl")[1]["followers"] == []
+
+
 def test_an_ask_the_knowledge_base_cannot_answer_says_so(run):
     code, asked = run("--as", "ann", "ask", "Which service transcribes phone calls?")
     assert code == 0 and asked["topics"] == []

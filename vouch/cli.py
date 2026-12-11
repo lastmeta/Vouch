@@ -3,13 +3,14 @@ identity whose key is in this box's key file (made there on its first use), publ
 relay over WebSocket at VOUCH_URL, read from its JSON API there; prints the call's JSON answer.
 
 Usage: python -m vouch [--as NAME] whoami | ask | reply | topic write | react | comment | show |
-search | notifications | stake | unstake | buy | sell | back | bounty | award | balance | day |
-grant | withdraw | deposit | owed | claim ... (--help each)
+search | notifications | follow | unfollow | follows | stake | unstake | buy | sell | back |
+bounty | award | balance | day | grant | withdraw | deposit | owed | claim ... (--help each)
 """
 import argparse
 import json
 import os
 import sys
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -17,7 +18,7 @@ from pathlib import Path
 from websockets.exceptions import WebSocketException
 from websockets.sync.client import connect
 
-from vouch import chain, kb, keys, ledger, nostr, port
+from vouch import chain, kb, keys, ledger, nostr, port, store
 
 TIMEOUT = 60  # seconds a call may take
 
@@ -150,6 +151,21 @@ def show(args):
     if name.startswith(("naddr1", "nostr:naddr1")):
         name = nostr.decode(name)["identifier"]
     return post(url(), "topic", {"name": name, "cursor": args.cursor})
+
+
+def follow(args, more):
+    """The signer's follow list (NIP-02) signed again with each identity named added (more) or
+    taken out, dated past the one it replaces, which NIP-01 keeps over it only so; published."""
+    _, secret = signer(args)
+    was = post(url(), "follows", {"identity": nostr.pubkey(secret)})["list"] or {
+        "tags": [], "content": "", "created_at": 0}
+    named = list(dict.fromkeys(identity(n) for n in args.identities))
+    tags = [t for t in was["tags"] if not (t[:1] == ["p"] and len(t) > 1 and t[1] in named)]
+    tags += [["p", p] for p in named] if more else []
+    e = nostr.sign(secret, store.FOLLOWS, was["content"], tags,
+                   max(int(time.time()), was["created_at"] + 1))
+    publish(e)
+    return {"id": e["id"], "follows": list(dict.fromkeys(t[1] for t in nostr.tags(e, "p")))}
 
 
 def identity(text):
@@ -292,13 +308,25 @@ def parser():
         "query": a.query, "kinds": a.kinds, "cursor": a.cursor}))
     p = calls.add_parser("notifications", parents=[signs], help="what tags an identity by p, as"
                          " Nostr notifies it: an answer naming its topic, a reply, a comment, a +;"
-                         " yours when none is named")
+                         " and what those it follows post; yours when none is named")
     p.add_argument("identity", nargs="?", help="a name in the key file, a hex pubkey or an npub")
     p.add_argument("--since", type=int, default=0, help="a Unix time, seconds: what is dated at or"
                    " after it")
     p.add_argument("--cursor", default="", help="read on: an answer's next")
     p.set_defaults(run=lambda a: post(url(), "notifications", {
         "identity": whose(a), "since": a.since, "cursor": a.cursor}))
+    for name, more, what in (("follow", True, "follow identities: notifications then brings"
+                              " what they post"), ("unfollow", False, "follow them no more")):
+        p = calls.add_parser(name, parents=[signs], help=what + " (your NIP-02 follow list)")
+        p.add_argument("identities", nargs="+", metavar="IDENTITY",
+                       help="a name in the key file, a hex pubkey or an npub")
+        p.set_defaults(run=lambda a, more=more: follow(a, more))
+    p = calls.add_parser("follows", parents=[signs], help="whom an identity follows (its follow"
+                         " list) and who follows it; yours when none is named")
+    p.add_argument("identity", nargs="?", help="a name in the key file, a hex pubkey or an npub")
+    p.add_argument("--cursor", default="", help="its followers read on: an answer's next")
+    p.set_defaults(run=lambda a: post(url(), "follows", {"identity": whose(a),
+                                                         "cursor": a.cursor}))
 
     # The ledger (ECONOMICS.md): test VOUCH till it reads Vouch.sol
     for name, kind, what in (("stake", ledger.STAKE, "stake VOUCH: it weighs your + on the"

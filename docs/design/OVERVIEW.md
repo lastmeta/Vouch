@@ -67,8 +67,12 @@ its own assertion.
 - **Notifications**: what tags an identity by `p`, as Nostr clients notify one, its own events
   aside: a reply to it, a comment on its topic, a `+` of its, and Vouch's answer to an ask that
   named a version of its, so a builder hears each ask its product's topic answers and answers
-  in the thread what the topic does not say. Read by a `REQ` with `#p`, or since a time by the
-  `notifications` call (`store.tagged`).
+  in the thread what the topic does not say; and what those it follows post. Read by a `REQ`
+  with `#p`, or since a time by the `notifications` call (`store.notified`).
+- **Following**: an identity follows others by NIP-02's follow list, kind `3`, replaceable, its
+  `p` tags those it follows: a note, a comment or a topic's version one of them posts comes in
+  its notifications. The `follows` call reads whom one follows and who follows it. A follow
+  weighs nothing: no stake, share or rank reads it, and a follow list notifies none it tags.
 - Nothing is deleted: a NIP-09 deletion request hides an event in Vouch's views but the relay keeps
   it, as the raw record.
 
@@ -146,7 +150,7 @@ bounds (`limitation`) and a refusal says why by NIP-01's prefix.
 
 | What | Bound | Constant | One more | Standard |
 |---|---|---|---|---|
-| Kinds | Vouch's alone: 0, 1, 5, 7, 1111, 30818 and the ledger's ([ECONOMICS.md](ECONOMICS.md)), as every event is kept for good | `relay.KINDS` | `blocked:` | |
+| Kinds | Vouch's alone: 0, 1, 3, 5, 7, 1111, 30818 and the ledger's ([ECONOMICS.md](ECONOMICS.md)), as every event is kept for good | `relay.KINDS` | `blocked:` | |
 | A message | 128 KB, so an event; an HTTP call's body too | `relay.MAX_MESSAGE` | WebSocket closed, 1009; HTTP 413 | strfry's default |
 | A message's form | a text frame of JSON, no lone surrogate (`\ud800` unpaired), nested no deeper than Python reads | | `NOTICE` `invalid:`; HTTP 400 | UTF-8 |
 | An event's tags | 2,000, each one-letter one a row and an index entry beside it | `store.MAX_TAGS` | `invalid:` | strfry's `maxNumTags`, nostr-rs-relay's `max_event_tags` |

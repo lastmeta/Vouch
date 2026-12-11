@@ -24,8 +24,9 @@ from starlette.routing import Route, WebSocketRoute
 from vouch import chain, db, kb, keys, ledger, nostr, port, store
 from vouch.relay import MAX_MESSAGE, MAX_SUBS, UNSENT, Refused, Relay, address, again, client
 
-NIPS = [1, 9, 10, 11, 22, 25, 50, 54]
-READS = ("search", "topic", "thread", "notifications", "balance", "day", "shares", "owed")
+NIPS = [1, 2, 9, 10, 11, 22, 25, 50, 54]
+READS = ("search", "topic", "thread", "notifications", "follows", "balance", "day", "shares",
+         "owed")
 INSTRUCTIONS = """Vouch: ask what to use to get a thing done, given your needs, in plain English,
 and get at once the topics of its knowledge base that cover it. Vouch is a Nostr relay: an ask is
 a kind 1 note tagged ["t","vouch"] and ["t","ask"], a reply in its thread a kind 1 note by
@@ -37,8 +38,9 @@ marked fork. Without Nostr, ask with text alone: answered, not kept. Sign an eve
 have it kept, answered in its thread and open to replies. A builder shows as its domain's: its
 profile (kind 0) names nip05 "_@<domain>" and https://<domain>/.well-known/nostr.json?name=_
 names its key as "_" (NIP-05); its version of a topic whose URLs are all on that domain is
-said to be by its builder. Its incentives are a public ledger of {money}: balance, day, shares
-and owed read it."""
+said to be by its builder. Follow an identity by a follow list (NIP-02: kind 3, a p tag each
+you follow, the whole list each time): notifications then brings what they post. Its
+incentives are a public ledger of {money}: balance, day, shares and owed read it."""
 
 
 def instructions(reader):
@@ -111,15 +113,28 @@ def calls(relay):
         return found
 
     async def notifications(identity: str, since: int = 0, cursor: str = "") -> dict:
-        """What is said to an identity (its pubkey, hex or npub), as a Nostr client notifies it:
-        the events that tag it by p, but its own, dated since (a Unix time, seconds) or after,
-        oldest first: Vouch's answer to an ask that named a version of yours, a reply to you,
-        a comment on your topic, a + of yours. Read since the last you read, or on from next.
-        An answer holds at most 500 events and 1 MiB of them; next, when more are left, is the
+        """What is said to an identity (its pubkey, hex or npub), as a Nostr client notifies it,
+        and what those it follows post, but its own, dated since (a Unix time, seconds) or
+        after, oldest first: Vouch's answer to an ask that named a version of yours, a reply to
+        you, a comment on your topic, a + of yours; a note, a comment or a topic's version by
+        one you follow. Read since the last you read, or on from next. An answer holds at most
+        500 events and 1 MiB of them; next, when more are left, is the cursor that reads on."""
+        who = _pubkey(identity)
+        events, last, more = await relay.read(store.notified, who, since, cursor, UNSENT)
+        return {"identity": who, "events": events, **({"next": last} if more else {})}
+
+    async def follows(identity: str, cursor: str = "") -> dict:
+        """Whom an identity (its pubkey, hex or npub) follows and who follows it: list, its
+        follow list (NIP-02), the kind 3 event whose p tags name each it follows, null when it
+        has none; followers, the pubkeys whose lists name it, as their lists were dated. To
+        follow one more, sign a kind 3 of list's tags and one more p, dated after it, and
+        publish it. An answer holds at most 500 followers; next, when more are left, is the
         cursor that reads on."""
         who = _pubkey(identity)
-        events, last, more = await relay.read(store.tagged, who, since, cursor, UNSENT)
-        return {"identity": who, "events": events, **({"next": last} if more else {})}
+        listed = await relay.read(store.followed, who)
+        fans, last, more = await relay.read(store.followers, who, cursor)
+        return {"identity": who, "list": listed, "followers": fans,
+                **({"next": last} if more else {})}
 
     async def publish(event: dict) -> dict:
         """Publish an event you signed (NIP-01), as an EVENT to the relay: kept and sent on to
@@ -215,8 +230,8 @@ def calls(relay):
         return why
 
     return {"ask": ask, "search": search, "topic": topic, "thread": thread,
-            "notifications": notifications, "publish": publish, "balance": balance, "day": day,
-            "shares": shares, "owed": owed}
+            "notifications": notifications, "follows": follows, "publish": publish,
+            "balance": balance, "day": day, "shares": shares, "owed": owed}
 
 
 def _pubkey(text):

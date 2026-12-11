@@ -361,7 +361,7 @@ def test_nip11_names_the_relay_its_key_and_nips(vouch):
         assert r.headers["content-type"].startswith("application/nostr+json")
         assert r.headers["access-control-allow-origin"] == "*"
     assert doc["name"] == "Vouch" and doc["pubkey"] == VOUCH.pubkey
-    assert {1, 9, 11, 22, 50, 54} <= set(doc["supported_nips"])
+    assert {1, 2, 9, 11, 22, 50, 54} <= set(doc["supported_nips"])
     assert "a public ledger of test VOUCH" in doc["description"]  # it reads no chain
     assert doc["limitation"] == {
         "max_message_length": 128 * 1024, "max_subscriptions": 20, "max_limit": 500,
@@ -372,7 +372,7 @@ def test_nip11_names_the_relay_its_key_and_nips(vouch):
 
 
 def test_a_kind_not_vouchs_own_is_blocked_and_not_kept(client, ann):
-    for kind in (3, 4, 10002, 20001, 30023):
+    for kind in (4, 10002, 20001, 30023):
         e = ann.sign(kind, "not Vouch's conversation")
         said = client.publish(e)
         assert said[:3] == ["OK", e["id"], False] and said[3].startswith("blocked: "), said

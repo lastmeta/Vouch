@@ -20,6 +20,9 @@ LATEST = 2**63 - 1  # the last second SQLite's integers hold: no event is dated 
 WIKI = 30818  # NIP-54's article: the knowledge base's topics, searched apart too (kb.match)
 REACTION = 7  # NIP-25's
 COMMENT = 1111  # NIP-22's
+FOLLOWS = 3  # NIP-02's follow list: its p tags those its author follows, its newest its own
+POSTS = (1, COMMENT, WIKI)  # what one posts, which those following it read (notified): a note,
+# a comment, a topic's version
 # NLTK's English stop words (nltk_data, corpora/stopwords/english), the ones \w+ can yield: an
 # ask's question words (which, what, how, should) tell no topic apart
 STOP = set("""a about above after again against ain all am an and any are aren as at be because
@@ -665,13 +668,45 @@ def after(c, index, column, value, cursor, most):
     return on(c, f"events indexed by {index} where {column} = ?", [value], cursor, most)
 
 
-def tagged(c, who, since, cursor, most):
-    """(events, last, more): what a Nostr client notifies an identity of, as after reads its
-    lists: the events in view (in_view) that tag it by p, found as a REQ's #p finds them (db.py,
-    tags), each once, but its own, dated since or after."""
-    return on(c, "events where id in (select event from tags where name = 'p' and value = ?) and"
-              " pubkey != ? and hidden_by is null and superseded_by is null and created_at >= ?",
-              [who, who, max(0, min(since, LATEST))], cursor, most)
+def notified(c, who, since, cursor, most):
+    """(events, last, more): what an identity is notified of, as after reads its lists: the
+    events in view (in_view), each once, but its own, dated since or after, that tag it by p,
+    as a Nostr client notifies one, found as a REQ's #p finds them (db.py, tags), a follow list
+    aside, which is no message to those it names; and what those it follows post (POSTS), by a
+    seek of each one's (db.py, events_author), not of all posts since."""
+    them, since = follows(c, who), max(0, min(since, LATEST))
+    return on(c, "events where id in (select event from tags where name = 'p' and value = ?"
+              " union all select id from events indexed by events_author where pubkey in"
+              f" ({','.join('?' * len(them))}) and kind in {POSTS} and created_at >= ?) and"
+              f" kind != {FOLLOWS} and pubkey != ? and hidden_by is null and superseded_by is"
+              " null and created_at >= ?", [who, *them, since, who, since], cursor, most)
+
+
+def followed(c, who):
+    """An identity's follow list (NIP-02): its current one, None when it has none or that one is
+    hidden."""
+    row = c.execute("select * from events indexed by events_current where kind = ? and"
+                    " pubkey = ? and d = '' and superseded_by is null and hidden_by is null",
+                    (FOLLOWS, who)).fetchone()
+    return row and event(row)
+
+
+def follows(c, who):
+    """The identities an identity follows: those its follow list tags by p, each once."""
+    return list(dict.fromkeys(t[1] for t in nostr.tags(followed(c, who) or {"tags": []}, "p")))
+
+
+def followers(c, who, cursor):
+    """(pubkeys, last, more): the identities whose follow list tags one by p, as their lists
+    were dated, a page of MAX_LIMIT read on from the list cursor names (position): the last
+    list read, cursor when none was, and whether more are left."""
+    rows = c.execute(
+        "select id, pubkey from events where id in (select event from tags where name = 'p' and"
+        " value = ?) and kind = ? and superseded_by is null and hidden_by is null and"
+        " (created_at, id) > (?, ?) order by created_at, id limit ?",
+        (who, FOLLOWS, *position(c, cursor), MAX_LIMIT + 1)).fetchall()
+    page = rows[:MAX_LIMIT]
+    return [r["pubkey"] for r in page], page[-1]["id"] if page else cursor, len(rows) > len(page)
 
 
 def on(c, rows, args, cursor, most):
