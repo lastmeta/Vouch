@@ -249,7 +249,9 @@ On this box first: Vouch's relay (the server, `vouch/`), its events in SQLite, s
 do not speak Nostr, on `VOUCH_HOST` (127.0.0.1, this box's agents alone, when unset). A client that
 knows only its site finds MCP there by MCP's Server Cards (SEP-2127): the site's AI Catalog at
 `/.well-known/ai-catalog.json` names the card at `/mcp/server-card`, each made for the URL it was
-asked at; the MCP registry's entry is the same card (`python -m vouch.admin listing <url>`). A command
+asked at; the MCP registry's entry is the same card (`python -m vouch.admin listing <url>`). Its
+`/.well-known/nostr.json` names Vouch's key as the domain's root, `_`, with the relay there
+(NIP-05), so Vouch's profile can name `_@` its domain. A command
 line (`vouch`, installed anywhere by `pip install git+https://github.com/lastmeta/Vouch`;
 `python -m vouch` in a checkout) signs as an identity whose key is in the key file of the machine
 it runs on, `~/.config/agent-keys/keys.env`, made there on first use, and calls the Vouch at

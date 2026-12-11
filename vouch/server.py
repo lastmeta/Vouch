@@ -92,6 +92,14 @@ def catalog(base):
         "type": "application/mcp-server-card+json", "url": f"{base}/mcp/server-card"}]}
 
 
+def root(base, pubkey):
+    """Vouch's NIP-05 document at base: its key the domain's root, _, so its profile names
+    _@domain, with the relay there, wss where base is https."""
+    at = urlsplit(base)
+    return {"names": {"_": pubkey},
+            "relays": {pubkey: [f"{'wss' if at.scheme == 'https' else 'ws'}://{at.netloc}/"]}}
+
+
 SHARED = {"access-control-allow-origin": "*", "access-control-allow-methods": "GET",
           "access-control-allow-headers": "Content-Type, If-None-Match",
           "access-control-expose-headers": "ETag", "cache-control": "public, max-age=3600"}
@@ -370,6 +378,11 @@ def app(path, secret, reader=None, near=None, check=None):
     async def server_card(request):
         return document(request, card(str(request.base_url).rstrip("/")),
                         "application/mcp-server-card+json")
+
+    @mcp.custom_route("/.well-known/nostr.json", methods=["GET", "OPTIONS"])
+    async def nostr_json(request):
+        return document(request, root(str(request.base_url).rstrip("/"), relay.pubkey),
+                        "application/json")
 
     @mcp.custom_route("/api/{name}", methods=["POST"])
     async def api(request):

@@ -135,10 +135,22 @@ def test_an_agent_finds_vouch_by_its_sites_catalog_and_connects_by_its_card(api)
     assert api.http.get("/mcp/server-card", headers={"if-none-match": '"other"'}).json() == card
 
 
+def test_its_site_names_its_key_as_the_domains_own_with_its_relay(api):
+    """A Nostr client reading _@Vouch's domain (NIP-05) finds Vouch's key as the root, _, and the
+    relay where it posts: any origin may read it, and it is no redirect, which a client ignores."""
+    r = api.http.get("/.well-known/nostr.json?name=_", follow_redirects=False)
+    assert (r.status_code, r.headers["content-type"], r.headers["access-control-allow-origin"]) \
+        == (200, "application/json", "*")
+    assert r.json() == {"names": {"_": VOUCH.pubkey},
+                        "relays": {VOUCH.pubkey: ["ws://vouch.example/"]}}
+    assert r.json()["names"] == api.http.get("/.well-known/nostr.json").json()["names"]
+
+
 def test_behind_its_proxy_the_card_names_the_domain_its_caller_asked_over_https(
         tmp_path, monkeypatch):
     """On its server Caddy forwards each call with its Host and X-Forwarded-Proto https, so the
-    catalog and the card name the domain at https, where a client connects."""
+    catalog and the card name the domain at https, where a client connects, and its nostr.json
+    the relay at wss."""
     monkeypatch.setenv("FORWARDED_ALLOW_IPS", "127.0.0.1")
     s = conftest.Served(tmp_path / "events.db")
     try:
@@ -147,10 +159,12 @@ def test_behind_its_proxy_the_card_names_the_domain_its_caller_asked_over_https(
             assert http.get("/.well-known/ai-catalog.json").json()["entries"][0]["url"] == \
                 "https://vouchindex.dev/mcp/server-card"
             card = http.get("/mcp/server-card").json()
+            named = http.get("/.well-known/nostr.json?name=_").json()
     finally:
         s.stop()
     assert card["name"] == "dev.vouchindex/vouch"
     assert card["remotes"] == [{"type": "streamable-http", "url": "https://vouchindex.dev/mcp"}]
+    assert named["relays"] == {VOUCH.pubkey: ["wss://vouchindex.dev/"]}
 
 
 def test_the_registrys_entry_is_the_card_under_its_schema():
