@@ -141,11 +141,27 @@ def test_a_restore_undone_brings_back_what_the_log_it_moved_aside_holds(index):
     assert chain_reads(index) == 1
 
 
-def test_a_restore_refuses_while_vouch_answers(index, monkeypatch):
+def test_a_restore_refuses_while_another_process_holds_the_store(index, ann):
+    """A relay holds its store's lock as it serves (db.hold), from whatever container or network
+    it runs in: a restore refuses while another process holds it, and moves nothing."""
     dest = admin.backup(index, now=T)
-    monkeypatch.setattr(admin, "answers", lambda port=None: True)
-    with pytest.raises(admin.Error, match="Stop Vouch first"):
-        admin.restore(index, dest.name, now=T + 60)
+    write(index, ann)
+    holder = subprocess.Popen([sys.executable, "-c", "import sys, time\n"
+                               "from vouch import db\n"
+                               "held = db.hold(sys.argv[1])\n"
+                               "print(held is not None, flush=True)\n"
+                               "time.sleep(60)", str(index)],
+                              cwd=REPO, stdout=subprocess.PIPE, text=True)
+    try:
+        assert holder.stdout.readline() == "True\n"
+        with pytest.raises(admin.Error, match="Stop Vouch first"):
+            admin.restore(index, dest.name, now=T + 60)
+        assert events(index) == 1 and [*(index.parent / "backups").iterdir()] == [dest]
+    finally:
+        holder.kill()
+        holder.wait(10)
+    admin.restore(index, dest.name, now=T + 60)
+    assert events(index) == 0
 
 
 def test_a_restore_of_no_such_backup_says_so_and_moves_nothing(index, ann, capsys):
@@ -175,15 +191,16 @@ def test_the_cli_check_prints_each_problem_or_nothing(index, monkeypatch, capsys
     assert admin.main(["check"]) == 0 and capsys.readouterr().out == ""
 
 
-def test_vouch_serves_this_box_on_its_port_and_answers_says_so(tmp_path):
+def test_vouch_serves_this_box_on_its_port_and_answers_says_so(tmp_path, monkeypatch):
     """python -m vouch.server, as services.sh starts it: on 127.0.0.1 at VOUCH_PORT, the events
     at VOUCH_DB made as it starts, Vouch's key the environment's or else the key file's, the
     match's model loaded from this box's folder before it serves (seconds); answers is a REQ over
     WebSocket answered to its EOSE. With no key it refuses to start, saying so, where it made
     one in the key file: answers signed by a key made there are signed by someone not Vouch."""
-    with socket.socket() as s:
+    with socket.socket() as s, socket.socket() as o:
         s.bind(("127.0.0.1", 0))
-        port = s.getsockname()[1]
+        o.bind(("127.0.0.1", 0))
+        port, other = s.getsockname()[1], o.getsockname()[1]
     assert not admin.answers(port)
     path, keyfile = tmp_path / "events.db", tmp_path / ".config/agent-keys/keys.env"
     env = {"PATH": "/usr/bin:/bin", "VOUCH_DB": str(path), "VOUCH_PORT": str(port),
@@ -204,6 +221,16 @@ def test_vouch_serves_this_box_on_its_port_and_answers_says_so(tmp_path):
         said = urllib.request.urlopen(urllib.request.Request(
             f"http://127.0.0.1:{port}/", headers={"Accept": "application/nostr+json"}))
         assert json.load(said)["pubkey"] == VOUCH.pubkey
+        # a restore that cannot reach it, as docker compose run's own network cannot, refuses
+        monkeypatch.setenv("VOUCH_PORT", str(other))
+        dest = admin.backup(path, now=T)
+        with pytest.raises(admin.Error, match="Stop Vouch first"):
+            admin.restore(path, dest.name, now=T + 60)
+        again = subprocess.run([sys.executable, "-m", "vouch.server"], cwd=REPO,
+                               env=env | {"VOUCH_KEY_VOUCH": "0x" + VOUCH.secret,
+                                          "VOUCH_PORT": str(other)},
+                               capture_output=True, text=True, timeout=60)
+        assert (again.returncode, again.stderr) == (1, f"Vouch already serves {path}\n")
     finally:
         served.terminate()
         served.wait(10)

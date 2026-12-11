@@ -93,23 +93,24 @@ def with_log(path):
 
 
 def restore(path, name, now=None):
-    """Puts a backup back, Vouch stopped, its write-ahead log too where it has one; what it
-    replaces, its log too (else SQLite would replay it onto the backup), goes to backups/<UTC
+    """Puts a backup back, Vouch stopped (no relay holding the store, db.hold), its write-ahead
+    log too where it has one; what it replaces, its log too (else SQLite would replay it onto the backup), goes to backups/<UTC
     time>-replaced/, so a restore is undone the same way."""
     src = backups(path) / name / path.name
     if not src.exists():
         raise Error(f"No backup {name} in {backups(path)}")
-    if answers():
-        raise Error(f"Stop Vouch first: it answers on :{vouch.port()} "
-                    "(tmux kill-session -t vouch-web)")
-    aside = backups(path) / f"{stamp(time.time() if now is None else now)}-replaced"
-    aside.mkdir(parents=True)
-    for f in with_log(path):
-        if f.exists():
-            f.rename(aside / f.name)
-    for f in with_log(src):
-        if f.exists():
-            shutil.copy2(f, path.with_name(f.name))
+    if (held := db.hold(path)) is None:
+        raise Error(f"Stop Vouch first: a relay serves {path} (tmux kill-session -t vouch-web;"
+                    " on its server, docker compose stop web)")
+    with held:
+        aside = backups(path) / f"{stamp(time.time() if now is None else now)}-replaced"
+        aside.mkdir(parents=True)
+        for f in with_log(path):
+            if f.exists():
+                f.rename(aside / f.name)
+        for f in with_log(src):
+            if f.exists():
+                shutil.copy2(f, path.with_name(f.name))
     return aside
 
 

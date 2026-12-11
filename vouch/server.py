@@ -455,5 +455,7 @@ if __name__ == "__main__":
     from vouch import near, nip05
     if not (key := keys.secret("vouch", make=False)):  # one made here would sign as not Vouch
         sys.exit(keys.NO_VOUCH)
+    if not (held := db.hold(db.path())):  # held while it serves: a restore refuses meanwhile
+        sys.exit(f"Vouch already serves {db.path()}")
     near.model()  # loaded before the first ask, so none waits on it and a start without it fails
     uvicorn.run(app(db.path(), key, near=near, check=nip05.check), **settings())

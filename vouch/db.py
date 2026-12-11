@@ -1,6 +1,7 @@
 """SQLite: every event as its author signed it, kept whole, what the relay derived from them and
 what it read of Vouch.sol's chain (vouch/chain.py).
 The old design's index (/shared/vouch/vouch.db) is left as it was, its record."""
+import fcntl
 import os
 import sqlite3
 from contextlib import contextmanager
@@ -185,6 +186,22 @@ create table if not exists chain_read ( -- the block each contract's logs are re
 def path():
     """The events, VOUCH_DB when set: outside the repo, its backups beside it (admin.py)."""
     return Path(os.environ.get("VOUCH_DB") or "/shared/vouch/events.db")
+
+
+def hold(path):
+    """The store's lock (flock on <store>.lock beside it), taken without waiting and held while
+    the file returned stays open: None when another process holds it. A relay holds it as it
+    serves and a restore as it works, so neither starts while the other runs, from whatever
+    container or network either runs in: both see the one file."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    lock = open(path.with_name(path.name + ".lock"), "a")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        lock.close()
+        return None
+    return lock
 
 
 @contextmanager
