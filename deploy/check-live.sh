@@ -2,7 +2,7 @@
 # Checks Vouch live from outside (RUNBOOK.md, "After every ship"): deploy/check-live.sh [tag] [-q].
 # Its NIP-11 document answers over HTTPS on its domain with a valid certificate, http and www send
 # there, a REQ over wss is answered to its EOSE, /api/ask answers an ask by text (one kept nowhere),
-# /mcp lists its tools, the box runs the tag (when one is given), its disk is under 80% full, and
+# /mcp lists its tools, web runs the tag's image (when one is given), its disk is under 80% full, and
 # Vouch's own health check in web (vouch.admin check) is quiet. A line each, ✓ or ✗; -q, only the ✗
 # lines (the vouch owner's daily CHECK). Exit 1 on any ✗.
 # Another stack than the box's, as one on the dev box's Docker: BOX, the command that runs a line
@@ -15,11 +15,11 @@ for a in "$@"; do [ "$a" = -q ] && quiet=1 || want=$a; done
 bad=0
 say() { if [ "$1" = ok ]; then [ -n "$quiet" ] || echo "✓ $2"; else echo "✗ $2"; bad=1; fi; }
 read -ra box <<<"${BOX:-./box.sh}"
-env=$("${box[@]}" "sed -n 's/^TAG=/tag=/p; s/^VOUCH_DOMAIN=/host=/p' vouch/.env; df --output=pcent / | sed -n '2s/^ */disk=/p'" 2>&1) \
-  || { echo "✗ the box: $env"; exit 1; }
-tag=$(sed -n 's/^tag=//p' <<<"$env") host=$(sed -n 's/^host=//p' <<<"$env") disk=$(sed -n 's/^disk=//p' <<<"$env" | tr -dc 0-9)
+env=$("${box[@]}" "sed -n 's/^VOUCH_DOMAIN=/host=/p' vouch/.env; (cd vouch && docker compose ps --format 'tag={{.Image}}' web)
+df --output=pcent / | sed -n '2s/^ */disk=/p'" 2>&1) || { echo "✗ the box: $env"; exit 1; }
+tag=$(sed -n 's/^tag=vouch-web://p' <<<"$env") host=$(sed -n 's/^host=//p' <<<"$env") disk=$(sed -n 's/^disk=//p' <<<"$env" | tr -dc 0-9)
 url=https://$host
-[ -z "$want" ] || { [ "$tag" = "$want" ] && say ok "the box runs $tag" || say no "the box runs $tag, not $want"; }
+[ -z "$want" ] || { [ "$tag" = "$want" ] && say ok "the box runs $tag" || say no "the box runs ${tag:-no web}, not $want"; }
 [ "${disk:-100}" -lt 80 ] && say ok "the box's disk is $disk% full" || say no "the box's disk is ${disk:-?}% full (docker system df there)"
 how=(-s --max-time 15 ${AT:+--connect-to "::$AT:"} ${CA:+--cacert "$CA"})
 code() { curl "${how[@]}" -o /dev/null -w '%{http_code} %{redirect_url}' "$@"; }

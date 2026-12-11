@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Puts back what ran before a tag (RUNBOOK.md, "If a check fails"): its .env, compose.yml and
 # Caddyfile from /root/vouch/before-<failed tag>/, once compose reads them and every image they
-# name is on the box; then up.sh, as a ship ends. From the repository root:
+# name is on the box, run by up.sh as a ship's are. From the repository root:
 #
 #     deploy/box.sh "cd /root/vouch && bash -s <failed tag>" < deploy/rollback.sh
 #
@@ -15,5 +15,4 @@ docker compose -f "$b/compose.yml" --env-file "$b/.env" config -q
 for image in $(docker compose -f "$b/compose.yml" --env-file "$b/.env" config --images); do
   docker image inspect "$image" > /dev/null || { echo "!! $image is not on this box" >&2; exit 1; }
 done
-cp -p "$b/.env" "$b/compose.yml" "$b/Caddyfile" .
-bash up.sh
+bash up.sh "$b"

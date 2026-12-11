@@ -63,20 +63,21 @@ From any checkout of Vouch, the commit pushed first (origin/main by default):
     deploy/ship.sh [commit]
 
 It builds `vouch-web:<tag>`; keeps `.env`, `compose.yml` and `Caddyfile` in
-`/root/vouch/before-<tag>/`; moves `.env`'s TAG; stops web and makes a backup, so every deploy (a
-rollback too) has one before it, and a restart of web none; brings the stack up; reloads Caddy on
-the Caddyfile, which keeps the last one if the new one is bad; waits for the relay's NIP-11 document;
-keeps the newest 5 images and `before-<tag>/` (a rollback needs the newest) and removes the rest,
-with dangling images and build cache unused for a day; then check-live.sh.
+`/root/vouch/before-<tag>/`; stops web and makes a backup, so every deploy (a rollback too) has one
+before it, and a restart of web none; with no backup, starts web again on what ran and deploys
+nothing; else puts the commit's files and `.env` with its TAG moved in place, brings the stack up;
+reloads Caddy on the Caddyfile, which keeps the last one if the new one is bad; waits for the
+relay's NIP-11 document; keeps the newest 5 images and `before-<tag>/` (a rollback needs the newest)
+and removes the rest, with dangling images and build cache unused for a day; then check-live.sh.
 
 ## After every ship
 
     deploy/check-live.sh [tag]
 
 The NIP-11 document over HTTPS on the domain, http and www sent there, a REQ over wss answered to
-its EOSE, `/api/ask` answering, `/mcp` listing its tools, the tag on the box, the box's disk under
-80% full, and `vouch.admin check` in web quiet. ✓ or ✗ each, exit 1 on any ✗. The vouch owner's
-daily CHECK runs it with `-q`.
+its EOSE, `/api/ask` answering, `/mcp` listing its tools, web running the tag's image, the box's
+disk under 80% full, and `vouch.admin check` in web quiet. ✓ or ✗ each, exit 1 on any ✗. The vouch
+owner's daily CHECK runs it with `-q`.
 
 ## If a check fails
 
