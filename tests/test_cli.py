@@ -245,6 +245,31 @@ def test_money_on_a_chain_is_said_to_wait_for_one_while_vouch_reads_none(run):
     assert code == 0 and held["test"] is True and "chain" not in held
 
 
+def test_a_name_that_would_take_anothers_key_is_refused(run, keyfile):
+    said = "no name 'ann_bot': a name is a-z, 0-9 and -, so no two share a key"
+    assert run("--as", "ann_bot", "whoami") == (1, said)
+    assert run("--as", "ann", "follow", "ann_bot") == (1, said)
+    assert not keyfile.exists() or "ANN_BOT" not in keyfile.read_text()
+
+
+def test_an_address_mistyped_is_refused_before_vouch_is_asked(run):
+    """A withdraw cannot be undone: an address in mixed case is EIP-55's, its case a checksum
+    that a mistyped character fails; all in one case it has none. Each passed on is asked of
+    Vouch, which here reads no chain."""
+    good = "0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed"  # EIP-55's own example
+    typo = good.replace("6053", "6035")
+    for bad, why in ((typo, "its mixed case fails EIP-55's checksum: a character mistyped?"),
+                     (good[:-1], "0x and 40 hex characters"),
+                     (good[2:], "0x and 40 hex characters")):
+        said = f"{bad!r} is not an address: {why}"
+        assert run("--as", "ann", "withdraw", "1", "--to", bad) == (1, said)
+        assert run("--as", "ann", "owed", bad) == (1, said)
+        assert run("--as", "ann", "claim", bad) == (1, said)
+    none = "Vouch reads no chain yet, so nothing is withdrawn or owed"
+    for fine in (good, good.lower(), "0x" + good[2:].upper()):
+        assert run("--as", "ann", "withdraw", "1", "--to", fine) == (1, none)
+
+
 def test_vouchs_key_is_never_made_by_a_call_signed_as_vouch(run, keyfile, monkeypatch):
     """As the server and the publish make none: a key made here would sign as someone not Vouch."""
     monkeypatch.delenv("VOUCH_KEY_VOUCH", raising=False)

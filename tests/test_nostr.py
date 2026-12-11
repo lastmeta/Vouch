@@ -217,6 +217,19 @@ def test_one_key_is_both_a_nostr_identity_and_a_base_address(keyfile):
     json.dumps(me)
 
 
+def test_two_names_never_share_one_key(keyfile):
+    """A name is spelled one way, a-z, 0-9 and -, so its key's variable (the name in capitals, -
+    as _) is its alone: a name that would take another's key is refused, ann_bot or Ann-Bot
+    ann-bot's, or one in another script, whose letters were each _."""
+    mine = keys.secret("ann-bot")
+    assert keyfile.read_text() == f"VOUCH_KEY_ANN_BOT={mine}\n"
+    for other in ("ann_bot", "Ann-Bot", "ann.bot", "ann bot", "", "éve", "_ve", "Ken"):
+        for make in (True, False):
+            with pytest.raises(ValueError, match="a-z, 0-9 and -"):
+                keys.secret(other, make)
+    assert keys.secret("ann-bot") == mine and keyfile.read_text().count("VOUCH_KEY") == 1
+
+
 def test_the_environments_key_comes_before_the_key_files_and_none_is_made_for_it(
         keyfile, monkeypatch):
     """VOUCH_KEY_<NAME> in the environment, as a server's .env gives Vouch's, is the identity's

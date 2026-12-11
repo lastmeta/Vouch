@@ -11,12 +11,14 @@ import argparse
 import contextlib
 import json
 import os
+import re
 import sys
 import time
 import urllib.error
 import urllib.request
 from pathlib import Path
 
+from eth_utils import is_checksum_address
 from websockets.exceptions import WebSocketException
 from websockets.sync.client import connect
 
@@ -97,10 +99,18 @@ def event(id):
     return post(url(), "thread", {"id": id})["event"]
 
 
+def key(name, make=True):
+    """keys.secret, a name refused there refused here."""
+    try:
+        return keys.secret(name, make)
+    except ValueError as e:
+        raise Error(str(e)) from None
+
+
 def signer(args):
     if not (who := args.who or os.environ.get("VOUCH_AS")):
         raise Error("say which identity signs: --as <name>, or VOUCH_AS")
-    if not (secret := keys.secret(who)):
+    if not (secret := key(who)):
         raise Error(keys.NO_VOUCH)
     return who, secret
 
@@ -215,7 +225,7 @@ def identity(text):
         return text
     if text.startswith("npub1"):
         return nostr.decode(text)["pubkey"]
-    if not (secret := keys.secret(text, make=False)):
+    if not (secret := key(text, make=False)):
         raise Error(f"no identity {text!r}: a name in the key file, a hex pubkey or an npub")
     return nostr.pubkey(secret)
 
@@ -239,8 +249,17 @@ def whose(args):
 
 
 def address(args):
-    """The address named, else the signer's own."""
-    return args.address or keys.identity("", signer(args)[1])["address"]
+    """The address named, else the signer's own. Named in mixed case, its case is EIP-55's
+    checksum, which a character mistyped fails: refused, as a withdraw to it is not undone."""
+    if not (a := args.address):
+        return keys.identity("", signer(args)[1])["address"]
+    if not re.fullmatch(r"0x[0-9a-fA-F]{40}", a):
+        why = "0x and 40 hex characters"
+    elif a[2:] not in (a[2:].lower(), a[2:].upper()) and not is_checksum_address(a):
+        why = "its mixed case fails EIP-55's checksum: a character mistyped?"
+    else:
+        return a
+    raise Error(f"{a!r} is not an address: {why}")
 
 
 def on_chain(pubkey):
@@ -263,8 +282,9 @@ def transact(id, secret, contract, signature, *args):
 
 def withdraw(args):
     _, secret = signer(args)
+    to, n = address(args), micro(args.amount)
     id, _ = on_chain(nostr.pubkey(secret))
-    return money(args, ledger.WITHDRAW, ledger.withdrawing(id, address(args), micro(args.amount)))
+    return money(args, ledger.WITHDRAW, ledger.withdrawing(id, to, n))
 
 
 def deposit(args):
