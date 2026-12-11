@@ -230,14 +230,18 @@ def init(path: Path):
     before has what its rows now say filled first (store.upgrade), and the topics' rows and
     their index, and the index of their sentences, are made of the versions kept where they do
     not hold them (store.reshow, store.resentence), and the domains profiles name of the
-    profiles, where none were kept (nip05.reclaim)."""
+    profiles, and the dates addresses are hidden to of the deletion requests, where none were
+    kept (nip05.reclaim, store.rehide)."""
     path.parent.mkdir(parents=True, exist_ok=True)
     with connect(path) as c:
         c.execute("pragma journal_mode = wal")
         store.upgrade(c)
-        claims = c.execute("select 1 from sqlite_master where name = 'nip05'").fetchone()
+        had = {name for (name,) in c.execute(
+            "select name from sqlite_master where name in ('nip05', 'hidden')")}
         c.executescript(SCHEMA)
         store.reshow(c)
         store.resentence(c)
-        if not claims:
+        if "nip05" not in had:
             nip05.reclaim(c)
+        if "hidden" not in had:
+            store.rehide(c)

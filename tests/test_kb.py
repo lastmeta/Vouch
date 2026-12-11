@@ -685,6 +685,38 @@ def test_an_address_takes_a_version_by_the_same_steps_however_many_events_name_i
     assert many == few and few[1]
 
 
+def test_a_store_from_before_an_addresss_hidden_date_was_a_row_has_the_rows_filled(
+        tmp_path, ann, bob):
+    """A store, or a backup put back, from before the date up to which an address's author
+    asked it hidden was a row of the store (the table dropped), has the rows filled as it is
+    opened (db.init), of the deletion requests by address it keeps, as a store that kept the
+    same events has them: the later of an author's two, none for a request naming another's
+    address. So a version dated before its author's request, kept after, is hidden by it, a
+    profile by a request naming its address without its last colon too, and one dated after
+    is in view."""
+    path = tmp_path / "events.db"
+    db.init(path)
+    topic = f"30818:{ann.pubkey}:fred-api"
+    asked, gone = ann.sign(5, "", [["a", topic]], T + 5), ann.sign(5, "", [["a", f"0:{ann.pubkey}"]],
+                                                                    T + 5)
+    hidden = "select * from hidden order by kind"
+    with db.connect(path) as c:
+        kept(c, ann.topic("fred-api", "rates", at=T + 1), asked, gone,
+             ann.sign(5, "", [["a", topic]], T + 3), bob.sign(5, "", [["a", topic]], T + 9))
+        rows = [tuple(r) for r in c.execute(hidden)]
+        assert [r[3:] for r in rows] == [(T + 5, gone["id"]), (T + 5, asked["id"])]
+        c.execute("drop table hidden")  # as a store from before it
+    db.init(path)
+    late = [ann.topic("fred-api", "rates, late", at=T + 4),
+            ann.topic("fred-api", "rates, after", at=T + 6), ann.sign(0, '{"name":"ann"}', at=T + 4)]
+    with db.connect(path) as c:
+        assert [tuple(r) for r in c.execute(hidden)] == rows
+        kept(c, *late)
+        assert [by for e in late for (by,) in c.execute(
+            "select hidden_by from events where id = ?", (e["id"],))] == [
+            asked["id"], None, gone["id"]]
+
+
 class Held:
     """What a store is told of a ledger (store.back): who has a stake, a VOUCH each or as much
     as a test says, and the shares behind each version, here as a test says them."""

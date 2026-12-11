@@ -307,17 +307,12 @@ def hide(c, request):
         hidden += c.execute("update events set hidden_by = ?, first = null where id = ? and"
                             f" pubkey = ? and kind != 5 and hidden_by is null {what}",
                             (request["id"], t[1], request["pubkey"])).fetchall()
-    for t in nostr.tags(request, "a"):
-        kind, pubkey, d = (t[1].split(":", 2) + ["", ""])[:3]
-        if pubkey == request["pubkey"] and (kind := nostr.whole(kind, 5)) is not None:
-            hidden += c.execute(
-                "update events indexed by events_dated set hidden_by = ?, first = null where"
-                " kind = ? and pubkey = ? and d = ? and created_at <= ? and hidden_by is null"
-                f" {what}", (request["id"], kind, pubkey, d, request["created_at"])).fetchall()
-            c.execute("insert into hidden values (?, ?, ?, ?, ?) on conflict (kind, pubkey, d) do"
-                      " update set until = excluded.until, request = excluded.request where"
-                      " excluded.until > hidden.until",
-                      (kind, pubkey, d, request["created_at"], request["id"]))
+    for kind, pubkey, d in addressed(request):
+        hidden += c.execute(
+            "update events indexed by events_dated set hidden_by = ?, first = null where"
+            " kind = ? and pubkey = ? and d = ? and created_at <= ? and hidden_by is null"
+            f" {what}", (request["id"], kind, pubkey, d, request["created_at"])).fetchall()
+        dated(c, request, kind, pubkey, d)
     if any(kind == 0 for kind, _, _ in hidden):  # its profile: the domain it named
         nip05.claim(c, request["pubkey"])
     topics = [d for kind, d, _ in hidden if kind == WIKI]  # by its own versions of each
@@ -327,6 +322,33 @@ def hide(c, request):
                   (WIKI, request["pubkey"], d))
         count(c, d, request["pubkey"], -topics.count(d))
     changed(c, hidden, request["pubkey"])
+
+
+def addressed(request):
+    """(kind, pubkey, d) of each address a deletion request names by a that is its author's,
+    whose versions it hides (NIP-09)."""
+    for t in nostr.tags(request, "a"):
+        kind, pubkey, d = (t[1].split(":", 2) + ["", ""])[:3]
+        if pubkey == request["pubkey"] and (kind := nostr.whole(kind, 5)) is not None:
+            yield kind, pubkey, d
+
+
+def dated(c, request, kind, pubkey, d):
+    """An address's row (db.py) told its author asked it hidden up to a request's date, the
+    later of two kept, the first kept of two alike."""
+    c.execute("insert into hidden values (?, ?, ?, ?, ?) on conflict (kind, pubkey, d) do"
+              " update set until = excluded.until, request = excluded.request where"
+              " excluded.until > hidden.until",
+              (kind, pubkey, d, request["created_at"], request["id"]))
+
+
+def rehide(c):
+    """The addresses' rows made of the deletion requests kept, in the order kept: a store, or
+    a backup put back, from before them, whose requests hid the versions kept as they came."""
+    for row in c.execute("select * from events where kind = 5 order by rowid").fetchall():
+        request = event(row)
+        for address in addressed(request):
+            dated(c, request, *address)
 
 
 def count(c, d, who, came):
