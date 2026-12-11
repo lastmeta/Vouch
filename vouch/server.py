@@ -92,12 +92,29 @@ def catalog(base):
         "type": "application/mcp-server-card+json", "url": f"{base}/mcp/server-card"}]}
 
 
+def relay_url(base):
+    """The relay at base: wss where base is https."""
+    at = urlsplit(base)
+    return f"{'wss' if at.scheme == 'https' else 'ws'}://{at.netloc}/"
+
+
 def root(base, pubkey):
     """Vouch's NIP-05 document at base: its key the domain's root, _, so its profile names
-    _@domain, with the relay there, wss where base is https."""
-    at = urlsplit(base)
-    return {"names": {"_": pubkey},
-            "relays": {pubkey: [f"{'wss' if at.scheme == 'https' else 'ws'}://{at.netloc}/"]}}
+    _@domain, with the relay there."""
+    return {"names": {"_": pubkey}, "relays": {pubkey: [relay_url(base)]}}
+
+
+def door(base, reader, names):
+    """What / says to an agent that fetches Vouch's site at base: its instructions, then where
+    to call it, a line a way, each URL base's; names its calls."""
+    ways = (f"MCP (streamable HTTP): {base}/mcp; its Server Card {base}/mcp/server-card, named"
+            f" by {base}/.well-known/ai-catalog.json",
+            f"JSON: POST {base}/api/<call>, a JSON object of its arguments; the calls:"
+            f" {', '.join(names)}",
+            f"Nostr: a relay at {relay_url(base)}; its NIP-11 document at {base}/ with Accept:"
+            f" application/nostr+json; Vouch's key the domain's _ at"
+            f" {base}/.well-known/nostr.json (NIP-05)")
+    return f"{instructions(reader)}\n\nCall it here:\n" + "".join(f"- {way}\n" for way in ways)
 
 
 SHARED = {"access-control-allow-origin": "*", "access-control-allow-methods": "GET",
@@ -365,9 +382,8 @@ def app(path, secret, reader=None, near=None, check=None):
             return JSONResponse(info(relay), media_type="application/nostr+json", headers={
                 "access-control-allow-origin": "*", "access-control-allow-headers": "*",
                 "access-control-allow-methods": "GET"})
-        return PlainTextResponse("Vouch: a Nostr relay here over WebSocket (NIP-11 with Accept:"
-                                 " application/nostr+json), JSON at POST /api/<call>, MCP at"
-                                 f" /mcp. Calls: {', '.join(served_calls)}.\n")
+        return PlainTextResponse(door(str(request.base_url).rstrip("/"), relay.chain,
+                                      served_calls))
 
     @mcp.custom_route("/.well-known/ai-catalog.json", methods=["GET", "OPTIONS"])
     async def ai_catalog(request):

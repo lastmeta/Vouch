@@ -146,6 +146,23 @@ def test_its_site_names_its_key_as_the_domains_own_with_its_relay(api):
     assert r.json()["names"] == api.http.get("/.well-known/nostr.json").json()["names"]
 
 
+def test_an_agent_that_fetches_its_site_reads_what_vouch_is_and_how_to_call_it(api):
+    """An agent that fetches Vouch's site as a page, not as a relay, reads at / what Vouch is and
+    how to use it in the words MCP's instructions give one connected, then where to call it, each
+    URL made for the one it asked at, as the catalog and card are."""
+    r = api.http.get("/")
+    assert (r.status_code, r.headers["content-type"]) == (200, "text/plain; charset=utf-8")
+    assert r.text.startswith(api.tool("instructions"))
+    flat = " ".join(r.text.split())
+    for words in (f"MCP (streamable HTTP): {URL}/mcp;",
+                  f"its Server Card {URL}/mcp/server-card, named by"
+                  f" {URL}/.well-known/ai-catalog.json", f"JSON: POST {URL}/api/<call>",
+                  ", ".join(t.name for t in api.tool("list")), "Nostr: a relay at"
+                  " ws://vouch.example/;", f"{URL}/ with Accept: application/nostr+json",
+                  f"Vouch's key the domain's _ at {URL}/.well-known/nostr.json"):
+        assert words in flat, words
+
+
 def test_behind_its_proxy_the_card_names_the_domain_its_caller_asked_over_https(
         tmp_path, monkeypatch):
     """On its server Caddy forwards each call with its Host and X-Forwarded-Proto https, so the
@@ -160,11 +177,14 @@ def test_behind_its_proxy_the_card_names_the_domain_its_caller_asked_over_https(
                 "https://vouchindex.dev/mcp/server-card"
             card = http.get("/mcp/server-card").json()
             named = http.get("/.well-known/nostr.json?name=_").json()
+            door = " ".join(http.get("/").text.split())
     finally:
         s.stop()
     assert card["name"] == "dev.vouchindex/vouch"
     assert card["remotes"] == [{"type": "streamable-http", "url": "https://vouchindex.dev/mcp"}]
     assert named["relays"] == {VOUCH.pubkey: ["wss://vouchindex.dev/"]}
+    assert "MCP (streamable HTTP): https://vouchindex.dev/mcp;" in door and \
+        "a relay at wss://vouchindex.dev/;" in door
 
 
 def test_the_registrys_entry_is_the_card_under_its_schema():

@@ -246,7 +246,8 @@ bounds (`limitation`) and a refusal says why by NIP-01's prefix.
 
 On this box first: Vouch's relay (the server, `vouch/`), its events in SQLite, served at
 `/` as a NIP-01 relay over WebSocket and as JSON at `/api/<call>` and MCP at `/mcp` for agents that
-do not speak Nostr, on `VOUCH_HOST` (127.0.0.1, this box's agents alone, when unset). A client that
+do not speak Nostr, on `VOUCH_HOST` (127.0.0.1, this box's agents alone, when unset). An agent that
+fetches `/` as a page reads MCP's instructions there and where to call each way. A client that
 knows only its site finds MCP there by MCP's Server Cards (SEP-2127): the site's AI Catalog at
 `/.well-known/ai-catalog.json` names the card at `/mcp/server-card`, each made for the URL it was
 asked at; the MCP registry's entry is the same card (`python -m vouch.admin listing <url>`). Its
