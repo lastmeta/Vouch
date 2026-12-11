@@ -38,6 +38,8 @@ class Served:
                         return (await c.list_tools()).tools
                     if name == "instructions":
                         return c.instructions
+                    if name == "info":
+                        return c.server_info
                     r = await c.call_tool(name, args)
                     return "\n".join(x.text for x in r.content), r.is_error
         return self.http.portal.call(go)
@@ -99,6 +101,63 @@ def test_the_instructions_tell_a_maker_how_to_list_its_product_and_hear_asks(api
                   " key", "Vouch's answer to each ask that named your version",
                   "answer in the ask's thread"):
         assert words in flat, words
+
+
+def test_an_agent_finds_vouch_by_its_sites_catalog_and_connects_by_its_card(api):
+    """A client that knows only Vouch's site finds its MCP server as MCP's Server Cards have it
+    (SEP-2127; ext-server-card's docs/discovery.md): the AI Catalog at the site's well-known URI
+    names the card, the card where MCP is served, and what the client reads once connected says
+    the same; each read again unchanged is answered 304 with nothing."""
+    catalog = api.http.get("/.well-known/ai-catalog.json")
+    assert catalog.headers["content-type"] == "application/ai-catalog+json"
+    assert catalog.json() == {"specVersion": "1.0", "entries": [{
+        "identifier": "urn:air:vouch.example:vouch:mcp",
+        "type": "application/mcp-server-card+json", "url": f"{URL}/mcp/server-card"}]}
+    r = api.http.get(catalog.json()["entries"][0]["url"],
+                     headers={"accept": "application/mcp-server-card+json"})
+    assert r.headers["content-type"] == "application/mcp-server-card+json"
+    card = r.json()
+    assert card == server.card(URL)
+    assert card["$schema"] == "https://static.modelcontextprotocol.io/schemas/v1/server-card" \
+        ".schema.json"
+    assert (card["name"], card["title"]) == ("example.vouch/vouch", "Vouch")
+    assert card["remotes"] == [{"type": "streamable-http", "url": f"{URL}/mcp"}]
+    assert 0 < len(card["description"]) <= 100  # the registry's bound and the card's
+    assert card["repository"] == {"url": "https://github.com/lastmeta/Vouch", "source": "github"}
+    info = api.tool("info")  # connected at the card's URL, f"{URL}/mcp"
+    assert (info.title, info.description, info.version) == (
+        card["title"], card["description"], card["version"]) and card["version"]
+    for doc in (catalog, r):
+        assert (doc.headers["access-control-allow-origin"], doc.headers["cache-control"]) == (
+            "*", "public, max-age=3600")
+        again = api.http.get(doc.url, headers={"if-none-match": doc.headers["etag"]})
+        assert (again.status_code, again.content) == (304, b"")
+    assert api.http.get("/mcp/server-card", headers={"if-none-match": '"other"'}).json() == card
+
+
+def test_behind_its_proxy_the_card_names_the_domain_its_caller_asked_over_https(
+        tmp_path, monkeypatch):
+    """On its server Caddy forwards each call with its Host and X-Forwarded-Proto https, so the
+    catalog and the card name the domain at https, where a client connects."""
+    monkeypatch.setenv("FORWARDED_ALLOW_IPS", "127.0.0.1")
+    s = conftest.Served(tmp_path / "events.db")
+    try:
+        with httpx2.Client(base_url=s.url, headers={
+                "host": "vouchindex.dev", "x-forwarded-proto": "https"}) as http:
+            assert http.get("/.well-known/ai-catalog.json").json()["entries"][0]["url"] == \
+                "https://vouchindex.dev/mcp/server-card"
+            card = http.get("/mcp/server-card").json()
+    finally:
+        s.stop()
+    assert card["name"] == "dev.vouchindex/vouch"
+    assert card["remotes"] == [{"type": "streamable-http", "url": "https://vouchindex.dev/mcp"}]
+
+
+def test_the_registrys_entry_is_the_card_under_its_schema():
+    """The MCP registry's server.json for Vouch at its domain: its card, the registry's schema in
+    place of the card's (a card is a subset of a server.json, SEP-2127)."""
+    assert server.listing("https://vouchindex.dev") == server.card("https://vouchindex.dev") | {
+        "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json"}
 
 
 def test_a_topic_published_then_asked_for_by_text_by_event_and_read(api, ann, bob):

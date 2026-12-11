@@ -319,3 +319,10 @@ def test_where_a_contract_is_named_vouch_reads_it_and_publishes_at_each_start_an
     assert run(started["vouch-web"])[1] == "python -m vouch.server on 0xabc"
     publish, wait = "python -m vouch.admin publish on 0xabc", "sleep 58560"  # T is 08:00 UTC
     assert run(started["vouch-publish"]) == [publish, wait, publish, wait]
+
+
+def test_listing_prints_the_registrys_entry_for_a_domain(capsys):
+    """What publishes Vouch in the MCP registry, its server.json, made for the domain given."""
+    from vouch import server
+    assert admin.main(["listing", "https://vouchindex.dev"]) == 0
+    assert json.loads(capsys.readouterr().out) == server.listing("https://vouchindex.dev")

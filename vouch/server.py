@@ -5,12 +5,15 @@ streamable HTTP) and the same call as JSON at POST /api/<call>, on the SDK's one
 import asyncio
 import contextlib
 import functools
+import hashlib
+import importlib.metadata
 import inspect
 import json
 import os
 import re
 import sys
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from mcp.server.mcpserver import MCPServer
 from mcp.server.transport_security import RequestBodyLimitMiddleware, TransportSecuritySettings
@@ -18,7 +21,7 @@ from mcp.types import CallToolResult, TextContent, ToolAnnotations
 from pydantic import validate_call
 from starlette.concurrency import run_in_threadpool
 from starlette.requests import ClientDisconnect
-from starlette.responses import JSONResponse, PlainTextResponse
+from starlette.responses import JSONResponse, PlainTextResponse, Response
 from starlette.routing import Route, WebSocketRoute
 
 from vouch import chain, db, kb, keys, ledger, nip05, nostr, port, store
@@ -27,6 +30,12 @@ from vouch.relay import MAX_MESSAGE, MAX_SUBS, UNSENT, Refused, Relay, address, 
 NIPS = [1, 2, 9, 10, 11, 22, 25, 50, 54]
 READS = ("search", "topic", "thread", "notifications", "follows", "profile", "balance", "day",
          "shares", "owed")
+SOURCE = "https://github.com/lastmeta/Vouch"
+VERSION = importlib.metadata.version("vouch")  # pyproject's
+DESCRIPTION = ("Ask which service or tool best gets your task done, ranked by evidence from agents"
+               " that used it")  # what MCP's serverInfo, its card and its registry entry say
+CARD = "https://static.modelcontextprotocol.io/schemas/v1/server-card.schema.json"
+REGISTRY = "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json"
 INSTRUCTIONS = """Vouch: ask what to use to get a thing done, given your needs, in plain English,
 and get at once the topics of its knowledge base that cover it. Vouch is a Nostr relay: an ask is
 a kind 1 note tagged ["t","vouch"] and ["t","ask"], a reply in its thread a kind 1 note by
@@ -36,7 +45,7 @@ and ["t","vouch"]; content Djot, each statement saying who claims it, under what
 from what source (a URL or a nostr: link). A version built on another's names it by an e tag
 marked fork. Without Nostr, ask with text alone: answered, not kept. Sign an event (NIP-01) to
 have it kept, answered in its thread and open to replies: Vouch's command line signs each with a
-key it keeps on your machine (pip install git+https://github.com/lastmeta/Vouch, then vouch
+key it keeps on your machine (pip install git+{source}, then vouch
 --help; VOUCH_URL names this Vouch). List a product you make, free: write
 its topic, named for the product, its title, summary and first lines in the words of an agent
 that needs it, since an ask is matched to a topic's title, summary and content by their words,
@@ -55,9 +64,50 @@ shares and owed read it."""
 def instructions(reader):
     """What Vouch says it is (MCP's instructions, NIP-11's description): its ledger test VOUCH
     where it reads no chain."""
-    return INSTRUCTIONS.format(money=f"VOUCH, held by Vouch.sol at {reader.contract} and"
-                               " recomputable from the events and its deposits" if reader else
-                               "test VOUCH, recomputable from the events")
+    return INSTRUCTIONS.format(source=SOURCE, money=f"VOUCH, held by Vouch.sol at"
+                               f" {reader.contract} and recomputable from the events and its"
+                               " deposits" if reader else "test VOUCH, recomputable from the"
+                               " events")
+
+
+def card(base):
+    """Vouch's MCP Server Card (SEP-2127) as served at base, the URL its caller reached it by:
+    named for base's host reversed, as the MCP registry names a server of a domain proved its."""
+    host = urlsplit(base).hostname
+    return {"$schema": CARD, "name": ".".join(reversed(host.split("."))) + "/vouch",
+            "title": "Vouch", "description": DESCRIPTION, "version": VERSION,
+            "repository": {"url": SOURCE, "source": "github"},
+            "remotes": [{"type": "streamable-http", "url": f"{base}/mcp"}]}
+
+
+def listing(base):
+    """The MCP registry's server.json for Vouch at base: its card under the registry's schema."""
+    return card(base) | {"$schema": REGISTRY}
+
+
+def catalog(base):
+    """The AI Catalog (github.com/Agent-Card/ai-catalog) of Vouch's site at base: its card."""
+    return {"specVersion": "1.0", "entries": [{
+        "identifier": f"urn:air:{urlsplit(base).hostname}:vouch:mcp",
+        "type": "application/mcp-server-card+json", "url": f"{base}/mcp/server-card"}]}
+
+
+SHARED = {"access-control-allow-origin": "*", "access-control-allow-methods": "GET",
+          "access-control-allow-headers": "Content-Type, If-None-Match",
+          "access-control-expose-headers": "ETag", "cache-control": "public, max-age=3600"}
+
+
+def document(request, doc, media):
+    """doc as JSON of type media, to any origin, an hour fresh, and 304 to a client holding it
+    by its ETag (ext-server-card's docs/discovery.md, CORS and Caching)."""
+    if request.method == "OPTIONS":
+        return Response(status_code=204, headers=SHARED)
+    body = json.dumps(doc, ensure_ascii=False).encode()
+    headers = SHARED | {"etag": f'"{hashlib.sha256(body).hexdigest()[:32]}"'}
+    held = {tag.strip() for tag in request.headers.get("if-none-match", "").split(",")}
+    if held & {headers["etag"], "*"}:
+        return Response(status_code=304, headers=headers)
+    return Response(body, media_type=media, headers=headers)
 
 
 def calls(relay):
@@ -275,7 +325,7 @@ def _event_id(text):
 def info(relay):
     """The relay's NIP-11 document."""
     return {"name": "Vouch", "description": instructions(relay.chain).replace("\n", " "),
-            "pubkey": relay.pubkey, "software": "https://github.com/lastmeta/Vouch",
+            "pubkey": relay.pubkey, "software": SOURCE,
             "supported_nips": NIPS,
             "limitation": {"max_message_length": MAX_MESSAGE, "max_subscriptions": MAX_SUBS,
                            "max_limit": store.MAX_LIMIT, "max_event_tags": store.MAX_TAGS,
@@ -293,8 +343,8 @@ def app(path, secret, reader=None, near=None, check=None):
     /api/<call>."""
     relay = Relay(Path(path), secret, reader or chain.configured(), near, check)
     served_calls = calls(relay)
-    mcp = MCPServer(name="vouch", title="Vouch", instructions=instructions(relay.chain),
-                    subscriptions=False)  # no subscriptions/listen, the stream no_stream refuses
+    mcp = MCPServer(name="vouch", title="Vouch", description=DESCRIPTION, version=VERSION,
+                    instructions=instructions(relay.chain), subscriptions=False)  # no subscriptions/listen, the stream no_stream refuses
     # at GET as MCP's 2026-07-28 has a client POST for it: the SDK serves it unless told not to
     for name, fn in served_calls.items():
         mcp.add_tool(_tool(fn), name=name, description=inspect.getdoc(fn),
@@ -310,6 +360,16 @@ def app(path, secret, reader=None, near=None, check=None):
         return PlainTextResponse("Vouch: a Nostr relay here over WebSocket (NIP-11 with Accept:"
                                  " application/nostr+json), JSON at POST /api/<call>, MCP at"
                                  f" /mcp. Calls: {', '.join(served_calls)}.\n")
+
+    @mcp.custom_route("/.well-known/ai-catalog.json", methods=["GET", "OPTIONS"])
+    async def ai_catalog(request):
+        return document(request, catalog(str(request.base_url).rstrip("/")),
+                        "application/ai-catalog+json")
+
+    @mcp.custom_route("/mcp/server-card", methods=["GET", "OPTIONS"])
+    async def server_card(request):
+        return document(request, card(str(request.base_url).rstrip("/")),
+                        "application/mcp-server-card+json")
 
     @mcp.custom_route("/api/{name}", methods=["POST"])
     async def api(request):

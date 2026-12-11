@@ -189,6 +189,8 @@ def main(argv=None):
     sub.add_parser("check", help="what is wrong now, one line each; nothing when all is well")
     sub.add_parser("publish", help="the ledger at the last day's end, to the contract"
                    " VOUCH_CONTRACT names, by Vouch's key")
+    listed = sub.add_parser("listing", help="Vouch's entry in the MCP registry, its server.json")
+    listed.add_argument("url", help="where Vouch is served: https://<its domain>")
     args = parser.parse_args(argv)
     path = db.path()
     try:
@@ -198,6 +200,9 @@ def main(argv=None):
             print(f"Restored {args.backup}; what it replaced is in {restore(path, args.backup)}")
         elif args.command == "publish":
             print(publish(path))
+        elif args.command == "listing":
+            from vouch import server  # the MCP SDK's, loaded for this alone
+            print(json.dumps(server.listing(args.url.rstrip("/")), indent=2))
         else:
             problems = check(path)
             print("".join(f"{p}\n" for p in problems), end="")
