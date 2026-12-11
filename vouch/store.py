@@ -661,12 +661,26 @@ def query(c, f, skip=0, most=math.inf):
 def after(c, index, column, value, cursor, most):
     """(events, last, more): a list an index keeps oldest first by what a column says (a
     thread's replies by their root, a topic's comments by their topic; db.py), read on from the
-    event cursor names as an answer in one body holds it (cut): its events, the id of the last
-    one read, cursor when none was, and whether more are left."""
+    event cursor names as an answer in one body holds it (on)."""
+    return on(c, f"events indexed by {index} where {column} = ?", [value], cursor, most)
+
+
+def tagged(c, who, since, cursor, most):
+    """(events, last, more): what a Nostr client notifies an identity of, as after reads its
+    lists: the events in view (in_view) that tag it by p, found as a REQ's #p finds them (db.py,
+    tags), each once, but its own, dated since or after."""
+    return on(c, "events where id in (select event from tags where name = 'p' and value = ?) and"
+              " pubkey != ? and hidden_by is null and superseded_by is null and created_at >= ?",
+              [who, who, max(0, min(since, LATEST))], cursor, most)
+
+
+def on(c, rows, args, cursor, most):
+    """(events, last, more): the events rows holds (a from and its where, of args), oldest first,
+    read on from the event cursor names as an answer in one body holds them (cut): its events,
+    the id of the last one read, cursor when none was, and whether more are left."""
     ids = [r["id"] for r in c.execute(
-        f"select id from events indexed by {index} where {column} = ? and"
-        " (created_at, id) > (?, ?) order by created_at, id limit ?",
-        (value, *position(c, cursor), MAX_LIMIT + 1))]
+        f"select id from {rows} and (created_at, id) > (?, ?) order by created_at, id limit ?",
+        (*args, *position(c, cursor), MAX_LIMIT + 1))]
     events, taken = cut(c, ids, MAX_LIMIT, most)
     return events, ids[taken - 1] if taken else cursor, taken < len(ids)
 

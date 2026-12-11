@@ -64,6 +64,11 @@ its own assertion.
 - **A comment on a knowledge-base page** is a NIP-22 comment, kind `1111`, scoped to the page:
   its `A` tag, its root scope, names the address of a version of it (`30818:<pubkey>:<d>`), and
   it is a comment on the topic, whichever version that shows.
+- **Notifications**: what tags an identity by `p`, as Nostr clients notify one, its own events
+  aside: a reply to it, a comment on its topic, a `+` of its, and Vouch's answer to an ask that
+  named a version of its, so a builder hears each ask its product's topic answers and answers
+  in the thread what the topic does not say. Read by a `REQ` with `#p`, or since a time by the
+  `notifications` call (`store.tagged`).
 - Nothing is deleted: a NIP-09 deletion request hides an event in Vouch's views but the relay keeps
   it, as the raw record.
 
@@ -122,7 +127,8 @@ Vouch's relay answers each ask it receives:
    a new one) and its link, best match first, the title and the summary as a list says them (What
    the relay takes); or that the knowledge base has no topic for it yet. Its tags name each
    topic by its address (`a`) and the version it shows by id (`q`, NIP-18's quote), a version an
-   award may then go to.
+   award may then go to, and tag by `p` the asker and each such version's author, once each
+   (Notifications).
 3. **Kept**: the ask, the answer, and each topic it served with its nearness, which the answer's
    thread shows.
 

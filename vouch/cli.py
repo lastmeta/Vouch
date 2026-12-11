@@ -3,8 +3,8 @@ identity whose key is in this box's key file (made there on its first use), publ
 relay over WebSocket at VOUCH_URL, read from its JSON API there; prints the call's JSON answer.
 
 Usage: python -m vouch [--as NAME] whoami | ask | reply | topic write | react | comment | show |
-search | stake | unstake | buy | sell | back | bounty | award | balance | day | grant | withdraw |
-deposit | owed | claim ... (--help each)
+search | notifications | stake | unstake | buy | sell | back | bounty | award | balance | day |
+grant | withdraw | deposit | owed | claim ... (--help each)
 """
 import argparse
 import json
@@ -176,9 +176,9 @@ def money(args, kind, tags):
     return {"id": e["id"], "balance": post(url(), "balance", {"identity": e["pubkey"]})}
 
 
-def balance(args):
-    who = identity(args.identity) if args.identity else nostr.pubkey(signer(args)[1])
-    return post(url(), "balance", {"identity": who})
+def whose(args):
+    """The identity named, else the signer's own."""
+    return identity(args.identity) if args.identity else nostr.pubkey(signer(args)[1])
 
 
 def address(args):
@@ -290,6 +290,15 @@ def parser():
     p.add_argument("--cursor", default="", help="read on: an answer's next")
     p.set_defaults(run=lambda a: post(url(), "search", {
         "query": a.query, "kinds": a.kinds, "cursor": a.cursor}))
+    p = calls.add_parser("notifications", parents=[signs], help="what tags an identity by p, as"
+                         " Nostr notifies it: an answer naming its topic, a reply, a comment, a +;"
+                         " yours when none is named")
+    p.add_argument("identity", nargs="?", help="a name in the key file, a hex pubkey or an npub")
+    p.add_argument("--since", type=int, default=0, help="a Unix time, seconds: what is dated at or"
+                   " after it")
+    p.add_argument("--cursor", default="", help="read on: an answer's next")
+    p.set_defaults(run=lambda a: post(url(), "notifications", {
+        "identity": whose(a), "since": a.since, "cursor": a.cursor}))
 
     # The ledger (ECONOMICS.md): test VOUCH till it reads Vouch.sol
     for name, kind, what in (("stake", ledger.STAKE, "stake VOUCH: it weighs your + on the"
@@ -325,7 +334,7 @@ def parser():
     p = calls.add_parser("balance", parents=[signs], help="an identity's VOUCH, stake and"
                          " shares; yours when none is named")
     p.add_argument("identity", nargs="?", help="a name in the key file, a hex pubkey or an npub")
-    p.set_defaults(run=balance)
+    p.set_defaults(run=lambda a: post(url(), "balance", {"identity": whose(a)}))
     p = calls.add_parser("day", help="a day's awards paid with their top-up: who"
                          " earned what; today's so far")
     p.add_argument("date", nargs="?", default="", help="YYYY-MM-DD, UTC; today when none")

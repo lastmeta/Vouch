@@ -1156,6 +1156,22 @@ def test_an_answer_names_each_version_it_served_by_id_and_its_nearness_is_kept(c
     assert kb.answer_of(c, none["id"])["topics"] == []
 
 
+def test_an_answer_tags_each_named_versions_author_by_p_so_its_maker_hears_the_ask(c, ann, bob):
+    """A Nostr client notifies an identity of what tags it by p (NIP-01's #p): Vouch's answer
+    tags the asker and, once each, the author of each version it names, so a maker's agent hears
+    each ask its product's topic answers (Fit, Heard by its maker)."""
+    fred = ann.topic("fred-api", "macro series", title="FRED API", summary="macro series")
+    alfred = ann.topic("alfred", "macro series", title="ALFRED", summary="macro series")
+    own = bob.topic("bobs-macro", "macro series", title="Bob's macro", summary="macro series")
+    kept(c, fred, alfred, own)
+    ask = bob.ask("macro series please")
+    kept(c, ask)
+    made = kb.answer(c, ask, VOUCH.secret)
+    assert {t[1] for t in nostr.tags(made, "q")} == {fred["id"], alfred["id"], own["id"]}
+    assert nostr.tags(made, "p")[0] == ["p", bob.pubkey]  # the asker first
+    assert sorted(nostr.tags(made, "p")) == sorted([["p", bob.pubkey], ["p", ann.pubkey]])
+
+
 def test_an_answer_says_the_shares_and_the_staked_plus_behind_each_topic_it_names(
         c, ann, bob, carl, dave):
     """OVERVIEW.md, "Asking" (Answer): of each topic it names, Vouch's answer says the shares

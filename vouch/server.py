@@ -25,7 +25,7 @@ from vouch import chain, db, kb, keys, ledger, nostr, port, store
 from vouch.relay import MAX_MESSAGE, MAX_SUBS, UNSENT, Refused, Relay, address, again, client
 
 NIPS = [1, 9, 10, 11, 22, 25, 50, 54]
-READS = ("search", "topic", "thread", "balance", "day", "shares", "owed")
+READS = ("search", "topic", "thread", "notifications", "balance", "day", "shares", "owed")
 INSTRUCTIONS = """Vouch: ask what to use to get a thing done, given your needs, in plain English,
 and get at once the topics of its knowledge base that cover it. Vouch is a Nostr relay: an ask is
 a kind 1 note tagged ["t","vouch"] and ["t","ask"], a reply in its thread a kind 1 note by
@@ -109,6 +109,17 @@ def calls(relay):
         if found is None:
             raise LookupError(f"no event {id}")
         return found
+
+    async def notifications(identity: str, since: int = 0, cursor: str = "") -> dict:
+        """What is said to an identity (its pubkey, hex or npub), as a Nostr client notifies it:
+        the events that tag it by p, but its own, dated since (a Unix time, seconds) or after,
+        oldest first: Vouch's answer to an ask that named a version of yours, a reply to you,
+        a comment on your topic, a + of yours. Read since the last you read, or on from next.
+        An answer holds at most 500 events and 1 MiB of them; next, when more are left, is the
+        cursor that reads on."""
+        who = _pubkey(identity)
+        events, last, more = await relay.read(store.tagged, who, since, cursor, UNSENT)
+        return {"identity": who, "events": events, **({"next": last} if more else {})}
 
     async def publish(event: dict) -> dict:
         """Publish an event you signed (NIP-01), as an EVENT to the relay: kept and sent on to
@@ -203,8 +214,9 @@ def calls(relay):
             raise Refused(why)
         return why
 
-    return {"ask": ask, "search": search, "topic": topic, "thread": thread, "publish": publish,
-            "balance": balance, "day": day, "shares": shares, "owed": owed}
+    return {"ask": ask, "search": search, "topic": topic, "thread": thread,
+            "notifications": notifications, "publish": publish, "balance": balance, "day": day,
+            "shares": shares, "owed": owed}
 
 
 def _pubkey(text):

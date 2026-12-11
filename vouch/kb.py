@@ -180,15 +180,18 @@ def behind_text(t):
 
 def answer(c, ask, secret, now=None, topics=None):
     """Vouch's answer to an ask it just kept: a kind 1 reply signed by Vouch's key, at now,
-    naming the topics that match (NIP-10, e marked root, p the asker), each by its address (a)
-    and the version it shows by id (q, NIP-18), which an award may go to (named): topics, as
-    match gave them for the ask's content (the relay's, matched before it kept the ask), or
-    with none given those that match by words; kept with each one's nearness (answer_of)."""
+    naming the topics that match (NIP-10, e marked root), each by its address (a) and the
+    version it shows by id (q, NIP-18), which an award may go to (named), and tagging by p the
+    asker, then each named version's author, once each, so its maker hears the ask as Nostr
+    notifies one (store.tagged): topics, as match gave them for the ask's content (the
+    relay's, matched before it kept the ask), or with none given those that match by words;
+    kept with each one's nearness (answer_of)."""
     now = int(time.time()) if now is None else now
     topics = match(c, ask["content"]) if topics is None else topics
     made = nostr.sign(secret, 1, answer_text(topics), [
-        ["e", ask["id"], "", "root", ask["pubkey"]], ["p", ask["pubkey"]], ["t", "vouch"],
-        *(["a", f"{WIKI}:{t['author']}:{t['topic']}"] for t in topics),
+        ["e", ask["id"], "", "root", ask["pubkey"]],
+        *(["p", p] for p in dict.fromkeys([ask["pubkey"], *(t["author"] for t in topics)])),
+        ["t", "vouch"], *(["a", f"{WIKI}:{t['author']}:{t['topic']}"] for t in topics),
         *(["q", t["version"], "", t["author"]] for t in topics)],
         created_at=max(now, ask["created_at"]))
     ok, why, _ = store.accept(c, made)

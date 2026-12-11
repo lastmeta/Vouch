@@ -88,6 +88,30 @@ def test_a_topic_written_asked_for_replied_to_reacted_to_and_commented_on(run, t
     assert run("search", "unemployment", "--cursor", "1") == (0, {"events": []})
 
 
+def test_a_maker_hears_each_ask_its_topic_answers_and_each_reply_to_it(run, keyfile):
+    """notifications: what tags an identity by p, but its own, oldest first; the signer's when
+    none is named."""
+    keyfile.write_text(f"VOUCH_KEY_VOUCH={VOUCH.secret}\n")
+    assert run("--as", "ann", "topic", "write", "FRED API", "--summary", "US macro series",
+               "--text", "US macro series: CPI, unemployment, interest rates.")[0] == 0
+    code, asked = run("--as", "bob", "ask", "Where can I get US interest rates and CPI series?")
+    assert code == 0 and [t["topic"] for t in asked["topics"]] == ["fred-api"]
+    code, heard = run("--as", "ann", "notifications")
+    answer = heard["events"][0]
+    assert code == 0 and len(heard["events"]) == 1 and answer["pubkey"] == VOUCH.pubkey
+    assert nostr.root(answer) == asked["id"]
+    time.sleep(1)  # what comes after the answer read on from it, dated past it
+    code, mine = run("--as", "ann", "reply", asked["id"], "FRED's API key is free")
+    code, thanks = run("--as", "bob", "reply", mine["id"], "Thanks")
+    code, on = run("--as", "ann", "notifications", "--cursor", answer["id"])
+    assert code == 0 and [e["id"] for e in on["events"]] == [thanks["id"]]
+    bob = keys.identity("bob", keys.secret("bob"))
+    code, bobs = run("notifications", bob["npub"])
+    assert code == 0 and [e["id"] for e in bobs["events"]] == [answer["id"], mine["id"]]
+    assert run("notifications", "bob", "--since", str(2**40)) == (
+        0, {"identity": bob["pubkey"], "events": []})
+
+
 def test_an_ask_the_knowledge_base_cannot_answer_says_so(run):
     code, asked = run("--as", "ann", "ask", "Which service transcribes phone calls?")
     assert code == 0 and asked["topics"] == []

@@ -61,12 +61,12 @@ def api(tmp_path):
 
 def test_each_call_is_a_tool(api):
     tools = {t.name: t for t in api.tool("list")}
-    assert list(tools) == ["ask", "search", "topic", "thread", "publish", "balance", "day",
-                           "shares", "owed"]
+    assert list(tools) == ["ask", "search", "topic", "thread", "notifications", "publish",
+                           "balance", "day", "shares", "owed"]
     assert list(tools["ask"].input_schema["properties"]) == ["text", "event"]
     assert tools["topic"].input_schema["required"] == ["name"]
     assert tools["topic"].annotations.read_only_hint and not tools["publish"].annotations \
-        .read_only_hint
+        .read_only_hint and tools["notifications"].annotations.read_only_hint
     assert "plain English" in tools["ask"].description
     assert "its author's newest (current)" in tools["topic"].description
 
@@ -227,6 +227,52 @@ def test_a_topic_is_answered_a_page_of_its_versions_and_one_of_its_comments(
         "plus": 0, "shares": 0, "fork": None, "defer": None}
     assert api.api("topic", {"name": "hinge-pins", "cursor": "ab" * 32}) == (404, {
         "error": f"no event {'ab' * 32}: a cursor is an answer's next"})
+
+
+def test_an_identity_reads_what_tags_it_by_p_since_a_time_as_its_notifications(
+        api, tmp_path, ann, bob, carl):
+    """A maker's agent hears what is said to it without a WebSocket (Fit, Heard by its maker): the
+    events in view that tag it by p, as a Nostr client notifies it, but its own, each once,
+    dated since a time, oldest first, a page at a time as a thread's replies: Vouch's answer to
+    an ask that named its topic, a reply, a comment on its topic, a + of it."""
+    now = int(time.time())
+    fred = ann.topic("fred-api", "US macro series: CPI, unemployment, rates.", title="FRED API",
+                     summary="US macro series", at=now - 10)
+    api.ok("publish", event=fred)
+    ask = bob.ask("US macro series for a model?", now - 9)
+    answer = api.ok("ask", event=ask)["answer"]
+    thread = [["e", ask["id"], "", "root", bob.pubkey], ["p", bob.pubkey]]
+    reply = carl.sign(1, "FRED's CPI is monthly", [*thread, ["p", ann.pubkey], ["p", ann.pubkey]],
+                      now + 5)
+    own = ann.sign(1, "FRED's page is mine", [*thread, ["p", ann.pubkey]], now + 6)
+    gone = carl.sign(1, "said, then deleted", [*thread, ["p", ann.pubkey]], now + 6)
+    comment = carl.sign(1111, "Its key is free", [["A", nostr.address(fred)], ["p", ann.pubkey]],
+                        now + 7)
+    plus = bob.react(fred, at=now + 8)
+    for e in (reply, own, gone, comment, plus, carl.sign(5, "", [["e", gone["id"]]], now + 9)):
+        api.ok("publish", event=e)
+    heard = api.ok("notifications", identity=nostr.npub(ann.pubkey))
+    assert heard == {"identity": ann.pubkey, "events": [answer, reply, comment, plus]}
+    assert api.api("notifications", {"identity": ann.pubkey}) == (200, heard)
+    assert api.ok("notifications", identity=ann.pubkey, since=now + 7)["events"] == [comment, plus]
+    assert api.ok("notifications", identity=ann.pubkey, cursor=reply["id"])["events"] == [
+        comment, plus]
+    assert api.ok("notifications", identity=ann.pubkey, since=2**70)["events"] == []
+    assert api.ok("notifications", identity=carl.pubkey) == {"identity": carl.pubkey,
+                                                             "events": []}
+    assert api.api("notifications", {"identity": "ann"}) == (400, {
+        "error": "no identity ann: a pubkey is 64 hex characters or an npub1"})
+
+    many = [Who(f"asker {n}").sign(1, f"for ann {n}", [["p", ann.pubkey]], now + 10)
+            for n in range(500)]
+    with db.connect(tmp_path / "events.db") as c:
+        for e in many:
+            assert store.accept(c, e)[2]
+    first = api.ok("notifications", identity=ann.pubkey)
+    assert first["events"] == [answer, reply, comment, plus,
+                               *sorted(many, key=lambda e: e["id"])[:496]]
+    on = api.ok("notifications", identity=ann.pubkey, cursor=first["next"])
+    assert len(on["events"]) == 4 and "next" not in on
 
 
 def test_a_refusal_says_why_both_ways(api, ann):
