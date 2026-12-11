@@ -73,6 +73,32 @@ def test_a_deploy_refused_for_want_of_a_backup_leaves_what_ran_named_and_running
     assert said[-1] == "compose start web" and not any(a.startswith("compose up") for a in said)
 
 
+def test_on_a_docker_others_share_a_deploy_prunes_none_of_theirs(box, monkeypatch):
+    """SHARED=1, the trial on the dev box's Docker (RUNBOOK.md, "On this box first"): no other's
+    dangling image or build cache goes, as it does on the box."""
+    write(box / "next", "new")
+    for shared, prunes in (("", True), ("1", False)):
+        monkeypatch.setenv("SHARED", shared)
+        (box / "docker.log").unlink(missing_ok=True)
+        run = subprocess.run(["bash", box / "root/vouch/up.sh", box / "next"],
+                             capture_output=True, text=True)
+        assert run.returncode == 0, run.stderr
+        said = asked(box)
+        assert ("image prune -f" in said and "builder prune -af --filter until=24h" in said) == prunes
+        assert prunes or not any("prune" in a for a in said)
+
+
+def test_a_first_deploy_stops_nothing(box):
+    """Before a first ship the folder has .env alone (setup.sh's), so there is no web to stop."""
+    for f in ("compose.yml", "Caddyfile"):
+        (box / "root/vouch" / f).unlink()
+    write(box / "next", "new")
+    run = subprocess.run(["bash", box / "root/vouch/up.sh", box / "next"],
+                         capture_output=True, text=True)
+    assert run.returncode == 0 and not run.stderr, run.stderr
+    assert "compose stop web" not in asked(box)
+
+
 def check_live(box, tag, runs):
     """check-live.sh's line on the tag, the box a folder here and its web running runs's image."""
     env = {**os.environ, "BOX": f"env -C {box / 'root'} bash -c", "AT": "127.0.0.1",
