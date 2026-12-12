@@ -169,6 +169,17 @@ def test_a_send_waits_out_an_rpc_that_refuses_the_receipt_of_a_transaction_not_y
     assert int(real(url, "eth_getTransactionReceipt", sent)["status"], 16) == 1
 
 
+def test_the_cli_reaches_base_by_publicnodes_rpc_unless_vouch_rpc_names_another(monkeypatch):
+    """An agent off this box buys VOUCH on Base, claims and sells with no VOUCH_RPC: Base's is
+    PublicNode's, which serves the Reader's eth_getLogs, where mainnet.base.org refuses it."""
+    monkeypatch.delenv("VOUCH_RPC", raising=False)
+    assert cli.rpc_of(8453) == "https://base-rpc.publicnode.com"
+    with pytest.raises(cli.Error, match="name chain 10's RPC: VOUCH_RPC"):
+        cli.rpc_of(10)
+    monkeypatch.setenv("VOUCH_RPC", "http://127.0.0.1:8549")
+    assert cli.rpc_of(8453) == "http://127.0.0.1:8549"
+
+
 def test_deposits_are_read_from_the_start_block_in_windows_and_kept_so_a_read_takes_new_blocks(
         anvil, tmp_path, monkeypatch, ann, bob, carl):
     url, depositor, path = anvil, Who("depositor"), store(tmp_path)
