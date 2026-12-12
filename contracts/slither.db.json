@@ -1,0 +1,16 @@
+[
+  {
+    "check": "uninitialized-local",
+    "description": "Vouch._sqrt(uint256).bits (src/Vouch.sol#219) is a local variable never initialized",
+    "id": "fdad444f5e4d8fef1d869b486fd4e34c8b760442314a5e01166127d83459f64b",
+    "impact": "Medium",
+    "why": "a counter meant to start at zero, as coined's Curve.sqrt it is ported from, triaged the same in coined's slither.db.json"
+  },
+  {
+    "check": "missing-zero-check",
+    "description": "Vouch.namePublisher(address).next (src/Vouch.sol#170) lacks a zero-check on :",
+    "id": "c06ce73d5e4c707c66f9cf2a06f2d5689e29b55feee96652c428debf9fcb0a00",
+    "impact": "Low",
+    "why": "naming address(0) cancels the pending publisher, by design (namePublisher's comment); no one can accept as address(0), test_namingNoOneCancels"
+  }
+]

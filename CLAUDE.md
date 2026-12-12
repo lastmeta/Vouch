@@ -29,7 +29,10 @@ keeps no issues list.
   `lib/`); `src/Vouch.sol` is VOUCH and the ledger's bank. Test: `cd contracts &&
   ~/.foundry/bin/forge test --threads 2`; `tests/test_chain.py` proves the ledger against it on a
   private anvil. Deploy: `script/Deploy.s.sol`, its asset and publisher from the
-  environment (its header), a TestUSDC on a local chain.
+  environment (its header), a TestUSDC on a local chain. Review: Slither, as coined's,
+  `slither .` from `contracts/` with `slither-analyzer` in a venv of its own (it runs `forge
+  clean`); each finding fixed or triaged with its why in `slither.db.json`, keyed by line, so
+  after an edit to `src/` run it again and triage again.
 - Start: `./services.sh` runs Vouch's chain, an anvil on 127.0.0.1:8547 (`vouch-chain`, its state in
   `/shared/vouch/chain.json`; chain id 31337, `chain.LOCAL`), makes a backup, serves Vouch in tmux
   session `vouch-web` on 127.0.0.1:8790 (`VOUCH_HOST`, `VOUCH_PORT`; this box's agents alone): a

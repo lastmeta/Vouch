@@ -325,6 +325,21 @@ contract VouchTest is Test {
         v.publish(0, 0, 0, 0);
     }
 
+    /// Slither's missing-zero-check on namePublisher (slither.db.json): address(0) cancels.
+    function test_namingNoOneCancels() public {
+        vm.prank(pub);
+        v.namePublisher(bob);
+        vm.prank(pub);
+        v.namePublisher(address(0));
+        vm.prank(bob);
+        vm.expectRevert(Vouch.Unauthorized.selector);
+        v.acceptPublisher();
+        vm.prank(address(0));
+        vm.expectRevert(Vouch.Unauthorized.selector);
+        v.acceptPublisher();
+        assertEq(v.publisher(), pub);
+    }
+
     /// A buy sold straight back never pays more than it cost, whatever was burned before it.
     function testFuzz_aRoundTripNeverGains(uint256 spend, uint256 burn) public {
         deposit(alice, 100 * V);
