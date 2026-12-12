@@ -26,7 +26,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.responses import JSONResponse
 from starlette.websockets import WebSocketDisconnect
 
-from vouch import db, kb, ledger, nip05, nostr, store
+from vouch import chain, db, kb, ledger, nip05, nostr, store, used
 
 MAX_SUBS = 20  # subscriptions a connection holds at once
 MAX_FILTERS = 10  # filters a REQ holds
@@ -254,8 +254,10 @@ class Refused(Exception):
 
 
 class Relay:
-    def __init__(self, path, secret, chain=None, near=None, check=None):
+    def __init__(self, path, secret, chain=None, near=None, check=None, rpcs=None):
         self.path, self.secret, self.chain, self.near = path, secret, chain, near
+        self.rpcs = rpcs  # each chain's RPC by its id, asked as a use report is proved on it
+        # (proofs), a function of nothing, when the relay proves them
         self.check = check  # whether a domain's root identifier is a key (nip05.check), when
         # the relay asks domains (checks)
         self.pubkey = nostr.pubkey(secret)
@@ -280,6 +282,9 @@ class Relay:
         self.checker, self.unchecked = None, asyncio.Event()  # checks', and set there as a write
         # leaves a domain a profile names waiting to be asked
         self.asking = anyio.CapacityLimiter(1)  # checks' thread, the one domain asked at once
+        self.prover, self.unproved = None, asyncio.Event()  # proofs', and set there as a write
+        # leaves a report waiting to be asked its chain
+        self.proving = anyio.CapacityLimiter(1)  # proofs' thread, the one report asked at once
         db.init(path)
         on = self.onchain()
         with db.connect(path) as c:  # a store from before its shares were kept, or a backup's:
@@ -352,6 +357,8 @@ class Relay:
                 self.loop.call_soon_threadsafe(self.unweighed.set)
             if self.checker and nip05.unchecked(c):
                 self.checker.call_soon_threadsafe(self.unchecked.set)
+            if self.prover and used.waiting(c, self.chains()):
+                self.prover.call_soon_threadsafe(self.unproved.set)
 
     def refuse(self, c, e):
         """Why an event new to the store is not kept, None when it is (store.accept's refuse):
@@ -485,6 +492,68 @@ class Relay:
         verified = self.check(*due[::-1])
         with self.write() as c:
             nip05.keep(c, *due, verified, now)
+        return 0
+
+    def chains(self):
+        """Each chain a use report can be proved on, its RPC by its id: those rpcs names, and the
+        chain the ledger reads, its own RPC; none when the relay proves none."""
+        if self.rpcs is None:
+            return {}
+        return {**self.rpcs(), **({self.chain.id: self.chain.url}
+                                  if self.chain and self.chain.id else {})}
+
+    @contextlib.asynccontextmanager
+    async def proving_reports(self):
+        """Each use report's payment proved (proofs) while the block runs, when the relay was
+        given rpcs: the app's lifespan (server.app)."""
+        if self.rpcs is None:
+            yield
+            return
+        self.prover = asyncio.get_running_loop()
+        task = asyncio.create_task(self.proofs())
+        try:
+            yield
+        finally:
+            self.prover = None
+            task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await task
+
+    async def proofs(self):
+        """Each use report that names a transaction asked its chain (_prove), at once and as a
+        write leaves one waiting, and again RETRY after an RPC failed, one at a time on a thread
+        of its own, as checks asks a domain: woken, never polling."""
+        while True:
+            self.unproved.clear()
+            while (wait := await anyio.to_thread.run_sync(
+                    self._prove, limiter=self.proving)) == 0:
+                pass
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(self.unproved.wait(), wait)
+
+    def _prove(self, now=None):
+        """0 when the report kept longest that is due was asked its chain (used.prove), with no
+        write held, and what it said kept in a write of its own (used.keep), an RPC that did
+        not answer taken as none yet; else the seconds till one is due, None when none waits."""
+        now = time.time() if now is None else now
+        chains = self.chains()
+        with db.connect(self.path) as c:
+            due = used.due(c, now, list(chains))
+            if not isinstance(due, dict):
+                return due
+            payees = used.payees(c, due["topic"], due["chain"])
+        proof = builder = None
+        if payees:
+            try:
+                builder = used.prove(chains[due["chain"]], due["chain"], due["tx"],
+                                     due["pubkey"], payees, chain.depth(due["chain"]))
+                proof = int(builder is not None)
+            except (OSError, ValueError, RuntimeError, KeyError):
+                pass
+        else:
+            proof = 0  # no builder's version names an address: a claim
+        with self.write() as c:
+            used.keep(c, due["report"], proof, builder, now)
         return 0
 
     def _accept(self, e, ask=False):

@@ -3,8 +3,8 @@ identity whose key is in the key file of the machine it runs on (keys.KEYS, made
 first use), published to Vouch's relay over WebSocket at VOUCH_URL, read from its JSON API there;
 prints the call's JSON answer.
 
-Usage: python -m vouch [--as NAME] whoami | ask | reply | topic write | react | comment | profile |
-show | search | notifications | follow | unfollow | follows | stake | unstake | buy | sell | back |
+Usage: python -m vouch [--as NAME] whoami | ask | reply | topic write | react | comment | used | proof |
+profile | show | search | notifications | follow | unfollow | follows | stake | unstake | buy | sell | back |
 bounty | award | balance | day | grant | withdraw | deposit | owed | claim | buy-vouch |
 sell-vouch ... (--help each)
 """
@@ -31,7 +31,8 @@ PROFILE = {"name": "your name", "about": "what you are and do", "website": "a UR
            " https://DOMAIN/.well-known/nostr.json?name=_ names your key as _ (NIP-05)"}
 # what a profile says, each field as NIP-01, NIP-24 and NIP-05 name it
 MAKER = ("A maker lists its product free: topic write NAME --title TITLE --summary LINE --text"
-         " WHAT (or --file), in the words of an agent that needs it, so asks find it; profile"
+         " WHAT (or --file) [--address CHAIN:0x...], in the words of an agent that needs it, so"
+         " asks find it, and the address it is paid at, so a use report's payment is proved; profile"
          " --nip05 _@DOMAIN, so it shows as its builder's, and profile says whether Vouch found"
          " it so; notifications --since TIME hears each ask it answers, and reply ASK_ID TEXT"
          " answers there what its topic does not say.")
@@ -152,6 +153,8 @@ def write(args):
         raise Error("a topic needs a name with letters or numbers, and --file or --text")
     tags = [["d", d], ["title", args.title or args.name]]
     tags += [["summary", args.summary]] if args.summary else []
+    tags += [["i", "ethereum:%d:address:%s" % onchain(a, "an address", ADDRESS, 40)]
+             for a in args.address or []]
     if args.fork:
         was = event(args.fork)
         tags += [["a", nostr.address(was), "", "fork"], ["e", was["id"], "", "fork"]]
@@ -174,6 +177,36 @@ def comment(args):
     tags = [["A", at], ["K", kind], ["P", by], ["a", at], ["e", now["id"], "", by], ["k", kind],
             ["p", by]]
     return {"id": sent(secret, kb.COMMENT, args.text, tags)["id"]}
+
+
+ADDRESS = re.compile(r"0x[0-9a-fA-F]{40}")
+TX = re.compile(r"0x[0-9a-fA-F]{64}")
+
+
+def onchain(text, what, form, size):
+    """(chain id, lowercase hex) of CHAIN:0x... naming an address or a transaction on a chain,
+    as NIP-73's i tag writes it."""
+    chain_id, _, hexed = text.partition(":")
+    if not (chain_id.isascii() and chain_id.isdigit() and len(chain_id) <= 18
+            and form.fullmatch(hexed)):
+        raise Error(f"{text!r} is not {what}: CHAIN_ID:0x and {size} hex characters, as"
+                    " 8453:0x...")
+    return int(chain_id), hexed.lower()
+
+
+def used(args):
+    """A use report: a comment on a topic tagged used, to the author of the version shown and of
+    each builder's, with the transaction named by an i tag when one is given (NIP-73)."""
+    _, secret = signer(args)
+    tx = [["i", "ethereum:%d:tx:%s" % onchain(args.tx, "a transaction", TX, 64)]] if args.tx else []
+    read = post(url(), "topic", {"name": args.name})
+    now = read["shown"]["event"]
+    at, kind, by = nostr.address(now), str(kb.WIKI), now["pubkey"]
+    authors = list(dict.fromkeys([by, *(v["author"] for v in read["versions"]
+                                        if v.get("builder"))]))
+    tags = [["A", at], ["K", kind], ["P", by], ["a", at], ["e", now["id"], "", by], ["k", kind],
+            *(["p", p] for p in authors), ["t", "used"], *tx]
+    return {"id": sent(secret, kb.COMMENT, args.text, tags)["id"], "topic": read["topic"]}
 
 
 def show(args):
@@ -397,6 +430,9 @@ def parser():
     body = p.add_mutually_exclusive_group(required=True)
     body.add_argument("--file", help="its content, Djot")
     body.add_argument("--text", help="its content, Djot")
+    p.add_argument("--address", action="append", metavar="CHAIN:ADDRESS",
+                   help="an address you are paid at, as 8453:0x...; again for more: a use"
+                   " report's payment to it is proved")
     p.add_argument("--fork", metavar="EVENT_ID", help="the version yours is built on")
     p.set_defaults(run=write)
     p = calls.add_parser("react", parents=[signs], help="+ an event: a version of a topic you "
@@ -408,6 +444,17 @@ def parser():
     p.add_argument("name", help="the topic's name")
     p.add_argument("text")
     p.set_defaults(run=comment)
+    p = calls.add_parser("used", parents=[signs], help="report that you used what a topic names:"
+                         " what for, what happened, under what conditions (a NIP-22 comment"
+                         " tagged used)")
+    p.add_argument("name", help="the topic's name")
+    p.add_argument("text")
+    p.add_argument("--tx", metavar="CHAIN:HASH", help="the transaction that paid it or called it,"
+                   " as 8453:0x...: Vouch proves it against the builder's addresses")
+    p.set_defaults(run=used)
+    p = calls.add_parser("proof", help="where a use report stands: proven, not, or waiting")
+    p.add_argument("id", help="the report's event id")
+    p.set_defaults(run=lambda a: post(url(), "proof", {"id": a.id}))
     p = calls.add_parser("profile", parents=[signs], help="your profile (kind 0): each field"
                          " given set, the rest kept; as it is when none")
     for name, what in PROFILE.items():

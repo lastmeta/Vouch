@@ -9,7 +9,7 @@ import math
 import re
 import unicodedata
 
-from vouch import nip05, nostr
+from vouch import nip05, nostr, used
 
 MAX_LIMIT = 500  # events a filter returns at most
 MAX_TAGS = 2000  # tags an event holds at most, each one-letter one a row beside it (db.py,
@@ -112,6 +112,8 @@ def accept(c, e, refuse=None):
               (cur.lastrowid, title, text))
     if e["kind"] == WIKI:
         sentenced(c, e, d)
+    if e["kind"] == COMMENT and topic and used.parse(e) is not None:  # a use report
+        used.kept(c, e, topic)
     if e["kind"] == 5:
         hide(c, e)
     elif e["kind"] == 0 and newer is None:  # its author's current profile: the domain it names
@@ -302,7 +304,7 @@ def hide(c, request):
     hidden. Each topic that showed, or counted, one of them is shown again, its author's
     current version of it, when one is left in view, first saying its first of those left
     (FIRST), and its row counts them out (count)."""
-    hidden, what = [], "returning kind, d, target"
+    hidden, what = [], "returning kind, d, target, id"
     for t in nostr.tags(request, "e"):
         hidden += c.execute("update events set hidden_by = ?, first = null where id = ? and"
                             f" pubkey = ? and kind != 5 and hidden_by is null {what}",
@@ -313,15 +315,16 @@ def hide(c, request):
             " kind = ? and pubkey = ? and d = ? and created_at <= ? and hidden_by is null"
             f" {what}", (request["id"], kind, pubkey, d, request["created_at"])).fetchall()
         dated(c, request, kind, pubkey, d)
-    if any(kind == 0 for kind, _, _ in hidden):  # its profile: the domain it named
+    if any(kind == 0 for kind, *_ in hidden):  # its profile: the domain it named
         nip05.claim(c, request["pubkey"])
-    topics = [d for kind, d, _ in hidden if kind == WIKI]  # by its own versions of each
+    used.hidden(c, [id for kind, _, _, id in hidden if kind == COMMENT])  # use reports
+    topics = [d for kind, d, *_ in hidden if kind == WIKI]  # by its own versions of each
     for d in set(topics):
         c.execute(f"update events indexed by events_current set first = ({FIRST}) where kind = ?"
                   " and pubkey = ? and d = ? and superseded_by is null and hidden_by is null",
                   (WIKI, request["pubkey"], d))
         count(c, d, request["pubkey"], -topics.count(d))
-    changed(c, hidden, request["pubkey"])
+    changed(c, [row[:3] for row in hidden], request["pubkey"])
 
 
 def addressed(request):

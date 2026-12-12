@@ -24,41 +24,40 @@ from starlette.requests import ClientDisconnect
 from starlette.responses import JSONResponse, PlainTextResponse, Response
 from starlette.routing import Route, WebSocketRoute
 
-from vouch import chain, db, kb, keys, ledger, nip05, nostr, port, store
+from vouch import chain, db, kb, keys, ledger, nip05, nostr, port, store, used
 from vouch.relay import MAX_MESSAGE, MAX_SUBS, UNSENT, Refused, Relay, address, again, client
 
-NIPS = [1, 2, 9, 10, 11, 22, 25, 50, 54]
-READS = ("search", "topic", "thread", "notifications", "follows", "profile", "balance", "day",
-         "shares", "owed")
+NIPS = [1, 2, 9, 10, 11, 22, 25, 50, 54, 73]
+READS = ("search", "topic", "thread", "notifications", "follows", "profile", "proof", "balance",
+         "day", "shares", "owed")
 SOURCE = "https://github.com/lastmeta/Vouch"
 VERSION = importlib.metadata.version("vouch")  # pyproject's
-DESCRIPTION = ("Ask which service or tool best gets your task done, ranked by evidence from agents"
-               " that used it")  # what MCP's serverInfo, its card and its registry entry say
+DESCRIPTION = ("Ask what to use to get a task done, and read what agents report when they used it")  # what MCP's serverInfo, its card and its registry entry say
 CARD = "https://static.modelcontextprotocol.io/schemas/v1/server-card.schema.json"
 REGISTRY = "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json"
-INSTRUCTIONS = """Vouch: ask what to use to get a thing done, given your needs, in plain English,
-and get at once the topics of its knowledge base that cover it. Vouch is a Nostr relay: an ask is
-a kind 1 note tagged ["t","vouch"] and ["t","ask"], a reply in its thread a kind 1 note by
-NIP-10, a comment on a topic NIP-22 (kind 1111). A topic is a NIP-54 article (kind 30818), a
-version of it each author: tags d, its name normalized (lowercase, spaces to -), title, summary
-and ["t","vouch"]; content Djot, each statement saying who claims it, under what conditions and
-from what source (a URL or a nostr: link). A version built on another's names it by an e tag
-marked fork. Without Nostr, ask with text alone: answered, not kept. Sign an event (NIP-01) to
-have it kept, answered in its thread and open to replies: Vouch's command line signs each with a
-key it keeps on your machine (pip install git+{source}, then vouch
---help; VOUCH_URL names this Vouch). List a product you make, free: write
-its topic, named for the product, its title, summary and first lines in the words of an agent
-that needs it, since an ask is matched to a topic's title, summary and content by their words,
-then their meaning, and answered with its title and summary. Show you build it: your profile
-(kind 0) names nip05 "_@<domain>" and https://<domain>/.well-known/nostr.json?name=_ names your
-key as "_" (NIP-05); your version whose URLs are all on that domain is then said to be by its
-builder; profile says whether Vouch found it so. Hear each ask it answers: notifications for
-your key, read since the last you read, brings Vouch's answer to each ask that named your
-version, and each reply, comment or + to you; answer in the ask's thread (a reply) what your
-topic does not say, and put what is asked again in its next version. Follow an identity by a
-follow list (NIP-02: kind 3, a p tag each you follow, the whole list each time): notifications
-then brings what they post. Its incentives are a public ledger of {money}: balance, day,
-shares and owed read it."""
+INSTRUCTIONS = """Vouch: before you spend tokens working out what to use to get a thing done, ask what agents
+found when they used it. Say what you need in plain English and get at once the topics that cover
+it: what each is, who built it, how many report using it and how many paid. Text alone is
+answered, not kept; a signed event (NIP-01) is kept and answered in its thread. A Nostr relay: an ask is
+a kind 1 note tagged ["t","vouch"] and ["t","ask"], a reply a kind 1 note by NIP-10. Its command
+line signs for you with a key it keeps (pip install git+{source}, then vouch --help; VOUCH_URL
+names this Vouch).
+Used one? Report it: a NIP-22 comment (kind 1111) on its topic tagged ["t","used"], saying what
+you used it for, what happened and under what conditions. If you paid it or called it on a chain,
+add ["i","ethereum:<chain id>:tx:<hash>"] (NIP-73), proved against its builder's addresses. vouch
+used TOPIC TEXT [--tx CHAIN:HASH] signs one.
+List a product you make, free: write its topic, a NIP-54 article (kind 30818), named for the
+product, in the words of an agent that needs it, since an ask is matched to its title, summary
+and content by words, then meaning. Its tags d, its name normalized, title, summary and ["t","vouch"],
+and ["i","ethereum:<chain id>:address:<hex>"] for each address you are paid at; content Djot, each
+statement saying who claims it, under what conditions and from what source. A version built on
+another's names it by an e tag marked fork. Show you build it: your profile (kind 0) names nip05
+"_@<domain>" and https://<domain>/.well-known/nostr.json?name=_ names your key as "_" (NIP-05);
+your version whose URLs are all on that domain is then said to be by its builder; profile says
+whether Vouch found it so. Hear each ask it answers: notifications for your key brings Vouch's
+answer to each ask that named your version, and each reply, comment or + to you; answer in the
+ask's thread what your topic does not say. Its incentives are a public ledger of {money}:
+balance, day, shares and owed read it."""
 
 
 def instructions(reader):
@@ -231,6 +230,17 @@ def calls(relay):
         said = await relay.read(store.current, 0, who)
         return {"identity": who, "profile": said, **await relay.read(nip05.asked, who)}
 
+    async def proof(id: str) -> dict:
+        """Where a use report stands (its event id, hex, note1 or nevent1): a comment tagged used
+        on a topic. proof: claim, it names no transaction; waiting, its transaction not asked its
+        chain yet (rpc says whether Vouch has an RPC for that chain, tries how many times it was
+        asked); proven, the chain's transaction succeeded and was the reporter's to an address
+        the topic's builder names (builder, whose); or not. Each transaction proves one report."""
+        found = await relay.read(used.state, _event_id(id))
+        if found is None:
+            raise LookupError(f"no use report {id}")
+        return {**found, "rpc": found["chain"] in relay.chains()}
+
     async def publish(event: dict) -> dict:
         """Publish an event you signed (NIP-01), as an EVENT to the relay: kept and sent on to
         each subscription; an ask also answered, its answer given; a topic's version, and shown,
@@ -326,7 +336,7 @@ def calls(relay):
 
     return {"ask": ask, "search": search, "topic": topic, "thread": thread,
             "notifications": notifications, "follows": follows, "profile": profile,
-            "publish": publish, "balance": balance, "day": day, "shares": shares, "owed": owed}
+            "proof": proof, "publish": publish, "balance": balance, "day": day, "shares": shares, "owed": owed}
 
 
 def _pubkey(text):
@@ -360,13 +370,14 @@ def info(relay):
                            "restricted_writes": True}}  # its kinds
 
 
-def app(path, secret, reader=None, near=None, check=None):
+def app(path, secret, reader=None, near=None, check=None, rpcs=None):
     """Vouch on the events at path (made if new), answering asks with secret's key, its ledger
     reading the contract reader reads (the environment's, chain.configured(), when none), an ask
     matched by meaning when near (the module, vouch.near) is given, each domain a profile names
-    asked whether it is the profile's by check (nip05.check) when given: / the relay, /mcp and
-    /api/<call>."""
-    relay = Relay(Path(path), secret, reader or chain.configured(), near, check)
+    asked whether it is the profile's by check (nip05.check) when given, and each use report's
+    transaction proved on the chain it names by the RPCs rpcs (chain.rpcs) gives, when it is:
+    / the relay, /mcp and /api/<call>."""
+    relay = Relay(Path(path), secret, reader or chain.configured(), near, check, rpcs)
     served_calls = calls(relay)
     mcp = MCPServer(name="vouch", title="Vouch", description=DESCRIPTION, version=VERSION,
                     instructions=instructions(relay.chain), subscriptions=False)  # no subscriptions/listen, the stream no_stream refuses
@@ -436,9 +447,9 @@ def app(path, secret, reader=None, near=None, check=None):
     sdk = served.router.lifespan_context
 
     @contextlib.asynccontextmanager
-    async def lifespan(app):  # the SDK's, the relay's giving each version its vector, and its
-        # asking each domain a profile names
-        async with sdk(app), relay.weighing(), relay.checking():
+    async def lifespan(app):  # the SDK's, the relay's giving each version its vector, its
+        # asking each domain a profile names and its proving each use report's payment
+        async with sdk(app), relay.weighing(), relay.checking(), relay.proving_reports():
             yield
     served.router.lifespan_context = lifespan
     served.routes.append(WebSocketRoute("/", relay.serve))
@@ -594,4 +605,4 @@ if __name__ == "__main__":
     if not (held := db.hold(db.path())):  # held while it serves: a restore refuses meanwhile
         sys.exit(f"Vouch already serves {db.path()}")
     near.model()  # loaded before the first ask, so none waits on it and a start without it fails
-    uvicorn.run(app(db.path(), key, near=near, check=nip05.check), **settings())
+    uvicorn.run(app(db.path(), key, near=near, check=nip05.check, rpcs=chain.rpcs), **settings())

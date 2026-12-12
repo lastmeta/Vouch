@@ -646,3 +646,63 @@ def test_buy_vouch_deposits_what_usdc_buys_and_sell_vouch_sells_an_addresss_back
         1, f"{address(ann)} holds 6.0 VOUCH, not 7: withdraw and claim the ledger's first")
     assert run("--as", "ann", "buy-vouch", "21") == (
         1, f"{address(ann)} holds {(20 * 10**6 + quote) / 10**6} USDC, not 21")
+
+
+def test_a_payment_on_a_private_anvil_proves_a_use_report_by_a_token_transfer_or_a_call(
+        anvil, tmp_path, ann, bob, carl, dave):
+    """A report's transaction proved against a real chain: VOUCH (an ERC-20) moved from the
+    reporter's own key to the address the builder's version names, as the Transfer log in its
+    receipt; a plain call to that address; and what does not prove: a transfer from another, to
+    another, and a call that reverted. Then the relay reads it end to end: the report kept,
+    proven, and counted in an answer."""
+    import asyncio
+
+    from vouch import kb, relay, used
+    url = anvil  # ann: the topic's builder; bob, carl: users
+    for who in (ann, bob, carl, dave):
+        chain.rpc(url, "anvil_setBalance", address(who), hex(10**18))
+    contract = deploy(url, dave, publisher=address(VOUCH))
+    for who in (bob, carl):
+        buy(url, who, contract)
+    me = chain.rpc(url, "eth_chainId")
+    paid = {address(ann).lower(): ann.pubkey}
+    transfer = lambda by, to: chain.send(url, key(by), contract, chain.calldata(
+        "transfer(address,uint256)", to, 5 * 10**6))
+    proving = {
+        "a transfer of the reporter's own": (transfer(bob, address(ann)), ann.pubkey),
+        "a call": (chain.send(url, key(bob), address(ann), b""), ann.pubkey),
+        "a transfer to another": (transfer(bob, address(dave)), None),
+        "a transfer by another": (transfer(carl, address(ann)), None)}
+    for name, (hash, builder_) in proving.items():
+        assert used.prove(url, int(me, 16), hash, bob.pubkey, paid) == builder_, name
+    signed = Account.sign_transaction({  # a gas limit given, so it is sent and mined to revert
+        "to": contract, "value": 0, "gas": 100_000, "gasPrice": int(chain.rpc(
+            url, "eth_gasPrice"), 16), "nonce": int(chain.rpc(
+                url, "eth_getTransactionCount", address(bob), "pending"), 16),
+        "chainId": int(me, 16), "data": chain.calldata(
+            "transfer(address,uint256)", address(ann), 10**30)}, key(bob))  # more than it holds
+    reverted = chain.rpc(url, "eth_sendRawTransaction", "0x" + bytes(signed.raw_transaction).hex())
+    assert used.prove(url, int(me, 16), reverted, bob.pubkey, paid) is None
+    path = tmp_path / "events.db"
+    served = relay.Relay(path, VOUCH.secret, check=lambda d, p: True,
+                         rpcs=lambda: {int(me, 16): url})
+    now = int(time.time())
+    page = ann.topic("sec-edgar", "SEC EDGAR: https://www.sec.gov/edgar", title="SEC EDGAR",
+                     summary="US filings", at=now - 20, more=[
+                         ["i", f"ethereum:{int(me, 16)}:address:{address(ann).lower()}"]])
+    name = ann.sign(0, json.dumps({"nip05": "_@sec.gov"}), [], now - 21)
+    mine = bob.sign(1111, "searched filings by company", [
+        ["A", f"30818:{ann.pubkey}:sec-edgar"], ["p", ann.pubkey], ["t", "used"],
+        ["i", f"ethereum:{int(me, 16)}:tx:{proving['a transfer of the reporter\'s own'][0]}"]],
+        now - 10)
+    for e in (name, page, mine):
+        assert asyncio.run(served.publish(e)) == (True, "")
+    while served._check(now) == 0:
+        pass
+    assert served._prove(now) == 0
+    ask = carl.ask("SEC EDGAR filings", now - 1)
+    assert asyncio.run(served.publish(ask)) == (True, "")
+    with db.connect(path) as c:
+        got = kb.answer_of(c, ask["id"])
+    assert ("\n1 identity reports using it, 1 with a payment proven, 0 of those proved use of"
+            " another builder's product too\nnostr:") in got["answer"]["content"]

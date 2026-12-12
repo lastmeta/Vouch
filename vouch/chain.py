@@ -47,6 +47,21 @@ def rpc(url, method, *params):
     return out["result"]
 
 
+def rpcs(env=None):
+    """Each chain's RPC by its id, as a use report's transaction is proved on it (used.py):
+    RPC's, overridden by the environment's VOUCH_RPC_<chain id>."""
+    env = os.environ if env is None else env
+    return {**RPC, **{int(k[len("VOUCH_RPC_"):]): v.strip() for k, v in env.items()
+                      if k.startswith("VOUCH_RPC_") and k[len("VOUCH_RPC_"):].isdigit()
+                      and v.strip()}}
+
+
+def depth(chain_id):
+    """The blocks behind the head a transaction is read: none on LOCAL, CONFIRMATIONS on any
+    other chain (Reader)."""
+    return 0 if chain_id == LOCAL else CONFIRMATIONS
+
+
 def calldata(signature, *args):
     """A call's data: its selector, then its arguments ABI-encoded by the signature's types."""
     types = signature[signature.index("(") + 1:-1]

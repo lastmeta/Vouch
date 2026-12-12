@@ -7,7 +7,7 @@ import sqlite3
 from contextlib import contextmanager
 from pathlib import Path
 
-from vouch import nip05, store
+from vouch import nip05, store, used
 
 SCHEMA = """
 create table if not exists events (     -- each event accepted, whole (NIP-01), never deleted
@@ -146,6 +146,35 @@ create table if not exists nip05 (      -- each identity whose current profile (
     checked integer                     -- when it was asked last, null till it is: again
 ) without rowid;                        -- nip05.AGAIN after
 create index if not exists nip05_due on nip05 (checked);
+create table if not exists used (       -- each use report kept (used.py): the transaction it names
+    report text primary key references events(id),  -- by NIP-73's i tag, if any, and what the
+    topic text not null,                -- chain said of it, asked off the write path
+    pubkey text not null,
+    chain integer,                      -- null when it names no transaction: a claim
+    tx text,
+    proof integer,                      -- 1 proven, 0 not; null till asked, or where it could
+    builder text,                       -- not be: tried again, then waiting. The builder paid
+    checked integer,                    -- when it was last asked
+    tries integer not null default 0
+);
+create index if not exists used_who on used (topic, pubkey);
+create index if not exists used_waiting on used (checked) where proof is null and tx is not null;
+create unique index if not exists used_spent on used (chain, tx) where proof = 1;
+create index if not exists used_proven on used (pubkey, builder) where proof = 1;
+create table if not exists reporters (  -- each identity reporting use of a topic, in view: with a
+    topic text not null,                -- payment proven, and crossed (used.settle)
+    pubkey text not null,
+    proven integer not null,
+    crossed integer not null,
+    primary key (topic, pubkey)
+) without rowid;
+create index if not exists reporters_proven on reporters (pubkey) where proven = 1;
+create table if not exists uses (       -- each topic's counts of them, so an ask reads a row
+    d text primary key,
+    reporting integer not null,
+    proven integer not null,
+    crossed integer not null
+) without rowid;
 create table if not exists answered (   -- each ask and Vouch's answer to it, which names the
     ask text primary key references events(id),  -- versions an award may go to (ledger.py)
     answer text not null references events(id)
@@ -242,14 +271,15 @@ def init(path: Path):
     before has what its rows now say filled first (store.upgrade), and the topics' rows and
     their index, and the index of their sentences, are made of the versions kept where they do
     not hold them (store.reshow, store.resentence), and the domains profiles name of the
-    profiles, and the dates addresses are hidden to of the deletion requests, where none were
-    kept (nip05.reclaim, store.rehide)."""
+    profiles, and the dates addresses are hidden to of the deletion requests, and the use
+    reports' rows of the comments, where none were kept (nip05.reclaim, store.rehide,
+    used.reuse)."""
     path.parent.mkdir(parents=True, exist_ok=True)
     with connect(path) as c:
         c.execute("pragma journal_mode = wal")
         store.upgrade(c)
         had = {name for (name,) in c.execute(
-            "select name from sqlite_master where name in ('nip05', 'hidden', 'trades')")}
+            "select name from sqlite_master where name in ('nip05', 'hidden', 'trades', 'used')")}
         c.executescript(SCHEMA)
         store.reshow(c)
         store.resentence(c)
@@ -257,5 +287,7 @@ def init(path: Path):
             nip05.reclaim(c)
         if "hidden" not in had:
             store.rehide(c)
+        if "used" not in had:
+            used.reuse(c)
         if "trades" not in had:  # each contract's logs read again, its trades with them
             c.execute("delete from chain_read")

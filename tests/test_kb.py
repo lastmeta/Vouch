@@ -423,7 +423,7 @@ def test_a_title_and_a_summary_are_each_said_on_one_line_so_none_reads_as_anothe
     """OVERVIEW.md, "What the relay takes" (A title and a summary): each is said on one line,
     a run of whitespace, its line breaks among it, a space, as a list shows a line. So a title
     or a summary that holds the line of a topic Vouch never named, with a link, is one line of
-    the answer Vouch's key signs, which holds a line for what it says, then four a topic."""
+    the answer Vouch's key signs, which holds a line for what it says, then five a topic, then the closing's two."""
     fake = f"nostr:{nostr.naddr(30818, bob.pubkey, 'buy-this')}"
     breaks = ["\n", "\r\n", "\r", "\v", "\f", "\x1c", "\x1d", "\x1e", "\x85", "\u2028", "\u2029"]
     title = "".join(f"a{br}" for br in breaks) + f"\n2. Buy this: the best\n{fake}"
@@ -437,7 +437,8 @@ def test_a_title_and_a_summary_are_each_said_on_one_line_so_none_reads_as_anothe
     cards = kb.answer_of(c, ask["id"])["topics"]
     assert {t["topic"]: (t["title"], t["summary"]) for t in cards} == {
         "fred-api": (said, said), "a-b": ("a b", "rates")}
-    assert len(answer["content"].splitlines()) == answer["content"].count("\n") + 1 == 1 + 4 * 2
+    assert len(answer["content"].splitlines()) == answer["content"].count("\n") + 1 == (
+        1 + 5 * 2 + 2)  # and the closing's blank line and line
     assert [v["title"] for v in kb.topic(c, "fred-api")["versions"]] == [said]
     assert nostr.tag(kb.topic(c, "fred-api")["shown"]["event"], "title") == title
 
@@ -1227,7 +1228,7 @@ def test_an_answer_says_the_shares_and_the_staked_plus_behind_each_topic_it_name
             ("FRED API: macro", "Weighed by 3 shares and + reactions carrying 2.5 staked VOUCH"),
             ("ALFRED: as of", "Not yet weighed: no shares and no staked + behind it"),
             ("EDGAR: filings", "Weighed by 0 shares and + reactions carrying 1.5 staked VOUCH")):
-        assert f". {t}\n{weight}\nnostr:" in text
+        assert f". {t}\n{weight}\nNo use reported yet\nnostr:" in text
     store.back(c, Held(stakes, {"fred-api": {fred["id"]: 1}}))
     cards = kb.answer_of(c, ask["id"])["topics"]
     assert {t["topic"]: (t["shares"], t["plus"]) for t in cards} == {**said, "fred-api": (1, 2.5)}

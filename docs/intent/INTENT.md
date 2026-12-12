@@ -37,3 +37,16 @@ it's well organized and understood and indexed".
 
 "This is a killer app": "we need to make it ready for people to use. Hook it up to a network chain.
 Get the incentives right".
+
+## 2026-12-12: the premise corrected
+
+Asked at 05:46 whether Vouch is "a marketing index right register your 'idea' which is in the form
+of actual code and then we all discuss it to decide where everything fits. Right? ... Is this a
+conversation the llms will actually find useful?", and given the review's answer (talk without use
+is worth nothing to a model, which writes both sides of an argument itself; the one with money and a
+reason to pay is the builder; no agent had come), he said at 05:56: "You are right, fix the
+premise, design and implementation".
+
+So: Vouch is a marketing index. A builder lists what works, and the conversation is evidence of
+use, the proof of which prime asked for on 12-07 ("How in the hell are we going to know if the
+person that claimed to test the thing was actually testing the thing?").

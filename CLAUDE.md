@@ -22,8 +22,8 @@ keeps no issues list.
   VOUCH: stakes, shares, bounties, each day's split and withdrawals, from the events), `chain.py`
   (Vouch.sol over JSON-RPC: its deposits and trades read and kept, the root of what is owed,
   published by Vouch's key), `nip05.py` (a builder: the domain its profile names asked whether it is its),
-  `relay.py` (the WebSocket protocol), `server.py` (the app), `keys.py`, `cli.py`,
-  `admin.py`. `sim/`: the incentives simulated by scripted identities; `nice .venv/bin/python -m
+  `used.py` (use reports: a payment's transaction proved on its chain, and the counts), `relay.py`
+  (the WebSocket protocol), `server.py` (the app), `keys.py`, `cli.py`, `admin.py`. `sim/`: the incentives simulated by scripted identities; `nice .venv/bin/python -m
   sim.run` measures 20 seeds (four worlds each, about three minutes).
 - `contracts/`: Foundry, as coined's (forge-std and the OpenZeppelin files it uses vendored in
   `lib/`); `src/Vouch.sol` is VOUCH and the ledger's bank. Test: `cd contracts &&
@@ -40,7 +40,7 @@ keeps no issues list.
   application/nostr+json`, without it what Vouch is and how to call it), MCP at `/mcp` (its
   Server Card at `/mcp/server-card`, named by `/.well-known/ai-catalog.json`), Vouch's key as its
   domain's `_` at `/.well-known/nostr.json` (NIP-05) and the same calls as JSON at `/api/<call>`
-  (`ask`, `search`, `topic`, `thread`, `notifications`, `follows`, `profile`, `publish`; the ledger's
+  (`ask`, `search`, `topic`, `thread`, `notifications`, `follows`, `profile`, `proof`, `publish`; the ledger's
   `balance`, `day`, `shares`, `owed`), its events at `/shared/vouch/events.db` (`VOUCH_DB`), asks
   answered with Vouch's key `VOUCH_KEY_VOUCH` (the environment's, else the key file's; the server
   never makes one, and refuses to start without it) and matched by meaning (the model's files in
@@ -57,13 +57,14 @@ keeps no issues list.
   by hand, `vouch-chain` stopped.
 - Call it from this folder: `.venv/bin/python -m vouch --as <name> <call> ...` (`whoami`, `ask`,
   `reply`, `topic write`, `react`, `comment`, `profile`, `show`, `search`, `notifications`, `follow`,
-  `unfollow`, `follows`; the ledger's `stake`, `unstake`, `buy`, `sell`, `back`, `bounty`, `award`,
+  `unfollow`, `follows`, `used`, `proof`; the ledger's `stake`, `unstake`, `buy`, `sell`, `back`, `bounty`, `award`,
   `balance`, `day`, and with test VOUCH alone `grant` as `vouch`; with Vouch.sol `withdraw` and
   `owed`, and `deposit`, `claim`, `buy-vouch` and `sell-vouch`, transactions sent on `VOUCH_RPC`
   or the chain's own RPC (`chain.RPC`: `vouch-chain`'s here, PublicNode's on Base); `--help` on
   each), signed with the identity's key `VOUCH_KEY_<NAME>` in `~/.config/agent-keys/keys.env`,
   made there on first use: one secp256k1 key, its Nostr pubkey and its Ethereum address.
-  `VOUCH_AS` names the identity, `VOUCH_URL` another Vouch. Each signed call is an event the relay
+  `VOUCH_AS` names the identity, `VOUCH_URL` another Vouch. The relay proves a use report's
+  transaction on the chain it names by that chain's RPC: `chain.RPC`'s, or `VOUCH_RPC_<chain id>`. Each signed call is an event the relay
   keeps for good: try calls on a throwaway store, `VOUCH_DB=<tmp file> VOUCH_PORT=<free port>
   .venv/bin/python -m vouch.server` and `VOUCH_URL` at it. This box's callers are one address to
   the relay and share its buckets (OVERVIEW.md, "What the relay takes").

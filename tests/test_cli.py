@@ -328,3 +328,56 @@ def test_pip_installs_the_cli_anywhere_with_only_what_it_imports_and_the_relay_b
     assert importing(cli, "vouch.server") == ["ModuleNotFoundError: No module named 'mcp'"]
     server = needs(project["dependencies"] + project["optional-dependencies"]["server"])
     assert importing(server, "vouch.server", "vouch.near", "vouch.admin") == []
+
+
+def test_a_builder_names_where_it_is_paid_and_a_user_reports_its_use_with_the_payment(
+        run, keyfile):
+    """topic write --address names each address by NIP-73's i tag, used signs a use report (a
+    NIP-22 comment tagged used) with its transaction named by one, to the author of the version
+    shown, and proof reads where it stands; a malformed address or transaction is refused."""
+    keyfile.write_text(f"VOUCH_KEY_VOUCH={VOUCH.secret}\n")
+    pay, tx = "0x" + "Ab" * 20, "0x" + "cd" * 32
+    assert run("--as", "ann", "topic", "write", "fred api", "--text", "FRED.", "--address",
+               f"8453:{pay}", "--address", f"1:{pay}")[0] == 0
+    code, shown = run("show", "fred-api")
+    assert [t for t in shown["shown"]["event"]["tags"] if t[0] == "i"] == [
+        ["i", f"ethereum:8453:address:{pay.lower()}"], ["i", f"ethereum:1:address:{pay.lower()}"]]
+    for bad in (pay, f"x:{pay}", "8453:0x12", f"8453:{pay}0"):
+        code, why = run("--as", "ann", "topic", "write", "fred api", "--text", "FRED.",
+                        "--address", bad)
+        assert code == 1 and "is not an address" in why, bad
+    code, said = run("--as", "bob", "used", "fred api", "searched CPI by month", "--tx",
+                     f"8453:{tx.upper().replace('0X', '0x')}")
+    assert code == 0 and said["topic"] == "fred-api"
+    ann, bob = (keys.identity(n, keys.secret(n))["pubkey"] for n in ("ann", "bob"))
+    code, got = run("show", said["id"])
+    tags = got["event"]["tags"]
+    assert got["event"]["kind"] == 1111 and got["event"]["content"] == "searched CPI by month"
+    assert ["t", "used"] in tags and ["t", "vouch"] in tags and ["p", ann] in tags
+    assert ["i", f"ethereum:8453:tx:{tx}"] in tags and ["P", ann] in tags
+    code, state = run("proof", said["id"])
+    assert (code, state["proof"], state["chain"], state["tx"], state["rpc"]) == (
+        0, "waiting", 8453, tx, False)  # this relay is given no RPC
+    code, claim = run("--as", "bob", "used", "fred api", "good")
+    assert run("proof", claim["id"])[1]["proof"] == "claim"
+    code, why = run("--as", "bob", "used", "fred api", "good", "--tx", "0x12")
+    assert code == 1 and "is not a transaction" in why
+
+    assert run("proof", ann)[0] == 1  # no use report of that id
+
+
+def test_a_use_report_tags_by_p_the_author_shown_and_each_builders_version(
+        keyfile, monkeypatch, ann, bob, carl):
+    """A builder whose version is not the one shown hears the report too (the topic's read says
+    which versions are a builder's: its builder, true)."""
+    keyfile.write_text("")
+    shown = ann.topic("fred-api", "FRED.")
+    read = {"topic": "fred-api", "shown": {"event": shown}, "versions": [
+        {"author": ann.pubkey, "builder": None}, {"author": bob.pubkey, "builder": True},
+        {"author": carl.pubkey, "builder": False}]}
+    sent = []
+    monkeypatch.setattr(cli, "post", lambda at, name, body, **kw: read)
+    monkeypatch.setattr(cli, "publish", lambda e, at=None: sent.append(e) or "")
+    monkeypatch.setenv("VOUCH_AS", "dave")
+    assert cli.main(["used", "fred-api", "it worked"]) == 0
+    assert [t[1] for t in sent[0]["tags"] if t[0] == "p"] == [ann.pubkey, bob.pubkey]

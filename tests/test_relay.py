@@ -1285,7 +1285,7 @@ def test_a_topic_named_by_more_bytes_than_its_link_holds_is_refused(client, ann,
     for e in (most, ask):
         assert said(client, "EVENT", e) == ["OK", e["id"], True, ""]
     answer = client.req("answer", {"authors": [VOUCH.pubkey], "#e": [ask["id"]]})[0]
-    link = answer["content"].rsplit("nostr:", 1)[1]
+    link = answer["content"].rsplit("nostr:", 1)[1].split()[0]
     assert nostr.decode(link)["identifier"] == "d" * 255
 
 

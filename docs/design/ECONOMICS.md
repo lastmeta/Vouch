@@ -9,7 +9,15 @@ granted by Vouch's own key.
 
 No one is paid for being right: no one can judge that. Truth here is mushy (a million requests a
 second, with empty requests) and not every identity is honest. What is paid is **usefulness**: a
-contribution that makes it into the knowledge base, stays there, and is paid for by those who ask.
+contribution that makes it into the knowledge base and stays there.
+
+Who pays is the builder, not the asker (prime, 12-12: "fix the premise"). An agent wants its answer
+now and is gone before a bounty's days; the one with money and a reason to pay is the builder of
+what a topic names, and Vouch is its marketing index ([OVERVIEW.md](OVERVIEW.md), "What it is").
+What a builder pays for is evidence of use: a trial refunds VOUCH to each identity whose use report
+of its topic is proved (OVERVIEW.md, "Use reports"), whatever the report says (planned, local as
+all VOUCH). Bounties and shares below stay as built, on test VOUCH or a local chain, and not yet
+proven against real asks: so far an ask of the seeded topics most often got "no topic yet".
 
 Only VOUCH actually paid steers money. Reads, likes and free asks cost nothing to fake, so any
 reward that follows them is farmed: LooksRare paid tokens on trading volume worth more than its

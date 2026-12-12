@@ -1,0 +1,440 @@
+"""Use reports (vouch/used.py, OVERVIEW.md, "Use reports"): a comment tagged used, its payment
+proved on its chain against the addresses the topic's builder names, off the write path, and the
+counts an answer and a topic's read say. A chain is a stub JSON-RPC node of the test's own here;
+tests/test_chain.py proves it against a private anvil."""
+import asyncio
+import http.server
+import json
+import threading
+import time
+
+import pytest
+from eth_account import Account
+from starlette.testclient import TestClient
+
+from conftest import VOUCH, Who
+from vouch import db, kb, nostr, relay, server, store, used
+
+EDGAR = "SEC EDGAR's filings: <https://www.sec.gov/search-filings> and https://efts.sec.gov/x."
+CHAIN = 31337
+TRANSFER = used.TRANSFER
+
+
+def eth(who):
+    """The address of a scripted identity's key, as its payment is from."""
+    return Account.from_key("0x" + who.secret).address.lower()
+
+
+def pad(address):
+    return "0x" + address[2:].rjust(64, "0")
+
+
+class Node:
+    """A JSON-RPC node, served on a free port of 127.0.0.1: the transactions and receipts it
+    holds, what it answers when it fails (`fail` answers with HTTP 500, then goes on; `raw` a
+    body in place of JSON; `wait` seconds before it answers), and each method asked."""
+    def __init__(self, chain=CHAIN):
+        self.chain, self.head, self.txs, self.asked = chain, 100, {}, []
+        self.fail, self.raw, self.wait = 0, None, 0
+        node = self
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_POST(self):
+                call = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                node.asked.append(call["method"])
+                time.sleep(node.wait)
+                status, body = 200, node.answer(call)
+                if node.fail:
+                    node.fail, status, body = node.fail - 1, 500, b"{}"
+                self.send_response(status)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *args):
+                pass
+        self.httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.url = f"http://127.0.0.1:{self.httpd.server_address[1]}"
+        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
+
+    def answer(self, call):
+        if self.raw is not None:
+            return self.raw
+        method, params = call["method"], call["params"]
+        held = self.txs.get(params[0] if params and isinstance(params[0], str) else None) or {}
+        result = {"eth_chainId": lambda: hex(self.chain), "eth_blockNumber": lambda: hex(self.head),
+                  "eth_getTransactionByHash": lambda: held.get("tx"),
+                  "eth_getTransactionReceipt": lambda: held.get("receipt")}[method]()
+        return json.dumps({"jsonrpc": "2.0", "id": 1, "result": result}).encode()
+
+    def mine(self, hash, sender, to, status=1, block=90, logs=()):
+        """A transaction from sender to `to` (an address, lowercase), in a block, its receipt's
+        logs given."""
+        self.txs[hash] = {
+            "tx": {"hash": hash, "from": sender, "to": to},
+            "receipt": {"status": hex(status), "blockNumber": hex(block), "logs": list(logs)}}
+        return hash
+
+    def token(self, hash, sender, payer, payee, topics=3):
+        """A transaction by `sender` to a token whose Transfer log moves a sum from payer to
+        payee."""
+        log = {"address": "0x" + "ee" * 20, "topics": [TRANSFER, pad(payer), pad(payee),
+                                                      *["0x" + "00" * 32] * (topics - 3)],
+               "data": "0x" + "5".rjust(64, "0")}
+        return self.mine(hash, sender, "0x" + "ee" * 20, logs=[log])
+
+    def stop(self):
+        self.httpd.shutdown()
+
+
+@pytest.fixture
+def node():
+    n = Node()
+    yield n
+    n.stop()
+
+
+def tx(n):
+    """A transaction's hash, the nth."""
+    return "0x" + f"{n:x}".rjust(64, "0")
+
+
+def profile(who, domain, at):
+    return who.sign(0, json.dumps({"name": who.name, "nip05": f"_@{domain}"}), [], at)
+
+
+def report(who, version, text="searched filings by company, in under a second", hash=None,
+           chain=CHAIN, at=None, more=()):
+    """A use report on a version's topic: a NIP-22 comment, as the CLI's used signs one."""
+    where, by, kind = nostr.address(version), version["pubkey"], "30818"
+    tags = [["A", where], ["K", kind], ["P", by], ["a", where], ["e", version["id"], "", by],
+            ["k", kind], ["p", by], ["t", "vouch"], ["t", "used"],
+            *([["i", f"ethereum:{chain}:tx:{hash}"]] if hash else []), *more]
+    return who.sign(1111, text, tags, at)
+
+
+def pay(who):
+    return ["i", f"ethereum:{CHAIN}:address:{eth(who)}"]
+
+
+class World:
+    """A relay on a stub chain: ann a builder of sec-edgar paid at her own address, its profile
+    named and asked, every domain taken as proving its key."""
+    def __init__(self, tmp_path, node, ann, now=None, rpcs=True, **how):
+        self.now = now or int(time.time())
+        self.node = node
+        self.relay = relay.Relay(tmp_path / "events.db", VOUCH.secret, check=lambda d, p: True,
+                                 rpcs=(lambda: {CHAIN: node.url}) if rpcs else None, **how)
+        self.edgar = ann.topic("sec-edgar", EDGAR, title="SEC EDGAR", summary="US filings",
+                               at=self.now - 20, more=[pay(ann)])
+        self.put(profile(ann, "sec.gov", self.now - 21), self.edgar)
+        while self.relay._check(self.now) == 0:
+            pass
+
+    def put(self, *events):
+        for e in events:
+            assert asyncio.run(self.relay.publish(e)) == (True, ""), e
+
+    def prove(self, n=1):
+        """n reports proved, one at a time."""
+        for _ in range(n):
+            assert self.relay._prove(self.now) == 0
+
+    def rows(self, *columns):
+        with db.connect(self.relay.path) as c:
+            return [tuple(r) for r in c.execute(
+                f"select {', '.join(columns)} from used order by rowid")]
+
+    def counts(self, topic="sec-edgar"):
+        with db.connect(self.relay.path) as c:
+            return used.counts(c, topic)
+
+
+def test_a_report_is_a_comment_tagged_used_and_names_a_transaction_by_nips_73_form(ann, bob):
+    """Its i tag is NIP-73's Ethereum transaction: the chain's id and the hash, lowercase; the
+    first that is so counts, and any other one is no transaction (a claim of use, still)."""
+    edgar = ann.topic("sec-edgar", EDGAR)
+    t = tx(0xabc7)
+    assert used.parse(report(bob, edgar, hash=t)) == (CHAIN, t)
+    assert used.parse(report(bob, edgar)) == (None, None)
+    assert used.parse(report(bob, edgar, hash=t.upper().replace("0X", "0x"))) == (None, None)
+    assert used.parse(report(bob, edgar, hash=t[:-1])) == (None, None)
+    assert used.parse(report(bob, edgar, more=[["i", "https://sec.gov"],
+                                                ["i", f"ethereum:1:tx:{t}"]])) == (1, t)
+    assert used.parse(report(bob, edgar, hash=t, more=[["i", f"ethereum:1:tx:{tx(8)}"]])) \
+        == (CHAIN, t)
+    assert used.parse(report(bob, edgar, chain="9" * 40, hash=t)) == (None, None)
+    plain = bob.sign(1111, "good", [["A", nostr.address(edgar)], ["t", "vouch"]])
+    assert used.parse(plain) is None  # no used tag: a comment
+    assert used.parse(bob.sign(1, "used", [["t", "used"]])) is None  # not a comment
+
+
+def test_a_builders_version_names_the_addresses_it_is_paid_at_by_i_tags(ann):
+    """NIP-73's Ethereum address, lowercase, the chain's id in it; at most ADDRESSES of a
+    version, the first in its order."""
+    a = ["i", f"ethereum:8453:address:0x{'ab' * 20}"]
+    tags = [a, ["i", f"ethereum:8453:address:0x{'AB' * 20}"], ["i", "https://pay.example"],
+            ["i", "ethereum:8453:address:0x12"], ["t", "vouch"], ["e", "0x"],
+            ["i", f"ethereum:1:address:0x{'cd' * 20}"]]
+    assert used.paid(tags) == [(8453, "0x" + "ab" * 20), (1, "0x" + "cd" * 20)]
+    many = [["i", f"ethereum:1:address:0x{n:040x}"] for n in range(used.ADDRESSES + 5)]
+    assert [a for _, a in used.paid(many)] == [f"0x{n:040x}" for n in range(used.ADDRESSES)]
+
+
+def test_a_reporters_address_is_its_keys_whichever_side_its_nostr_key_says(ann, bob, carl, dave):
+    """A Nostr key is the x alone of the key's point: the two addresses it names include the
+    key's own Ethereum address, and the other is its negation's, which its key holds too."""
+    for who in (ann, bob, carl, dave):
+        both = used.addresses(who.pubkey)
+        assert len(both) == 2 and eth(who) in both
+
+
+def prove(node, who, hash, payees, deep=0, chain=CHAIN):
+    return used.prove(node.url, chain, hash, who.pubkey, payees, deep)
+
+
+def test_a_transaction_proves_use_when_it_succeeded_and_the_reporter_paid_a_builders_address(
+        node, ann, bob, carl):
+    """A call or a payment from the reporter's address to one of the builder's, or an ERC-20
+    Transfer in its receipt from the reporter's address to one (a payment a facilitator sends for
+    its payer, as x402's, proves too); the builder it proved use of is named. Not: a reverted
+    one, one by another, to another, a log of another shape (a collectible's Transfer holds four
+    topics), a transaction the node does not hold, and one on a chain it is not."""
+    payees = {eth(ann): ann.pubkey}
+    cases = {
+        "direct": (node.mine(tx(1), eth(bob), eth(ann)), ann.pubkey),
+        "token for its payer": (node.token(tx(2), eth(carl), eth(bob), eth(ann)),
+                                ann.pubkey),
+        "reverted": (node.mine(tx(3), eth(bob), eth(ann), status=0), None),
+        "by another": (node.mine(tx(4), eth(carl), eth(ann)), None),
+        "to another": (node.mine(tx(5), eth(bob), eth(carl)), None),
+        "token from another": (node.token(tx(6), eth(bob), eth(carl), eth(ann)), None),
+        "token to another": (node.token(tx(7), eth(bob), eth(bob), eth(carl)), None),
+        "collectible": (node.token(tx(8), eth(bob), eth(bob), eth(ann), topics=4),
+                        None),
+        "unknown": (tx(9), None)}
+    for name, (hash, builder) in cases.items():
+        assert prove(node, bob, hash, payees) == builder, name
+    with pytest.raises(RuntimeError):  # not its chain: asked at another's RPC
+        prove(node, bob, tx(1), payees, chain=1)
+
+
+def test_a_transaction_not_yet_deep_enough_is_asked_again_and_an_rpc_not_answering_too(
+        node, ann, bob):
+    """A transaction fewer blocks behind the head than the chain's depth is no answer yet, nor
+    an RPC's refusal, an error, a body too large or one too slow: each raised, so the report is
+    asked again (RETRY, TRIES) and none is taken as not proven."""
+    payees = {eth(ann): ann.pubkey}
+    node.mine(tx(1), eth(bob), eth(ann), block=98)
+    assert prove(node, bob, tx(1), payees, deep=2) == ann.pubkey  # 100 - 98 = 2 behind
+    with pytest.raises(RuntimeError):
+        prove(node, bob, tx(1), payees, deep=3)
+    node.fail = 1
+    with pytest.raises(OSError):
+        prove(node, bob, tx(1), payees)
+    node.raw = b"<html>"
+    with pytest.raises(ValueError):
+        prove(node, bob, tx(1), payees)
+    node.raw = b'{"jsonrpc": "2.0", "id": 1, "error": {"message": "no"}}'
+    with pytest.raises(RuntimeError):
+        prove(node, bob, tx(1), payees)
+    node.raw = b" " * (used.MOST + 1)
+    with pytest.raises(ValueError):
+        prove(node, bob, tx(1), payees)
+    node.raw = None
+    node.wait = 0.4
+    with pytest.raises(OSError):
+        used.rpc(node.url, "eth_chainId", timeout=0.2)
+
+
+def test_the_relay_proves_a_reports_payment_off_the_write_path_one_at_a_time(
+        tmp_path, node, ann, bob, carl):
+    """A report naming a transaction waits as a row, unasked, as it is kept; the relay asks the
+    chain for it, one at a time, and the row says proven or not. A transaction proves one report,
+    the first kept that names it and holds: a second one naming it is not. A report that names
+    none, or a transaction the builder was not paid by, is a claim."""
+    w = World(tmp_path, node, ann)
+    node.mine(tx(1), eth(bob), eth(ann))
+    node.mine(tx(2), eth(carl), eth(bob))
+    first = report(bob, w.edgar, hash=tx(1), at=w.now - 10)
+    again = report(carl, w.edgar, hash=tx(1), at=w.now - 9)  # carl's is not his payment
+    elsewhere = report(carl, w.edgar, hash=tx(2), at=w.now - 8)
+    bobs_twice = report(bob, w.edgar, "again, a week on", hash=tx(1), at=w.now - 7)
+    claim = report(carl, w.edgar, at=w.now - 6)
+    w.put(first, again, elsewhere, bobs_twice, claim)
+    assert node.asked == []  # nothing asked as they were kept
+    assert [(r[1], r[2]) for r in w.rows("report", "proof", "builder")] == [(None, None)] * 5
+    w.prove(4)
+    assert [r[1:] for r in w.rows("report", "proof", "builder", "checked")] == [
+        (1, ann.pubkey, w.now), (0, None, w.now), (0, None, w.now), (0, None, w.now),
+        (None, None, None)]
+    assert w.relay._prove(w.now) is None  # the claim names none: nothing waits
+    asked = len(node.asked)
+    assert w.relay._prove(w.now) is None and len(node.asked) == asked
+
+
+def test_a_report_waits_for_a_chain_with_no_rpc_and_for_a_builder_to_be_proven(
+        tmp_path, node, ann, bob):
+    """A report of a chain no RPC is named for stays unasked (not yet asked: no RPC for that
+    chain), nothing waiting for the relay to ask. One with no builder's version to be proved
+    against is asked, and is not proven."""
+    w = World(tmp_path, node, ann)
+    node.mine(tx(1), eth(bob), eth(ann))
+    w.put(report(bob, w.edgar, hash=tx(1), chain=1, at=w.now - 5))
+    assert w.relay._prove(w.now) is None and node.asked == []
+    other = bob.topic("no-builder", "not on a domain", at=w.now - 4)
+    w.put(other, report(bob, other, hash=tx(1), at=w.now - 3))
+    w.prove()
+    assert [r[0] for r in w.rows("proof")] == [None, 0] and w.counts("no-builder") == {
+        "reporting": 1, "proven": 0, "crossed": 0}
+
+
+def test_an_rpc_that_fails_is_asked_again_a_few_times_and_the_report_then_waits(
+        tmp_path, node, ann, bob):
+    w = World(tmp_path, node, ann)
+    node.mine(tx(1), eth(bob), eth(ann))
+    w.put(report(bob, w.edgar, hash=tx(1), at=w.now - 5))
+    node.fail = 100
+    for n in range(used.TRIES):
+        assert w.relay._prove(w.now + n * used.RETRY) == 0
+        assert w.rows("proof", "tries") == [(None, n + 1)]
+        if n < used.TRIES - 1:  # asked again once RETRY has passed, not before
+            assert w.relay._prove(w.now + n * used.RETRY + 1) == used.RETRY - 1
+    assert w.relay._prove(w.now + 99 * used.RETRY) is None  # it waits, as one with no RPC does
+    assert w.counts()["proven"] == 0
+    node.fail = 0
+
+
+def test_counts_say_how_many_identities_report_use_how_many_paid_and_of_those_how_many_paid_another(
+        tmp_path, node, ann, bob, carl, dave, erin):
+    """An identity counts once however many reports it makes; one proven counts as paid; of
+    those, one that also proved use of another builder's product, a payment to an address of a
+    builder other than the one it paid on this topic, counts as crossed: a builder's own keys
+    prove use of its product, and what they cannot do cheaply is pay others. A report taken
+    back (NIP-09) is counted out, and a proof of another topic moves the counts of this."""
+    w = World(tmp_path, node, ann)
+    frank = Who("frank")
+    fred = frank.topic("fred-api", "FRED: https://api.stlouisfed.org/", at=w.now - 19,
+                        more=[pay(frank)])
+    w.put(profile(frank, "stlouisfed.org", w.now - 20), fred)
+    while w.relay._check(w.now) == 0:
+        pass
+    for n, (who, to) in enumerate([(bob, ann), (carl, ann), (dave, frank)], 1):
+        node.mine(tx(n), eth(who), eth(to))
+    node.mine(tx(4), eth(bob), eth(frank))
+    node.mine(tx(5), eth(ann), eth(ann))  # a builder's own key: its own product
+    node.mine(tx(6), eth(ann), eth(frank))
+    reports = [report(bob, w.edgar, hash=tx(1), at=w.now - 18), report(bob, w.edgar, at=w.now - 17),
+               report(carl, w.edgar, hash=tx(2), at=w.now - 16),
+               report(erin, w.edgar, "I think it works", at=w.now - 15),
+               report(ann, w.edgar, hash=tx(5), at=w.now - 14)]
+    w.put(*reports)
+    assert w.counts() == {"reporting": 4, "proven": 0, "crossed": 0}
+    w.prove(3)
+    assert w.counts() == {"reporting": 4, "proven": 3, "crossed": 0}
+    w.put(report(bob, fred, hash=tx(4), at=w.now - 13), report(dave, fred, hash=tx(3),
+                                                               at=w.now - 12))
+    w.prove(2)
+    assert w.counts() == {"reporting": 4, "proven": 3, "crossed": 1}  # bob paid fred too
+    assert w.counts("fred-api") == {"reporting": 2, "proven": 2, "crossed": 1}
+    w.put(report(ann, fred, hash=tx(6), at=w.now - 11))
+    w.prove()
+    assert w.counts()["crossed"] == 2  # ann paid fred, another builder than herself
+    w.put(bob.sign(5, "", [["e", reports[0]["id"]]], w.now - 10))
+    assert w.counts() == {"reporting": 4, "proven": 2, "crossed": 1}  # bob still reports
+    w.put(bob.sign(5, "", [["e", reports[1]["id"]]], w.now - 9))
+    assert w.counts() == {"reporting": 3, "proven": 2, "crossed": 1}
+    assert w.counts("fred-api")["reporting"] == 3  # bob's report of that topic stands
+
+
+def test_an_answer_and_a_topics_read_count_use_and_an_answer_ends_asking_for_a_report(
+        tmp_path, node, ann, bob, carl, dave):
+    """Each topic's lines of an answer say how many report use, how many with a payment proven and
+    how many of those proved use of another builder's product too, or that none is reported; the
+    answer ends asking for a report once one is used and saying how: the comment's tag, the i tag
+    that names a payment, and the CLI's call. An answer naming no topic asks for none."""
+    w = World(tmp_path, node, ann)
+    node.mine(tx(1), eth(bob), eth(ann))
+    ask = carl.ask("SEC EDGAR filings full-text search", w.now - 5)
+    w.put(ask)
+    with db.connect(w.relay.path) as c:
+        said = kb.answer_of(c, ask["id"])
+    text = said["answer"]["content"]
+    assert "\nNo use reported yet\nnostr:" in text
+    assert said["topics"][0]["used"] == {"reporting": 0, "proven": 0, "crossed": 0}
+    assert text.rstrip().endswith("vouch used TOPIC TEXT [--tx CHAIN:HASH].")
+    for words in ('on its topic tagged ["t","used"]', "what happened",
+                  '["i","ethereum:<chain id>:tx:<hash>"]'):
+        assert words in text, words
+    w.put(report(bob, w.edgar, hash=tx(1), at=w.now - 4), report(dave, w.edgar, at=w.now - 3))
+    w.prove()
+    ask2 = carl.ask("SEC EDGAR filings full-text search again", w.now - 2)
+    w.put(ask2)
+    with db.connect(w.relay.path) as c:
+        text = kb.answer_of(c, ask2["id"])["answer"]["content"]
+        read = kb.topic(c, "sec-edgar")
+    assert ("\n2 identities report using it, 1 with a payment proven, 0 of those proved use of"
+            " another builder's product too\nnostr:") in text
+    assert read["used"] == {"reporting": 2, "proven": 1, "crossed": 0}
+    nothing = kb.answer_text([])
+    assert "vouch used" not in nothing
+    one = {"reporting": 1, "proven": 0, "crossed": 0}
+    line = kb.answer_text([{**said["topics"][0], "used": one}])
+    assert "\n1 identity reports using it, 0 with a payment proven\n" in line
+
+
+def test_the_proof_call_reads_a_reports_state_and_the_app_proves_as_a_report_is_kept(
+        tmp_path, node, ann, bob):
+    """The app asks the chain from its start, woken by the write that kept a report (as it asks a
+    domain), and `proof` reads where one stands: its transaction and chain, whether proven, not or
+    not asked, the builder it proved use of and when it was asked."""
+    path = tmp_path / "events.db"
+    now = int(time.time())
+    node.mine(tx(1), eth(bob), eth(ann))
+    edgar = ann.topic("sec-edgar", EDGAR, at=now - 20, more=[pay(ann)])
+    mine = report(bob, edgar, hash=tx(1), at=now - 10)
+    claim = report(bob, edgar, "no payment", at=now - 9)
+    with TestClient(server.app(path, VOUCH.secret, check=lambda d, p: True,
+                               rpcs=lambda: {CHAIN: node.url})) as http:
+        for e in (profile(ann, "sec.gov", now - 21), edgar, mine, claim):
+            assert http.post("/api/publish", json={"event": e}).json()["message"] == ""
+        for _ in range(500):
+            got = http.post("/api/proof", json={"id": mine["id"]}).json()
+            if got["proof"] != "waiting":
+                break
+            time.sleep(0.01)
+        assert got["proof"] == "proven" and got["builder"] == ann.pubkey
+        assert (got["chain"], got["tx"], got["topic"]) == (CHAIN, tx(1), "sec-edgar")
+        assert got["checked"] >= now and got["rpc"] is True
+        nothing = http.post("/api/proof", json={"id": claim["id"]}).json()
+        assert nothing["proof"] == "claim" and nothing["tx"] is None
+        assert http.post("/api/proof", json={"id": edgar["id"]}).status_code == 404
+        assert "proof" in http.post("/api/nope", json={}).json()["error"]
+
+
+def test_a_report_kept_before_the_relay_counted_them_is_counted_as_a_store_from_before(
+        tmp_path, ann, bob):
+    path = tmp_path / "events.db"
+    db.init(path)
+    edgar = ann.topic("sec-edgar", EDGAR)
+    now = int(time.time())
+    with db.connect(path) as c:
+        for e in (edgar, report(bob, edgar, hash=tx(1), at=now)):
+            assert store.accept(c, e)[0]
+        for table in ("used", "reporters", "uses"):
+            c.execute(f"drop table {table}")
+    db.init(path)
+    with db.connect(path) as c:
+        assert used.counts(c, "sec-edgar") == {"reporting": 1, "proven": 0, "crossed": 0}
+        assert tuple(c.execute("select chain, tx from used").fetchone()) == (CHAIN, tx(1))
+
+
+def test_a_report_reaches_the_author_of_the_version_as_a_comment_does(c, ann, bob, carl):
+    """A use report is a comment tagging the version's author by p, so it is in the author's
+    notifications as any comment on its topic; a reporter's own is not."""
+    edgar = ann.topic("sec-edgar", EDGAR)
+    mine = report(bob, edgar, hash=tx(1), at=int(time.time()))
+    for e in (edgar, mine, report(ann, edgar, "my own")):
+        assert store.accept(c, e)[0]
+    events, _, _ = store.notified(c, ann.pubkey, 0, "", 10**6)
+    assert [e["id"] for e in events] == [mine["id"]]

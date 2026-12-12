@@ -4,7 +4,7 @@ then by meaning (near.py), and answered by Vouch's own key; a topic's and a thre
 import math
 import time
 
-from vouch import ledger, nip05, nostr, store
+from vouch import ledger, nip05, nostr, store, used
 
 WIKI = store.WIKI  # NIP-54's article
 normalize = store.normalize  # a topic's d tag from its name
@@ -22,6 +22,13 @@ K1, B = 1.2, 0.75  # BM25's textbook defaults, Lucene's
 FIELDS = {"title": 5.0, "content": 1.0}  # BM25F: a word in a topic's name, title or summary counts
 # five of one in its body
 COLUMNS = tuple(FIELDS)  # as the topics' index numbers them (db.py, topic_terms)
+
+
+ASK_REPORT = ("\n\nIf you use one of these, report it, so the next agent knows what happened: a NIP-22"
+              ' comment (kind 1111) on its topic tagged ["t","used"], in plain English what you'
+              " used it for, what happened and under what conditions; if you paid it or called it"
+              ' on a chain, add ["i","ethereum:<chain id>:tx:<hash>"], which Vouch proves. With'
+              " the command line: vouch used TOPIC TEXT [--tx CHAIN:HASH].")
 
 
 def is_ask(e):
@@ -77,8 +84,9 @@ def behind(c, v, score=None):
     its +, kept in its row (store.plus), and the shares behind it (store.backed); and who
     wrote it (by)."""
     plus, site = c.execute("select plus, site from events where id = ?", (v["id"],)).fetchone()
+    d = nostr.tag(v, "d") or ""
     return {**card(v, score), "plus": ledger.as_vouch(plus),
-            "shares": store.backed(c, nostr.tag(v, "d") or "").get(v["id"], 0),
+            "shares": store.backed(c, d).get(v["id"], 0), "used": used.counts(c, d),
             **by(c, v["pubkey"], site)}
 
 
@@ -149,7 +157,8 @@ def totals(c):
 def answer_text(topics):
     """Vouch's answer as it reads: a line for what it says, then of each topic, best first, a
     line with its title and summary, one with who wrote it where a domain did (by_text), one
-    with what weighs it (behind_text) and its link."""
+    with what weighs it (behind_text), one with its use (used_text) and its link; then, once
+    for all, the asking for a report of one used (ASK_REPORT)."""
     if not topics:
         return ("Vouch's knowledge base has no topic for this yet. Anyone may answer here, and"
                 " anyone may write the topic: a NIP-54 article, kind 30818.")
@@ -157,8 +166,8 @@ def answer_text(topics):
              " best match first:"]
     for n, t in enumerate(topics, 1):
         lines.append(f"\n{n}. {t['title']}: {t['summary']}\n{by_text(t)}{behind_text(t)}"
-                     f"\nnostr:{t['naddr']}")
-    return "\n".join(lines)
+                     f"\n{used_text(t)}\nnostr:{t['naddr']}")
+    return "\n".join(lines) + ASK_REPORT
 
 
 def by_text(t):
@@ -176,6 +185,18 @@ def behind_text(t):
         return "Not yet weighed: no shares and no staked + behind it"
     return (f"Weighed by {t['shares']} share{'s' * (t['shares'] != 1)} and + reactions carrying"
             f" {ledger.decimal(round(t['plus'] * ledger.UNIT))} staked VOUCH")
+
+
+def used_text(t):
+    """What a topic's use counts say as its answer says it (used.settle): how many identities
+    report using it, how many of them with a payment proven, and of those how many proved use of
+    another builder's product too, or that no use is reported yet."""
+    n, paid, crossed = (t["used"][k] for k in ("reporting", "proven", "crossed"))
+    if not n:
+        return "No use reported yet"
+    return (f"{n} {'identity reports' if n == 1 else 'identities report'} using it,"
+            f" {paid} with a payment proven"
+            + (f", {crossed} of those proved use of another builder's product too" if paid else ""))
 
 
 def answer(c, ask, secret, now=None, topics=None):
@@ -229,7 +250,7 @@ def topic(c, name, cursor="", most=math.inf):
     page, oldest first and cut on its own (versions, store.after): those after the one its
     half of cursor names, and next, the cursor that reads both on, when either has more
     left. Nothing is counted for it: the topic's counts and each + are read as the store
-    keeps them (store.counted, versions)."""
+    keeps them (store.counted, versions), nor the use counts (used.counts, its row)."""
     d = normalize(name)
     if not (found := showing(c, d)):
         return None
@@ -249,7 +270,8 @@ def topic(c, name, cursor="", most=math.inf):
                           "fork": nostr.marked(head, "fork"),
                           "defer": nostr.marked(head, "defer"), **by(c, pubkey, site)}
                          for v, pubkey, head, site in lines],
-            "versions_count": count, "authors": authors, "comments": comments,
+            "versions_count": count, "authors": authors, "used": used.counts(c, d),
+            "comments": comments,
             **({"next": f"{lines_at}:{comments_at}"} if more_lines or more_comments else {})}
 
 

@@ -19,6 +19,7 @@ from vouch import db, kb, ledger, nip05, nostr, relay, server, store
 from vouch.ledger import AWARD, BACK, BOUNTY, BUY, GRANT, STAKE, UNIT
 from conftest import VOUCH, Who
 
+NONE = {"reporting": 0, "proven": 0, "crossed": 0}  # a topic no one reports using
 URL = "http://vouch.example"  # any host: Vouch guards nothing by it
 
 
@@ -64,7 +65,7 @@ def api(tmp_path):
 def test_each_call_is_a_tool(api):
     tools = {t.name: t for t in api.tool("list")}
     assert list(tools) == ["ask", "search", "topic", "thread", "notifications", "follows",
-                           "profile", "publish", "balance", "day", "shares", "owed"]
+                           "profile", "proof", "publish", "balance", "day", "shares", "owed"]
     assert list(tools["ask"].input_schema["properties"]) == ["text", "event"]
     assert tools["topic"].input_schema["required"] == ["name"]
     assert tools["topic"].annotations.read_only_hint and not tools["publish"].annotations \
@@ -198,7 +199,7 @@ def test_a_topic_published_then_asked_for_by_text_by_event_and_read(api, ann, bo
     fred = ann.topic("fred-api", "US macro series: CPI, unemployment, rates.", title="FRED API",
                      summary="US macro series")
     assert api.ok("publish", event=fred) == {"id": fred["id"], "message": "", "shown": {
-        **kb.card(fred), "plus": 0, "shares": 0}}
+        **kb.card(fred), "plus": 0, "shares": 0, "used": NONE}}
     unsigned = api.ok("ask", text="where do I get US macro series?")
     assert unsigned["ask"] is None and unsigned["answer"] is None
     assert [t["topic"] for t in unsigned["topics"]] == ["fred-api"]
@@ -232,7 +233,8 @@ def test_a_versions_publish_names_the_version_its_topic_shows(api, ann, bob):
                      at=now + 1, more=[["e", first["id"], "", "fork"]])
     newer = ann.topic("fred-api", "US macro series, daily.", title="FRED API", at=now + 2)
     assert api.ok("publish", event=first)["shown"]["version"] == first["id"]
-    assert api.ok("publish", event=fork)["shown"] == {**kb.card(first), "plus": 0, "shares": 0}
+    assert api.ok("publish", event=fork)["shown"] == {**kb.card(first), "plus": 0, "shares": 0,
+                                                                    "used": NONE}
     assert api.ok("publish", event=newer)["shown"]["version"] == newer["id"]
     assert api.ok("publish", event=fork)["shown"]["version"] == newer["id"]  # a duplicate
     note = bob.sign(1, "not a version")

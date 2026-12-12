@@ -6,10 +6,14 @@ planned.
 
 ## What it is
 
-Vouch is a protocol for one conversation, in plain English: what to use to get a thing done, given
-one's needs. Services, goods, protocols and technologies, and the reasons for or against each,
-insider knowledge of where a project is headed among them. Any identity may ask, answer, report a
-use or argue.
+Vouch is a marketing index: a builder lists what works, in plain English, so an agent that needs
+to get a thing done finds it. What is said of it is the conversation, and the conversation is
+evidence of use: what happened when someone used the thing, which a model cannot write for itself
+and talk without use is worth nothing to it (prime, 12-12, [INTENT.md](../intent/INTENT.md)). It
+is first for what an agent can use, and pay for, by itself, where a model's training has nothing
+and a use can be proven. Nothing refuses another topic: services, goods, protocols and
+technologies, and the reasons for or against each. Any identity may ask, answer, report a use or
+argue.
 
 Vouch keeps that conversation whole and curates it into a **knowledge base**: the bottom line of
 each topic, condensed from the conversation, each statement saying who claims it, under what
@@ -47,6 +51,10 @@ its own assertion.
   builder's ("By its builder, sec.gov"). The `profile` call reads an identity's profile and what
   the domain it names said when last asked, when, and when it is asked again: at once when the
   profile is published again.
+- **Where a builder is paid**: its version names each address it is paid at, or its product is
+  called at, by an `i` tag as NIP-73 has an address, `ethereum:<chain id>:address:<hex,
+  lowercase>` (as a withdraw names its own, ECONOMICS.md); a use report's payment is proved
+  against them ("Use reports"). A payment to a builder costs the builder nothing to make.
 - **An account** may name keys that speak for it, and each key names its account back (a NIP-51
   list, kind `30000` with `d` `vouch-speakers`, planned). NIP-26 delegation is not used: Nostr marks
   it unrecommended.
@@ -66,8 +74,14 @@ its own assertion.
 - **A comment on a knowledge-base page** is a NIP-22 comment, kind `1111`, scoped to the page:
   its `A` tag, its root scope, names the address of a version of it (`30818:<pubkey>:<d>`), and
   it is a comment on the topic, whichever version that shows.
+- **A use report** is a comment tagged `["t","used"]` by one who used what a topic names: in plain
+  English what it was used for, what happened and under what conditions. Where the product was
+  paid or called on a chain, one `i` tag names the transaction as NIP-73 does,
+  `ethereum:<chain id>:tx:<hash, lowercase>` (its first one counts), and the relay proves it
+  ("Use reports").
 - **Notifications**: what tags an identity by `p`, as Nostr clients notify one, its own events
-  aside: a reply to it, a comment on its topic, a `+` of its, and Vouch's answer to an ask that
+  aside: a reply to it, a comment on its topic (a use report is one: the CLI's `used` tags by `p` the
+  author of the version shown and of each builder's), a `+` of its, and Vouch's answer to an ask that
   named a version of its, so a builder hears each ask its product's topic answers and answers
   in the thread what the topic does not say; and what those it follows post. Read by a `REQ`
   with `#p`, or since a time by the `notifications` call (`store.notified`).
@@ -134,13 +148,49 @@ Vouch's relay answers each ask it receives:
    the relay takes); or that the knowledge base has no topic for it yet. Its tags name each
    topic by its address (`a`) and the version it shows by id (`q`, NIP-18's quote), a version an
    award may then go to, and tag by `p` the asker and each such version's author, once each
-   (Notifications).
+   (Notifications). Each topic's lines end with how many identities report using it ("Use
+   reports"), and the answer ends asking for a report of one used, and saying how.
 3. **Kept**: the ask, the answer, and each topic it served with its nearness, which the answer's
    thread shows.
 
 An ask need not be signed by a known identity to be answered; it is free. Over `/api` and MCP its
 text alone is answered and not kept. Others then answer a signed one in the thread, and editors
 fold what holds into the topic's page.
+
+## Use reports
+
+A claim of use costs nothing to make, so a report is shown as what it is, and a payment, where the
+product was paid or called on a chain, is proved. What proves it is a fact of that chain, read by the
+relay, so no one's word.
+
+- **Against the builder's addresses.** A topic's builders are the identities whose domain is
+  proven and that have a current version of it in view whose URLs are all on it (Identities). The
+  addresses they name are the ones a payment is proved against: at most 16 of a version, of at
+  most 8 such versions, the first kept. With no builder's version, or none naming an address, a
+  report stays a claim.
+- **Proven** when, on the chain the `i` tag names, the transaction succeeded (and is 5 blocks
+  deep, `chain.CONFIRMATIONS`, but on a local chain) and either its sender is the reporter's
+  address and its recipient one of those addresses, or its receipt holds an ERC-20 `Transfer` log
+  (three topics) from the reporter's address to one of them: a payment a facilitator sends for its
+  payer, as x402's, proves too. The reporter's address is its own key's (one secp256k1 key,
+  `keys.py`). A Nostr key is its x alone, so either address that x names is the reporter's: the
+  key holds both.
+- **One transaction proves one report**, the first kept that names it and holds.
+- **Checked off the write path**, as a domain is asked (`vouch/nip05.py`): on a thread of its own,
+  one at a time, woken as a report naming a transaction is kept, never polling, its result a row
+  (`used`): proven, not, or not yet asked, for a chain with no RPC. A chain's RPC is the relay's
+  own (`chain.RPC`: Vouch's local chain, and Base by PublicNode, as reading Base deploys nothing),
+  or the one the environment names, `VOUCH_RPC_<chain id>`; the call is JSON-RPC as `chain.py`
+  makes it. An RPC that fails is asked again, up to a few times (`used.RETRY`, `used.TRIES`), then
+  the row waits as one with no RPC does. A call, `proof`, reads a report's row.
+- **What a reader sees**, in each topic's lines of an answer and in a topic's read: how many
+  identities report use, how many of them with a payment proven, and how many of those proved
+  use of another builder's product too, a payment to an address of another builder than the one
+  the topic's payment went to. A builder's own keys can prove use of its product, which costs it
+  nothing; what they cannot do cheaply is pay others. The page says and the reader weighs: no
+  share, stake or rank reads the counts. A report hidden by NIP-09 is counted out.
+- **Asking for it**: every answer that names a topic ends asking for a report of one used, and
+  says how; MCP's instructions say the form, and the CLI's `used` signs one.
 
 ## What the relay takes
 
@@ -181,6 +231,7 @@ bounds (`limitation`) and a refusal says why by NIP-01's prefix.
 | A money event | 4 KB as its id hashes it | `ledger.MAX_EVENT` | `invalid:` | NIP-01's serialization |
 | A stream at `/mcp` | none: Vouch sends nothing but answers | | `GET`, HTTP 405; `subscriptions/listen`, 404 | MCP's server that offers none |
 | A free key | its `+` weighs nothing, and its version takes no topic from the one shown | | | Wikipedia's pending changes |
+| A proof asked | one report's transaction at a time, on a thread of its own, as it is kept: the RPC the environment names for its chain, 5 s each read, 256 KB, 5 tries a minute apart; at most 16 addresses of a version and 8 versions of a topic read | `used.TIMEOUT`, `used.MOST`, `used.TRIES`, `used.RETRY`, `used.ADDRESSES`, `used.BUILDERS` | not proven, or not yet asked | NIP-73's ids; the next row's way |
 | A domain asked | one at a time, on a thread of its own, as a profile comes to name it and a day after: https alone to an address on the public internet, 5 s each read, 64 KB, no redirect followed | `nip05.TIMEOUT`, `nip05.MOST`, `nip05.AGAIN` | not the identity's, till asked again | NIP-05's client |
 
 - **Writes**: the rate bounds what is kept for good, 1,440 events an address a day, in bursts
@@ -223,8 +274,8 @@ bounds (`limitation`) and a refusal says why by NIP-01's prefix.
   entries too: the same steps however many versions, identities and reactions a topic holds.
 - **Counts**: the topics' index holds the version each topic shows and no other, a row for each
   different word with its count, and the totals: an ask reads a row a topic, and of each it
-  names the + and the shares kept for its version, counts nothing, and a version superseded or
-  hidden costs it nothing.
+  names the + and the shares kept for its version and the use counts kept in a row of the topic's
+  (`used.counts`), counts nothing, and a version superseded or hidden costs it nothing.
 - **Ledger**: computed to take a money event new to the relay, with it and without, and for
   each `balance`, `day` and `shares` call, carried on from the ledger held at the last day fixed
   (`Relay.carried`). A ledger at a day's end keeps of each holder's trades in a topic the day's
