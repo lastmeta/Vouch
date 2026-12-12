@@ -9,6 +9,7 @@ import re
 import socket
 import subprocess
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -144,6 +145,28 @@ def put(url, by, contract, who, n):
 
 def head(url):
     return int(chain.rpc(url, "eth_blockNumber"), 16)
+
+
+def test_a_send_waits_out_an_rpc_that_refuses_the_receipt_of_a_transaction_not_yet_mined(
+        anvil, monkeypatch, ann, bob):
+    """PublicNode's Base RPC answers a hash it does not hold, as a transaction still waiting for
+    its block is, HTTP 403 "Archive requests require a personal token" where a node answers null
+    (read 12-12): the send waits for its block all the same."""
+    url, real, refused = anvil, chain.rpc, []
+    chain.rpc(url, "anvil_setBalance", address(ann), hex(10**18))
+    chain.rpc(url, "evm_setAutomine", False)
+    chain.rpc(url, "evm_setIntervalMining", 1)  # a block each second, as Base's each 2
+
+    def publicnode(at, method, *params):
+        out = real(at, method, *params)
+        if method == "eth_getTransactionReceipt" and out is None:
+            refused.append(params[0])
+            raise urllib.error.HTTPError(at, 403, "Forbidden", {}, None)
+        return out
+    monkeypatch.setattr(chain, "rpc", publicnode)
+    sent = chain.send(url, key(ann), address(bob), b"")
+    assert refused and set(refused) == {sent}
+    assert int(real(url, "eth_getTransactionReceipt", sent)["status"], 16) == 1
 
 
 def test_deposits_are_read_from_the_start_block_in_windows_and_kept_so_a_read_takes_new_blocks(

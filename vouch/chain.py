@@ -61,7 +61,8 @@ def call(url, to, signature, *args, returns=("uint256",)):
 
 def send(url, key, to, data):
     """A transaction from key's address calling to with data, signed, sent and its receipt
-    waited on; a revert raised (by eth_estimateGas, with its error)."""
+    waited on, an RPC's refusal of it meanwhile taken as not mined yet; a revert raised (by
+    eth_estimateGas, with its error)."""
     me, to = Account.from_key(key).address, to_checksum_address(to)  # eth-account's form
     tx = {"from": me, "to": to, "data": "0x" + data.hex()}
     gas = int(rpc(url, "eth_estimateGas", tx), 16)
@@ -71,13 +72,18 @@ def send(url, key, to, data):
         "nonce": int(rpc(url, "eth_getTransactionCount", me, "pending"), 16),
         "chainId": int(rpc(url, "eth_chainId"), 16)}, key)
     sent = rpc(url, "eth_sendRawTransaction", "0x" + bytes(signed.raw_transaction).hex())
+    refused = None
     for _ in range(WAIT_S * 5):
-        if receipt := rpc(url, "eth_getTransactionReceipt", sent):
+        try:
+            receipt = rpc(url, "eth_getTransactionReceipt", sent)
+        except (OSError, RuntimeError) as e:  # PublicNode's Base RPC refuses a hash it does not
+            receipt, refused = None, e  # hold yet, HTTP 403, where a node answers null
+        if receipt:
             if int(receipt["status"], 16) != 1:
                 raise RuntimeError(f"{sent} reverted")
             return sent
         time.sleep(0.2)
-    raise TimeoutError(f"{sent} not mined in {WAIT_S} s")
+    raise TimeoutError(f"{sent} not mined in {WAIT_S} s" + (f": {refused}" if refused else ""))
 
 
 def words(log):
