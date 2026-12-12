@@ -121,8 +121,16 @@ compose up -d web`.
 
 ## DNS
 
-The domain and `www.` are A records to the box; Caddy gets and renews the certificates itself once
-they resolve. The records' tool comes with the domain.
+On Namecheap's DNS, where the domain is registered, read and changed by `deploy/dns.py` (its API).
+The domain and `www` are A records to the box, in place of Namecheap's parking:
+
+    deploy/dns.py remove URL @ && deploy/dns.py remove CNAME www
+    deploy/dns.py add A @ <ip> && deploy/dns.py add A www <ip>
+
+Caddy gets and renews the certificates itself once they resolve. No AAAA: on a network without
+IPv6, Docker's proxy hands Caddy a caller over IPv6 from its own address (Docker's docs, "Packet
+filtering and firewalls"), so every such caller would share one address's bounds (OVERVIEW.md,
+"What the relay takes").
 
 ## Backups
 
