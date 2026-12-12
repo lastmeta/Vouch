@@ -8,7 +8,7 @@ import pytest
 
 from conftest import stored
 from test_server import Served
-from vouch import asked, cli, db, ledger, near, relay, store
+from vouch import asked, cli, db, ledger, relay, store
 
 DAY = 20_000 * ledger.DAY  # a UTC day's start, a day number's (2024-10-04)
 
@@ -82,8 +82,7 @@ def test_the_same_text_on_another_day_is_another_row_and_its_topics_those_any_as
     assert asked.keep(c, "a b", [], DAY, room=lambda: False) == 0  # a count needs none
 
 
-def test_what_is_kept_of_an_ask_is_what_the_match_reads_whole_words_aside():
-    assert asked.TEXT == near.ASK * near.SPAN
+def test_what_is_kept_of_an_ask_is_its_first_text_characters():
     c = stored([])
     asked.keep(c, "x" * 5000, [], DAY)
     asked.keep(c, "   ", [], DAY)  # nothing to keep
