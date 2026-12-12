@@ -1,9 +1,10 @@
-# Vouch on its server (RUNBOOK.md), at /root/vouch with its .env: Caddy (HTTPS) -> web (the relay,
-# python -m vouch.server); backup, a backup each day, and up.sh one before each deploy, as
-# services.sh does on the dev box. Its data in /shared/vouch, the dev box's path, so the relay's
-# config is the same: the events, their backups and the match's model, downloaded there at web's
-# first start (vouch/near.py). No contract is named, so its ledger is test VOUCH. Images are
-# built on the box from the commit's source (ship.sh), so this file names tags, not build contexts.
+# Vouch on its server (RUNBOOK.md), at /root/vouch with its .env: Caddy (HTTPS), the box's front for
+# every app (RUNBOOK.md, "The front") -> web (the relay, python -m vouch.server); backup, a backup
+# each day, and up.sh one before each deploy, as services.sh does on the dev box. Its data in
+# /shared/vouch, the dev box's path, so the relay's config is the same: the events, their backups
+# and the match's model, downloaded there at web's first start (vouch/near.py). No contract is
+# named, so its ledger is test VOUCH. Images are built on the box from the commit's source
+# (ship.sh), so this file names tags, not build contexts.
 name: vouch
 
 # a log kept to 3 x 10 MB per service, rotated
@@ -21,13 +22,19 @@ x-web: &web
 services:
   caddy:
     image: caddy:2-alpine
+    container_name: front  # the box's one front: another app's ship reloads it by this name
     restart: unless-stopped
     logging: *logging
     ports: ["80:80", "443:443", "443:443/udp"]
     environment:
       VOUCH_DOMAIN: ${VOUCH_DOMAIN:?set VOUCH_DOMAIN}
+    networks:
+      # fixed, outside the range setup.sh lets the network hand out, so every app believes the
+      # address it forwards from this one alone
+      front: {ipv4_address: &front 172.16.80.2}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - /root/sites:/etc/caddy/sites:ro  # every other app's site, written by its own ship
       - caddy_data:/data
       - caddy_config:/config
     depends_on: [web]
@@ -36,10 +43,13 @@ services:
     <<: *web
     env_file: .env  # Vouch's key, VOUCH_KEY_VOUCH: without it the relay refuses to start
     environment:
-      VOUCH_HOST: 0.0.0.0  # no port published: Caddy alone reaches it
-      # X-Forwarded-For believed from this network alone (server.settings): a call's address is
-      # the rightmost not of it, the one Caddy adds, whatever a client sent
-      FORWARDED_ALLOW_IPS: 172.16.79.0/24
+      VOUCH_HOST: 0.0.0.0  # no port published: the front reaches it as vouch-web
+      # X-Forwarded-For believed from the front alone (server.settings): a call's address is the
+      # rightmost not of it, the one Caddy adds, whatever a client or another app sent
+      FORWARDED_ALLOW_IPS: *front
+    networks:
+      # a service's name alone answers for every app's on front, so the front's site names this
+      front: {aliases: [vouch-web]}
     command: python -m vouch.server  # up.sh backs up before it: a restart of it makes no backup
     # its most with every bound full at once about 700 MB, with room: 510 MB with its 100 calls
     # held (vouch 80e96d3), 173 MB more with its 100 WebSockets (vouch 6c4329e); past it the
@@ -56,9 +66,7 @@ services:
       VOUCH_KEEP: 3
 
 networks:
-  default:
-    ipam:
-      config: [{subnet: 172.16.79.0/24}]  # fixed, as FORWARDED_ALLOW_IPS names it
+  front: {external: true}  # the box's, every app's, made by setup.sh
 
 volumes:
   caddy_data:

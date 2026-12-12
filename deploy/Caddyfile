@@ -1,5 +1,7 @@
 # HTTPS for Vouch (Let's Encrypt, by Caddy) on VOUCH_DOMAIN, from /root/vouch/.env: its relay over
-# WebSocket at /, /api and /mcp, all one app; www sent to it.
+# WebSocket at /, /api and /mcp, all one app; www sent to it. This Caddy is the box's front, every
+# other app's site imported last from /etc/caddy/sites, so the global options hold for them all: an
+# app that needs more proposes it to vouch (RUNBOOK.md, "The front").
 # A call that stalls is ended, where Caddy's defaults wait on a body and a write forever and the
 # relay, uvicorn, keeps no write timeout: its head in 10 s, its body, 128 KB at most, in 30 s,
 # its answer taken in a minute from its head, nginx's 60 s. A WebSocket is none of these once
@@ -16,9 +18,11 @@
 
 {$VOUCH_DOMAIN} {
 	encode gzip
-	reverse_proxy web:8790
+	reverse_proxy vouch-web:8790
 }
 
 www.{$VOUCH_DOMAIN} {
 	redir https://{$VOUCH_DOMAIN}{uri} permanent
 }
+
+import /etc/caddy/sites/*.caddy

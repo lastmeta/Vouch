@@ -1,9 +1,9 @@
 # Vouch on its server
 
-Vouch's production: its relay on our own server under a domain, neither chosen yet (The box,
-below). The pattern is Lit's (`/code/lit/deploy/RUNBOOK.md`): the commit's source shipped and built
-on the box, its image tagged by the commit, what ran before kept for a rollback, the box's host key
-pinned, a live check after every ship, HTTPS by Caddy.
+Vouch's production: its relay on our own server under its domain (The box, below). The pattern is
+Lit's (`/code/lit/deploy/RUNBOOK.md`): the commit's source shipped and built on the box, its image
+tagged by the commit, what ran before kept for a rollback, the box's host key pinned, a live check
+after every ship, HTTPS by Caddy.
 
     compose.yml    -> /root/vouch/compose.yml   (ship.sh copies it)
     Caddyfile      -> /root/vouch/Caddyfile     (ship.sh copies it)
@@ -11,18 +11,36 @@ pinned, a live check after every ship, HTTPS by Caddy.
                                                 waited for)
     setup.sh       -> /root/vouch/.env, once    (Vouch's key sent there, never in git)
 
-`caddy` (80, 443) proxies to `web` (the relay, `python -m vouch.server`, uid 1000) on the compose
-network, whose subnet is fixed so the relay believes the address Caddy forwards and no other
-(`FORWARDED_ALLOW_IPS`, `server.settings`). `backup` makes a backup each day. Data is in
-`/shared/vouch`, the dev box's path, so the relay's config is the same as there: the events
-(`events.db`), their backups and the match's model, 67 MB, downloaded from Hugging Face at web's
-first start before it serves (`near.model()`), so no step copies it and it comes over the
-server's link, not the dev box's capped one. No contract is named, so the ledger is test VOUCH.
+`caddy` (80, 443), the box's front for every app (The front), proxies to `web` (the relay,
+`python -m vouch.server`, uid 1000) as `vouch-web` on the box's network `front`, where the front's
+address is fixed so the relay believes the address it forwards and no other (`FORWARDED_ALLOW_IPS`,
+`server.settings`). `backup` makes a backup each day. Data is in `/shared/vouch`, the dev box's
+path, so the relay's config is the same as there: the events (`events.db`), their backups and the
+match's model, 67 MB, downloaded from Hugging Face at web's first start before it serves
+(`near.model()`), so no step copies it and it comes over the server's link, not the dev box's
+capped one. No contract is named, so the ledger is test VOUCH.
 
 ## The box
 
-None yet: the server and its domain are asked of prime (the vouch owner's tree, Live). `box.sh`
-reaches the box `known_hosts` pins, empty till then.
+`vouchindex.dev`, on Hetzner's `apps`, one box every app of ours moves to, ordered by the vouch
+owner (its tree, Live). `box.sh` reaches the box `known_hosts` pins, empty till then.
+
+## The front
+
+Vouch's Caddy is the box's one front, container `front`, 80 and 443 its, at `172.16.80.2` on the
+network `front`; setup.sh makes the network and `/root/sites`. Why each rule:
+`/code/owners/owners/tree/hetzner.md`, "The front". Another app joins it so:
+
+- its compose takes `front` as external and puts on it, by the alias `<app>-<service>`, each
+  service the front proxies to, which its site names so: a service's name alone answers for every
+  app's on `front`. It publishes no port and runs no Caddy of its own.
+- a forwarded address (`X-Forwarded-For`) is believed from `172.16.80.2` alone, as Vouch's is.
+- its ship writes its site to `/root/sites/<app>.caddy`, then
+  `docker exec front caddy validate --config /etc/caddy/Caddyfile` and, that passing,
+  `docker exec front caddy reload --config /etc/caddy/Caddyfile`; failing, the file it replaced
+  goes back, since a bad one stops the front at its next start, every site with it.
+- the Caddyfile's global options, the timeouts, hold for its site too: one that needs more
+  proposes it to the vouch owner.
 
 ## On this box first
 
@@ -33,7 +51,8 @@ on the daemon. Brought up by up.sh as a ship's are, from `next/` as ship.sh's so
 its backup first; `SHARED=1`, as the daemon is others' too. From the repository root, the image of
 the commit built or already there:
 
-    s=/shared/vouch-stack; mkdir -p $s/vouch $s/next $s/data
+    s=/shared/vouch-stack; mkdir -p $s/vouch $s/next $s/data $s/sites
+    grep -A1 '^docker network' deploy/setup.sh | sh   # the network front, as on the box
     cp /shared/vouch/backups/<newest>/events.db $s/data/; cp -r /shared/vouch/models $s/data/
     cp deploy/compose.local.yml deploy/up.sh $s/vouch/; cp deploy/compose.yml deploy/Caddyfile $s/next/
     printf 'COMPOSE_PROJECT_NAME=vouch-local\nCOMPOSE_FILE=compose.yml:compose.local.yml\nTAG=<tag>\nVOUCH_DOMAIN=vouch.localhost\n' > $s/next/.env
@@ -46,14 +65,14 @@ The model is copied so the trial downloads none. `docker compose` in `$s/vouch` 
 (`.env` names the project and both files); Vouch's key is the shell's at `up` alone, so no file
 there holds it. Down after:
 
-    (cd /shared/vouch-stack/vouch && docker compose down -v) && rm -r /shared/vouch-stack
+    (cd /shared/vouch-stack/vouch && docker compose down -v) && rm -r /shared/vouch-stack && docker network rm front
 
 ## A new box
 
 Ubuntu 24.04, this box's ssh key on root. Pin its host key, then set it up, Vouch's key sent first
 on ssh's stdin (setup.sh's header), and point the domain's records at it (DNS, below):
 
-    ssh-keyscan -t ed25519 <ip> > deploy/known_hosts   # check it against the droplet's console
+    ssh-keyscan -t ed25519 <ip> > deploy/known_hosts   # check it against the server's console
     { grep '^VOUCH_KEY_VOUCH=' ~/.config/agent-keys/keys.env; cat deploy/setup.sh; } | deploy/box.sh "bash -s <domain>"
 
 The relay starts from the dev box's events, which Vouch's key signs: ship, then put the newest
