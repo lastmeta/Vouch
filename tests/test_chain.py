@@ -276,6 +276,56 @@ def test_a_buy_with_an_identity_is_read_as_a_deposit_for_it(anvil, tmp_path, ann
     assert balance(url, contract, contract) == 500 * UNIT
 
 
+def test_buys_and_sales_are_read_in_the_deposits_windows_and_kept_a_store_before_reading_again(
+        anvil, tmp_path, monkeypatch, ann):
+    """Vouch.sol's Bought and Sold logs, which prime's page lists, read in the windows the deposits
+    are read in, by no call of their own, and kept: a store that kept none reads each contract's
+    logs again from its start, each deposit kept once."""
+    url, buyer, path = anvil, Who("buyer"), store(tmp_path)
+    chain.rpc(url, "anvil_setBalance", address(buyer), hex(10**18))
+    contract = deploy(url, buyer, publisher=address(VOUCH))
+    start = head(url)
+    buy(url, buyer, contract, 25, bytes.fromhex(ann.pubkey))  # 500 VOUCH into ann's bank
+    buy(url, buyer, contract, 75)  # the next 500, to the wallet
+    chain.send(url, key(buyer), contract, chain.calldata("sell(uint256,uint256)", 500 * UNIT, 0))
+    ranges, rpc = [], chain.rpc
+
+    def spy(at, method, *params):
+        if method == "eth_getLogs":
+            ranges.append((int(params[0]["fromBlock"], 16), int(params[0]["toBlock"], 16)))
+        return rpc(at, method, *params)
+    monkeypatch.setattr(chain, "rpc", spy)
+
+    def kept():
+        with db.connect(path) as c:
+            return [tuple(r) for r in c.execute(
+                "select block, bought, address, identity, usdc, vouch, at from trades"
+                " where contract = ? order by block, log", (contract.lower(),))]
+
+    def made(block):
+        return int(rpc(url, "eth_getBlockByNumber", hex(block), False)["timestamp"], 16)
+    _, on = chain.Reader(url, contract, start, confirmations=0, window=3, fresh_s=0).read(path)
+    assert ranges == [(start, start + 2), (start + 3, start + 5), (start + 6, start + 7)]
+    who = address(buyer).lower()
+    assert [row[1:6] for row in kept()] == [(1, who, ann.pubkey, 25 * 10**6, 500 * UNIT),
+                                            (1, who, None, 75 * 10**6, 500 * UNIT),
+                                            (0, who, None, 75 * 10**6, 500 * UNIT)]
+    assert [row[6] for row in kept()] == [made(row[0]) for row in kept()]
+    assert [(d.identity, d.n) for d in on.deposits] == [(ann.pubkey, 500 * UNIT)]
+
+    trades = kept()
+    with db.connect(path) as c:  # a store from before trades were kept
+        c.execute("drop table trades")
+    db.init(path)
+    _, again = chain.Reader(url, contract, start, confirmations=0, window=3, fresh_s=0).read(path)
+    assert ranges[3:] == ranges[:3] and kept() == trades and again == on
+    with db.connect(path) as c:
+        assert c.execute("select count(*) from deposits").fetchone()[0] == 1
+    db.init(path)  # a store that keeps them is read on from where it is
+    chain.Reader(url, contract, start, confirmations=0, window=3, fresh_s=0).read(path)
+    assert ranges[6:] == []
+
+
 def test_two_readers_of_one_store_each_read_every_deposit_once(anvil, tmp_path, ann, bob):
     """The relay's Reader and the publisher's, two processes on one store: what one read ahead
     the other reads again without a clash, and the store keeps each deposit once and the furthest

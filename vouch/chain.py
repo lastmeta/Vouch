@@ -1,5 +1,6 @@
 """Vouch.sol on its chain (ECONOMICS.md, "VOUCH") over Ethereum's JSON-RPC: what the ledger reads of
-it (its supply, first day and Deposited logs, kept in the store as read), the root of what each
+it (its supply, first day and Deposited logs, and its Bought and Sold for prime's page, kept in
+the store as read), the root of what each
 address is owed in all, the ledger's totals and root published by Vouch's key each day, and the
 ledger a root is of found again, for a claim's proof. eth-abi encodes and eth-account signs, as
 Satori's publisher builds its calldata by hand, so no web3."""
@@ -17,10 +18,15 @@ from eth_utils import keccak, to_checksum_address
 
 from vouch import db, ledger, nostr
 
-DEPOSITED = "0x" + keccak(text="Deposited(bytes32,address,uint256)").hex()
+DEPOSITED, BOUGHT, SOLD = ("0x" + keccak(text=e).hex() for e in (  # the logs a Reader keeps
+    "Deposited(bytes32,address,uint256)",
+    "Bought(address,bytes32,uint256,uint256,uint256,uint256)",
+    "Sold(address,uint256,uint256,uint256,uint256)"))
 PUBLISH = "publish(bytes32,uint256,uint256,uint256)"
 WAIT_S = 60  # the most a transaction waits for its receipt
-LOG_WINDOW = 200  # blocks an eth_getLogs reads: Base's public RPC refuses more (coined's indexer)
+LOG_WINDOW = 2000  # blocks an eth_getLogs reads: coined's on PublicNode's Base RPC, which answered
+# 10,000 (coined deploy/central/RUNBOOK.md, "Going to Base mainnet"), where mainnet.base.org refuses
+# eth_getLogs
 CONFIRMATIONS = 5  # blocks behind the head a read stops, so no deposit read is reorganized away
 LOCAL = 31337  # anvil's chain id: Vouch's chain on this box (services.sh's vouch-chain), one node
 # that mines each transaction at once and never reorganizes, so its deposits are read to its head
@@ -74,22 +80,25 @@ def send(url, key, to, data):
     raise TimeoutError(f"{sent} not mined in {WAIT_S} s")
 
 
-def emitted(url, tx, event):
-    """Of each log of event (its signature) in transaction tx's receipt, its arguments not
-    indexed, each a uint256."""
-    topic = "0x" + keccak(text=event).hex()
-    return [[int(log["data"][i:i + 64], 16) for i in range(2, len(log["data"]), 64)]
-            for log in rpc(url, "eth_getTransactionReceipt", tx)["logs"]
+def words(log):
+    """A log's arguments not indexed, each a uint256."""
+    return [int(log["data"][i:i + 64], 16) for i in range(2, len(log["data"]), 64)]
+
+
+def emitted(url, tx, topic):
+    """Of each log of the event topic (BOUGHT, SOLD) in transaction tx's receipt, its arguments
+    not indexed."""
+    return [words(log) for log in rpc(url, "eth_getTransactionReceipt", tx)["logs"]
             if log["topics"][:1] == [topic]]
 
 
 class Reader:
     """Vouch.sol as the ledger takes it, read as its chain grows: PARAMS, its chain's id and
     address, read once, and every deposit so far.
-    Its Deposited logs are read from start, the block it was deployed in, to CONFIRMATIONS behind
-    the head (none on LOCAL), LOG_WINDOW blocks a call, each window kept in the store (deposits,
-    chain_read), so a read, a restart's too, takes new blocks only; a read within fresh_s of the
-    last takes none. A read that fails leaves what was read: a deposit not read yet only refuses a
+    Its Deposited logs, and its Bought and Sold, which prime's page lists, are read from start, the
+    block it was deployed in, to CONFIRMATIONS behind the head (none on LOCAL), LOG_WINDOW blocks a
+    call, each window kept in the store (deposits, trades, chain_read), so a read, a restart's
+    too, takes new blocks only; a read within fresh_s of the last takes none. A read that fails leaves what was read: a deposit not read yet only refuses a
     spend till it is."""
 
     def __init__(self, url, contract, start=0, confirmations=None, window=LOG_WINDOW,
@@ -135,23 +144,36 @@ class Reader:
                                       (self.contract, self.read_to)))
 
     def _catch_up(self, path):
-        """Each window's Deposited logs, in the chain's order, its identity (the indexed bytes32, a
-        Nostr key), amount and block's time, kept with the block read to."""
+        """Each window's logs, in the chain's order, with their block's time, kept with the block
+        read to: a deposit's identity (the indexed bytes32, a Nostr key) and amount; a trade's
+        address, a buy's identity (None when to the wallet), and its USDC and VOUCH."""
         head = int(rpc(self.url, "eth_blockNumber"), 16) - self.confirmations
         while self.read_to < head:
             start, end = self.read_to + 1, min(self.read_to + self.window, head)
-            logs = rpc(self.url, "eth_getLogs", {"address": self.contract, "topics": [DEPOSITED],
-                                                 "fromBlock": hex(start), "toBlock": hex(end)})
+            logs = rpc(self.url, "eth_getLogs", {
+                "address": self.contract, "topics": [[DEPOSITED, BOUGHT, SOLD]],
+                "fromBlock": hex(start), "toBlock": hex(end)})
             at = {}
             for log in logs:
                 if (b := log["blockNumber"]) not in at:
                     at[b] = int(rpc(self.url, "eth_getBlockByNumber", b, False)["timestamp"], 16)
-            rows = [(self.contract, int(log["blockNumber"], 16), int(log["logIndex"], 16),
-                     log["topics"][1][2:], int(log["data"], 16), at[log["blockNumber"]])
-                    for log in logs]
+            rows, trades = [], []
+            for log in logs:
+                (event, *keys), n = log["topics"], words(log)
+                where = (self.contract, int(log["blockNumber"], 16), int(log["logIndex"], 16))
+                if event == DEPOSITED:
+                    rows.append((*where, keys[0][2:], n[0], at[log["blockNumber"]]))
+                else:  # Bought's data opens with the USDC spent and the VOUCH gained, Sold's with
+                    # the VOUCH sold and the USDC paid
+                    bought = event == BOUGHT
+                    trades.append((*where, bought, "0x" + keys[0][-40:],
+                                   keys[1][2:] if bought and int(keys[1], 16) else None,
+                                   *(n[:2] if bought else n[1::-1]), at[log["blockNumber"]]))
             with db.connect(path) as c:  # another process's Reader may have read it first
                 c.executemany("insert into deposits values (?, ?, ?, ?, ?, ?) on conflict do"
                               " nothing", rows)
+                c.executemany("insert into trades values (?, ?, ?, ?, ?, ?, ?, ?, ?) on conflict"
+                              " do nothing", trades)
                 c.execute("insert into chain_read values (?, ?) on conflict (contract) do update"
                           " set block = max(block, excluded.block)", (self.contract, end))
             self.deposits += tuple(ledger.Deposit(*r[3:]) for r in rows)

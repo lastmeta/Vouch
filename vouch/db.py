@@ -176,6 +176,18 @@ create table if not exists deposits (   -- each Deposited log of Vouch.sol read:
     at integer not null,                -- its block's time
     primary key (contract, block, log)
 );
+create table if not exists trades (     -- each Bought and Sold log of Vouch.sol read: VOUCH bought
+    contract text not null,             -- from it for USDC or sold back to it (prime's page)
+    block integer not null,
+    log integer not null,
+    bought integer not null,            -- 1 a buy, 0 a sale
+    address text not null,              -- who bought or sold, lowercase
+    identity text,                      -- the Nostr key a buy deposited for, hex; else null
+    usdc integer not null,              -- micro-USDC spent or paid
+    vouch integer not null,             -- micro-VOUCH gained or sold
+    at integer not null,                -- its block's time
+    primary key (contract, block, log)
+);
 create table if not exists chain_read ( -- the block each contract's logs are read to
     contract text primary key,
     block integer not null
@@ -237,7 +249,7 @@ def init(path: Path):
         c.execute("pragma journal_mode = wal")
         store.upgrade(c)
         had = {name for (name,) in c.execute(
-            "select name from sqlite_master where name in ('nip05', 'hidden')")}
+            "select name from sqlite_master where name in ('nip05', 'hidden', 'trades')")}
         c.executescript(SCHEMA)
         store.reshow(c)
         store.resentence(c)
@@ -245,3 +257,5 @@ def init(path: Path):
             nip05.reclaim(c)
         if "hidden" not in had:
             store.rehide(c)
+        if "trades" not in had:  # each contract's logs read again, its trades with them
+            c.execute("delete from chain_read")

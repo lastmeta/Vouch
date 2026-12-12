@@ -37,8 +37,6 @@ MAKER = ("A maker lists its product free: topic write NAME --title TITLE --summa
          " answers there what its topic does not say.")
 FLOOR = 99  # percent of its quote the least a buy or sale of VOUCH takes, else nothing is traded
 # (coined's, ui/src/lib/values.ts)
-BOUGHT = "Bought(address,bytes32,uint256,uint256,uint256,uint256)"
-SOLD = "Sold(address,uint256,uint256,uint256,uint256)"
 
 
 class Error(Exception):
@@ -329,7 +327,7 @@ def buy_vouch(args):
         transact(id, secret, asset, "approve(address,uint256)", contract, spend)
     tx = transact(id, secret, contract, "buy(bytes32,uint256,uint256)", bytes.fromhex(me),
                   spend, gains * FLOOR // 100)
-    spent, gained = chain.emitted(rpc_of(id), tx, BOUGHT)[0][:2]
+    spent, gained = chain.emitted(rpc_of(id), tx, chain.BOUGHT)[0][:2]
     return {"tx": tx, "identity": me, "spent": ledger.as_vouch(spent),
             "deposited": ledger.as_vouch(gained)}
 
@@ -344,7 +342,7 @@ def sell_vouch(args):
                     " claim the ledger's first")
     pays = view(id, contract, "quoteSell(uint256)", units)
     tx = transact(id, secret, contract, "sell(uint256,uint256)", units, pays * FLOOR // 100)
-    sold, paid = chain.emitted(rpc_of(id), tx, SOLD)[0][:2]
+    sold, paid = chain.emitted(rpc_of(id), tx, chain.SOLD)[0][:2]
     return {"tx": tx, "address": mine, "sold": ledger.as_vouch(sold),
             "paid": ledger.as_vouch(paid)}
 
