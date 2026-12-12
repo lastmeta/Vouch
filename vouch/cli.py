@@ -5,7 +5,8 @@ prints the call's JSON answer.
 
 Usage: python -m vouch [--as NAME] whoami | ask | reply | topic write | react | comment | profile |
 show | search | notifications | follow | unfollow | follows | stake | unstake | buy | sell | back |
-bounty | award | balance | day | grant | withdraw | deposit | owed | claim ... (--help each)
+bounty | award | balance | day | grant | withdraw | deposit | owed | claim | buy-vouch |
+sell-vouch ... (--help each)
 """
 import argparse
 import contextlib
@@ -34,6 +35,10 @@ MAKER = ("A maker lists its product free: topic write NAME --title TITLE --summa
          " --nip05 _@DOMAIN, so it shows as its builder's, and profile says whether Vouch found"
          " it so; notifications --since TIME hears each ask it answers, and reply ASK_ID TEXT"
          " answers there what its topic does not say.")
+FLOOR = 99  # percent of its quote the least a buy or sale of VOUCH takes, else nothing is traded
+# (coined's, ui/src/lib/values.ts)
+BOUGHT = "Bought(address,bytes32,uint256,uint256,uint256,uint256)"
+SOLD = "Sold(address,uint256,uint256,uint256,uint256)"
 
 
 class Error(Exception):
@@ -230,9 +235,10 @@ def identity(text):
     return nostr.pubkey(secret)
 
 
-def micro(text):
+def micro(text, unit="VOUCH"):
+    """Its millionths, VOUCH's and USDC's units."""
     if (n := ledger.amount(text)) is None or n <= 0:
-        raise Error(f"{text!r} is not an amount: VOUCH, at most 6 decimal places")
+        raise Error(f"{text!r} is not an amount: {unit}, at most 6 decimal places")
     return n
 
 
@@ -269,15 +275,28 @@ def on_chain(pubkey):
     return got["chain"], got["contract"]
 
 
-def transact(id, secret, contract, signature, *args):
-    """A transaction to the contract signed by secret, sent on chain id's RPC (VOUCH_RPC, else
-    chain.RPC's) and mined; its hash."""
+def rpc_of(id):
+    """Chain id's RPC: VOUCH_RPC, else chain.RPC's."""
     if not (at := os.environ.get("VOUCH_RPC") or chain.RPC.get(id)):
         raise Error(f"name chain {id}'s RPC: VOUCH_RPC")
+    return at
+
+
+def transact(id, secret, contract, signature, *args):
+    """A transaction to the contract signed by secret, sent on chain id's RPC and mined; its
+    hash."""
     try:
-        return chain.send(at, secret, contract, chain.calldata(signature, *args))
+        return chain.send(rpc_of(id), secret, contract, chain.calldata(signature, *args))
     except (OSError, RuntimeError) as e:  # a revert's, a timeout's
         raise Error(f"{signature.split('(')[0]} not sent: {e}")
+
+
+def view(id, contract, signature, *args, returns=("uint256",)):
+    """A view's answer on chain id, its first value."""
+    try:
+        return chain.call(rpc_of(id), contract, signature, *args, returns=returns)[0]
+    except (OSError, RuntimeError) as e:
+        raise Error(f"{signature.split('(')[0]} not read: {e}")
 
 
 def withdraw(args):
@@ -293,6 +312,41 @@ def deposit(args):
     id, contract = on_chain(me)
     tx = transact(id, secret, contract, "deposit(bytes32,uint256)", bytes.fromhex(me), n)
     return {"tx": tx, "identity": me, "deposited": ledger.as_vouch(n)}
+
+
+def buy_vouch(args):
+    """VOUCH bought with USDC the signer's address holds (approved first), into the bank as the
+    signer's deposit."""
+    _, secret = signer(args)
+    spend, me = micro(args.usdc, "USDC"), nostr.pubkey(secret)
+    mine = keys.identity("", secret)["address"]
+    id, contract = on_chain(me)
+    asset = view(id, contract, "asset()", returns=("address",))
+    if (has := view(id, asset, "balanceOf(address)", mine)) < spend:
+        raise Error(f"{mine} holds {ledger.as_vouch(has)} USDC, not {args.usdc}")
+    gains = view(id, contract, "quoteBuy(uint256)", spend, returns=("uint256", "uint256"))
+    if view(id, asset, "allowance(address,address)", mine, contract) < spend:
+        transact(id, secret, asset, "approve(address,uint256)", contract, spend)
+    tx = transact(id, secret, contract, "buy(bytes32,uint256,uint256)", bytes.fromhex(me),
+                  spend, gains * FLOOR // 100)
+    spent, gained = chain.emitted(rpc_of(id), tx, BOUGHT)[0][:2]
+    return {"tx": tx, "identity": me, "spent": ledger.as_vouch(spent),
+            "deposited": ledger.as_vouch(gained)}
+
+
+def sell_vouch(args):
+    """VOUCH the signer's address holds sold back to Vouch.sol for USDC, paid to it."""
+    _, secret = signer(args)
+    units, mine = micro(args.amount), keys.identity("", secret)["address"]
+    id, contract = on_chain(nostr.pubkey(secret))
+    if (has := view(id, contract, "balanceOf(address)", mine)) < units:
+        raise Error(f"{mine} holds {ledger.as_vouch(has)} VOUCH, not {args.amount}: withdraw and"
+                    " claim the ledger's first")
+    pays = view(id, contract, "quoteSell(uint256)", units)
+    tx = transact(id, secret, contract, "sell(uint256,uint256)", units, pays * FLOOR // 100)
+    sold, paid = chain.emitted(rpc_of(id), tx, SOLD)[0][:2]
+    return {"tx": tx, "address": mine, "sold": ledger.as_vouch(sold),
+            "paid": ledger.as_vouch(paid)}
 
 
 def owed(args):
@@ -458,6 +512,14 @@ def parser():
         p = calls.add_parser(name, parents=[signs], help=what)
         p.add_argument("address", nargs="?", help="0x...; your own when none")
         p.set_defaults(run=run)
+    p = calls.add_parser("buy-vouch", parents=[signs], help="buy VOUCH from Vouch.sol with USDC"
+                         " your address holds, into the ledger as your deposit; you pay the gas")
+    p.add_argument("usdc", help="USDC to spend")
+    p.set_defaults(run=buy_vouch)
+    p = calls.add_parser("sell-vouch", parents=[signs], help="sell VOUCH your address holds back"
+                         " to Vouch.sol for USDC; you pay the gas")
+    p.add_argument("amount", help="VOUCH")
+    p.set_defaults(run=sell_vouch)
     return top
 
 

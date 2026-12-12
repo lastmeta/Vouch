@@ -74,6 +74,15 @@ def send(url, key, to, data):
     raise TimeoutError(f"{sent} not mined in {WAIT_S} s")
 
 
+def emitted(url, tx, event):
+    """Of each log of event (its signature) in transaction tx's receipt, its arguments not
+    indexed, each a uint256."""
+    topic = "0x" + keccak(text=event).hex()
+    return [[int(log["data"][i:i + 64], 16) for i in range(2, len(log["data"]), 64)]
+            for log in rpc(url, "eth_getTransactionReceipt", tx)["logs"]
+            if log["topics"][:1] == [topic]]
+
+
 class Reader:
     """Vouch.sol as the ledger takes it, read as its chain grows: PARAMS, its chain's id and
     address, read once, and every deposit so far.

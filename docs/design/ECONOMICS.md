@@ -31,7 +31,8 @@ what holds money and a fingerprint of the record).
   back to it on Bancor's curve at a reserve ratio of 1/2, price 2R/S (R the USDC held, S the
   supply), which from nothing is Coined's line with no virtual reserve: $100 buys the first 1,000
   VOUCH (prime, 12-12: no cushion). `buy` with an identity puts what it buys straight into the
-  bank as a deposit, the same `Deposited` log. The sale takes no tax, as Coined's takes none. The
+  bank as a deposit, the same `Deposited` log (the CLI's `buy-vouch`; `sell-vouch` sells an
+  address's VOUCH back). The sale takes no tax, as Coined's takes none. The
   publisher mints new VOUCH only within what was burned, so the VOUCH in existence never passes
   what was bought, and a burn raises the price for every holder.
 - **The root**: the publisher posts the ledger's totals so far, VOUCH minted, burned and owed out,

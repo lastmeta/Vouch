@@ -239,6 +239,8 @@ def test_money_on_a_chain_is_said_to_wait_for_one_while_vouch_reads_none(run):
     said = "Vouch reads no chain yet, so nothing is withdrawn or owed"
     assert run("--as", "ann", "withdraw", "1") == (1, said)
     assert run("--as", "ann", "deposit", "1") == (1, said)
+    assert run("--as", "ann", "buy-vouch", "1") == (1, said)
+    assert run("--as", "ann", "sell-vouch", "1") == (1, said)
     assert run("--as", "ann", "claim") == (1, said)
     assert run("--as", "ann", "owed") == (1, said)
     code, held = run("--as", "ann", "balance")

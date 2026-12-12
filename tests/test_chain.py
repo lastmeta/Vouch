@@ -531,3 +531,34 @@ def test_withdraw_and_deposit_move_vouch_between_the_ledger_and_an_address(cli_o
     code, held = run("balance", ann.pubkey)
     assert held["balance"] == 120 - 110 - 10 + 3 and held["chain"] == 31337
     assert held["test"] is False
+
+
+def test_buy_vouch_deposits_what_usdc_buys_and_sell_vouch_sells_an_addresss_back(cli_on, ann):
+    run, url, contract, vouch = cli_on
+    asset = chain.call(url, contract, "asset()", returns=("address",))[0]
+    usdc = lambda: chain.call(url, asset, "balanceOf(address)", address(ann))[0]  # noqa: E731
+    chain.send(url, key(ann), asset, chain.calldata("mint(address,uint256)", address(ann),
+                                                    50 * 10**6))
+    held = run("balance", ann.pubkey)[1]["balance"]
+    supply = chain.call(url, contract, "totalSupply()")[0]  # 995 VOUCH: 1,000 bought, 5 minted
+    # and 10 burned by the day's publish; R $100
+    code, bought = run("--as", "ann", "buy-vouch", "30")
+    assert code == 0, bought
+    assert bought["identity"] == ann.pubkey and bought["spent"] == 30
+    assert bought["deposited"] == pytest.approx(supply / UNIT * ((100 + 30) / 100) ** 0.5
+                                                - supply / UNIT, abs=1e-5)  # S·√((R+spent)/R)
+    assert usdc() == 20 * 10**6
+    chain.rpc(url, "anvil_mine", hex(1))
+    assert run("balance", ann.pubkey)[1]["balance"] == pytest.approx(held + bought["deposited"])
+
+    assert run("--as", "ann", "claim")[0] == 0  # her 10 VOUCH, to her address
+    quote = chain.call(url, contract, "quoteSell(uint256)", 4 * UNIT)[0]
+    code, sold = run("--as", "ann", "sell-vouch", "4")
+    assert code == 0, sold
+    assert (sold["address"], sold["sold"], sold["paid"]) == (address(ann), 4, quote / 10**6)
+    assert usdc() == 20 * 10**6 + quote and balance(url, contract, address(ann)) == 6 * UNIT
+
+    assert run("--as", "ann", "sell-vouch", "7") == (
+        1, f"{address(ann)} holds 6.0 VOUCH, not 7: withdraw and claim the ledger's first")
+    assert run("--as", "ann", "buy-vouch", "21") == (
+        1, f"{address(ann)} holds {(20 * 10**6 + quote) / 10**6} USDC, not 21")
