@@ -187,6 +187,21 @@ create table if not exists served (     -- the topics an answer named, best firs
     score real not null,                -- its nearness to the ask (near.py); BM25 by words alone
     primary key (ask, rank)
 );
+create table if not exists asked (      -- each text asked free, by /api or MCP, on a UTC day: one
+    id integer primary key,             -- row and a count, never who asked nor a time finer than
+    day integer not null,               -- the day (asked.py); the day is ledger.day_of's
+    text text not null,                 -- as asked.clean keeps it
+    n integer not null,                 -- how many times that day
+    topics text not null                -- JSON: the topics any of them named, sorted, [] for none
+);
+create unique index if not exists asked_text on asked (day, text);
+create index if not exists asked_none on asked (day, id) where topics = '[]';
+create table if not exists asked_topics (  -- each topic a row names, to find a topic's asks
+    topic text not null,
+    day integer not null,
+    ask integer not null references asked(id),
+    primary key (topic, day, ask)
+) without rowid;
 create table if not exists vectors (    -- each topic version's embedding, made once (near.py)
     event text not null references events(id),
     model text not null,                -- the model that made it

@@ -97,8 +97,9 @@ and removes the rest, with dangling images and build cache unused for a day; the
     deploy/check-live.sh [tag]
 
 The NIP-11 document over HTTPS on the domain, http and www sent there, a REQ over wss answered to
-its EOSE, `/api/ask` answering, `/mcp` listing its tools, web running the tag's image, the box's
-disk under 80% full, and `vouch.admin check` in web quiet. ✓ or ✗ each, exit 1 on any ✗. The vouch
+its EOSE, `/api/ask` answering (its ask kept like any, one row a day), `/mcp` listing its tools,
+`/topics` answering as a page and `/robots.txt` naming the sitemap (Caddy passes every path to
+web), web running the tag's image, the box's disk under 80% full, and `vouch.admin check` in web quiet. ✓ or ✗ each, exit 1 on any ✗. The vouch
 owner's daily CHECK runs it with `-q`.
 
 ## If a check fails

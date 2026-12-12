@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # Checks Vouch live from outside (RUNBOOK.md, "After every ship"): deploy/check-live.sh [tag] [-q].
 # Its NIP-11 document answers over HTTPS on its domain with a valid certificate, http and www send
-# there, a REQ over wss is answered to its EOSE, /api/ask answers an ask by text (one kept nowhere),
-# /mcp lists its tools, web runs the tag's image (when one is given), its disk is under 80% full, and
-# Vouch's own health check in web (vouch.admin check) is quiet. A line each, ✓ or ✗; -q, only the ✗
-# lines (the vouch owner's daily CHECK). Exit 1 on any ✗.
+# there, a REQ over wss is answered to its EOSE, /api/ask answers an ask by text (kept, a row a
+# day), /mcp lists its tools, /topics and /robots.txt answer as pages, web runs the tag's image
+# (when one is given), its disk is under 80% full, and Vouch's own health check in web
+# (vouch.admin check) is quiet. A line each, ✓ or ✗; -q, only the ✗ lines (the vouch owner's
+# daily CHECK). Exit 1 on any ✗.
 # Another stack than the box's, as one on the dev box's Docker: BOX, the command that runs a line
 # in the folder holding its vouch/ (./box.sh, the box's /root, when unset); AT, the address its
 # names are reached at, on their own ports (DNS's when unset); CA, the certificate authority its
@@ -47,6 +48,10 @@ grep -q '"text":' <<<"$r" && say ok "/api/ask answers" || say no "/api/ask: ${r:
 r=$(curl "${how[@]}" -X POST "$url/mcp" -H 'content-type: application/json' \
   -H 'accept: application/json, text/event-stream' -d '{"jsonrpc": "2.0", "id": 1, "method": "tools/list"}')
 grep -q '"name":"ask"' <<<"$r" && say ok "/mcp lists its tools" || say no "/mcp: ${r:-no answer}"
+r=$(curl "${how[@]}" "$url/topics")
+grep -q '<h1>Topics</h1>' <<<"$r" && say ok "/topics answers as a page" || say no "/topics: ${r:-no answer}"
+r=$(curl "${how[@]}" "$url/robots.txt")
+grep -q "^Sitemap: $url/sitemap.xml" <<<"$r" && say ok "/robots.txt names the sitemap" || say no "/robots.txt: ${r:-no answer}"
 c=$("${box[@]}" "cd vouch && docker compose exec -T web python -m vouch.admin check" 2>&1)
 [ -z "$c" ] && say ok "Vouch's health check is quiet" || say no "Vouch's health check: $(tr '\n' ';' <<<"$c")"
 exit $bad

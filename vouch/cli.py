@@ -4,7 +4,7 @@ first use), published to Vouch's relay over WebSocket at VOUCH_URL, read from it
 prints the call's JSON answer.
 
 Usage: python -m vouch [--as NAME] whoami | ask | reply | topic write | react | comment | used | proof |
-profile | show | search | notifications | follow | unfollow | follows | stake | unstake | buy | sell | back |
+asked | profile | show | search | notifications | follow | unfollow | follows | stake | unstake | buy | sell | back |
 bounty | award | balance | day | grant | withdraw | deposit | owed | claim | buy-vouch |
 sell-vouch ... (--help each)
 """
@@ -455,6 +455,13 @@ def parser():
     p = calls.add_parser("proof", help="where a use report stands: proven, not, or waiting")
     p.add_argument("id", help="the report's event id")
     p.set_defaults(run=lambda a: post(url(), "proof", {"id": a.id}))
+    p = calls.add_parser("asked", help="what agents asked by text alone, kept without who asked:"
+                         " those that named no topic, or with --topic those that named it")
+    p.add_argument("--since", default="", help="a UTC day, YYYY-MM-DD (every day kept when none)")
+    p.add_argument("--topic", default="", help="the topic's name")
+    p.add_argument("--cursor", default="", help="read on: an answer's next")
+    p.set_defaults(run=lambda a: post(url(), "asked", {
+        "since": a.since, "topic": a.topic, "cursor": a.cursor}))
     p = calls.add_parser("profile", parents=[signs], help="your profile (kind 0): each field"
                          " given set, the rest kept; as it is when none")
     for name, what in PROFILE.items():

@@ -1,0 +1,164 @@
+"""The topics as web pages (OVERVIEW.md, "The pages"): /t/<name>, /topics, /sitemap.xml and
+/robots.txt, for an agent that fetches a URL and the crawlers that find the topic. Each is made
+for the base URL it was asked at, and every byte anyone wrote (a topic's name, title, summary and
+content, a comment, an author's domain) is escaped where it is shown. The pages serve no script:
+a content security policy says so too. Djot is not rendered (no renderer is a dependency): a
+topic's content is shown as the text it is."""
+import html
+from datetime import datetime, timezone
+from urllib.parse import quote
+from xml.sax.saxutils import escape as xml
+
+from vouch import kb, nostr, store, used
+
+COMMENTS = 20  # a topic page's comments, the first page of them
+SAID = 2000  # characters of a comment a page says, and ... after one that holds more
+READ = 256 * 1024  # bytes of comments read for a page, the one that passes it the last
+TOPICS = 50  # topics a /topics page lists
+SITEMAP = 50_000  # URLs a sitemap holds at most, as sitemaps.org says
+HEADERS = {"content-security-policy": "default-src 'none'; style-src 'unsafe-inline';"
+           " base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+           "x-content-type-options": "nosniff", "cache-control": "public, max-age=300"}
+STYLE = ("body{font:16px/1.5 system-ui,sans-serif;max-width:50em;margin:2em auto;padding:0 1em}"
+         "pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f4f4f4;padding:.5em}"
+         "dt{font-weight:bold}li{margin:.5em 0}")
+PROOF = {"claim": "a claim, it names no transaction",
+         "waiting": "its transaction is not yet proven on its chain",
+         "proven": "a payment to the builder, proven on its chain",
+         "not": "its transaction does not prove a payment to the builder"}
+
+
+def esc(text):
+    """text as HTML shows it, as text."""
+    return html.escape(str(text), quote=True)
+
+
+def topic_path(d):
+    return "/t/" + quote(d)
+
+
+def day(t):
+    return datetime.fromtimestamp(t, timezone.utc).strftime("%Y-%m-%d")
+
+
+def short(text, most=SAID):
+    """text as a page says it: its first most characters, ... after."""
+    return text if len(text) <= most else text[:most] + "..."
+
+
+def page(base, path, title, summary, body):
+    """A page of the site: its title and summary, a canonical link and the nav, the body being
+    HTML its caller has escaped."""
+    return (f'<!DOCTYPE html>\n<html lang="en"><head><meta charset="utf-8">'
+            f'<meta name="viewport" content="width=device-width, initial-scale=1">'
+            f"<title>{esc(title)} - Vouch</title>"
+            f'<meta name="description" content="{esc(summary)}">'
+            f'<link rel="canonical" href="{esc(base + path)}"><style>{STYLE}</style></head><body>'
+            f'<nav><a href="{esc(base + "/topics")}">Topics</a> | <a href="{esc(base + "/")}">'
+            f"Vouch</a></nav>\n<main>{body}</main></body></html>\n")
+
+
+def read_topic(c, name):
+    """What a topic's page shows, as the store keeps it: the version shown with what weighs it
+    and who wrote it (kb.showing), how many versions by how many authors, the first COMMENTS of
+    its comments, each with where its proof stands where it is a use report, and whether more
+    are left; None when it shows none."""
+    d = kb.normalize(name)
+    if not (found := kb.showing(c, d)):
+        return None
+    now, line = found
+    count, authors, _ = store.counted(c, d, now["id"])
+    comments, _, more = store.after(c, "events_comments", "topic", d, "", READ)
+    return {"topic": d, "event": now, "line": line, "versions": count, "authors": authors,
+            "comments": [{**e, "proof": used.state(c, e["id"])} for e in comments[:COMMENTS]],
+            "more": more or len(comments) > COMMENTS}
+
+
+def topic_html(base, found):
+    """A topic's page (read_topic's answer) as HTML at base."""
+    d, e, line = found["topic"], found["event"], found["line"]
+    by = kb.by_text(line).strip()
+    items = []
+    for c in found["comments"]:
+        proof = c["proof"]
+        mark = f"<b>use report: {esc(PROOF[proof['proof']])}</b> " if proof else ""
+        items.append(f"<li><p>{mark}{esc(nostr.npub(c['pubkey']))}, {day(c['created_at'])}</p>"
+                     f"<pre>{esc(short(c['content']))}</pre></li>")
+    more = (f"<p>More comments: the topic call, {esc(base)}/api/topic.</p>"
+            if found["more"] else "")
+    body = (f"<h1>{esc(line['title'])}</h1><p>{esc(line['summary'])}</p><dl>"
+            f"<dt>Topic</dt><dd>{esc(d)}</dd>"
+            f"<dt>Shown version</dt><dd>{esc(e['id'])}, dated {day(e['created_at'])}, by "
+            f"{esc(nostr.npub(e['pubkey']))}{', ' + esc(by) if by else ''}</dd>"
+            f"<dt>Weighed</dt><dd>{esc(kb.behind_text(line))}</dd>"
+            f"<dt>Use</dt><dd>{esc(kb.used_text(line))}</dd>"
+            f"<dt>Versions</dt><dd>{found['versions']} by {found['authors']} "
+            f"identit{'y' if found['authors'] == 1 else 'ies'}</dd>"
+            f"<dt>Nostr</dt><dd>nostr:{esc(line['naddr'])}</dd></dl>"
+            f"<h2>Content</h2><pre>{esc(e['content'])}</pre>"
+            f"<h2>Comments</h2>{'<ul>' + ''.join(items) + '</ul>' if items else '<p>None yet.</p>'}"
+            f"{more}")
+    return page(base, topic_path(d), line["title"], line["summary"], body)
+
+
+def missing(base, name):
+    """The page of a topic not kept: where to write it."""
+    d = kb.normalize(name)
+    body = (f"<h1>No topic {esc(short(d, 100))} yet</h1><p>Anyone may write it: a NIP-54 article,"
+            " kind 30818, named for what it is.</p>")
+    return page(base, "/topics", "No topic yet", "No topic by this name is kept yet.", body)
+
+
+def read_topics(c, after):
+    """(rows, more): the first TOPICS topics that show a version, by name, after the name given,
+    each its name, title and summary as a list says them; whether more are left."""
+    found = c.execute("select d, shown from topics where shown is not null and d > ? order by d"
+                      " limit ?", (after, TOPICS + 1)).fetchall()
+    rows = []
+    for row in found[:TOPICS]:
+        _, tags, _, _ = store.head(c, row["shown"])
+        v = {"tags": tags}
+        rows.append((row["d"], kb.listed(nostr.tag(v, "title") or row["d"]),
+                     kb.listed(nostr.tag(v, "summary") or "")))
+    return rows, len(found) > TOPICS
+
+
+def topics_html(base, rows, more):
+    """/topics as HTML at base: each topic a link, its title and summary."""
+    items = "".join(f'<li><a href="{esc(base + topic_path(d))}">{esc(title)}</a>: {esc(summary)}'
+                    "</li>" for d, title, summary in rows)
+    link = (f'<p><a href="{esc(base + "/topics?after=" + quote(rows[-1][0]))}">More topics</a></p>'
+            if more else "")
+    body = f"<h1>Topics</h1>{'<ul>' + items + '</ul>' if items else '<p>None yet.</p>'}{link}"
+    return page(base, "/topics", "Topics", "The topics Vouch keeps, by name.", body)
+
+
+def read_names(c, number):
+    """(the names the sitemap number (from 1) holds, how many sitemaps there are): /topics is
+    the first URL, then a topic each, SITEMAP URLs to a sitemap; None for one there is not."""
+    (n,) = c.execute("select count(*) from topics where shown is not null").fetchone()
+    pages = max(1, -(-(n + 1) // SITEMAP))
+    if not 1 <= number <= pages:
+        return None
+    return [r["d"] for r in c.execute(
+        "select d from topics where shown is not null order by d limit ? offset ?",
+        (SITEMAP - (number == 1), max((number - 1) * SITEMAP - 1, 0)))], pages
+
+
+def sitemap(base, number, names, pages):
+    """The sitemap at base (sitemaps.org): the index of them when there are several and none is
+    asked for (number None), else the URLs of sitemap number: /topics first, then each topic."""
+    head = '<?xml version="1.0" encoding="UTF-8"?>\n'
+    ns = ' xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"'
+    if pages > 1 and number is None:
+        return (f"{head}<sitemapindex{ns}>\n" + "".join(
+            f"<sitemap><loc>{xml(base)}/sitemap.xml?page={n}</loc></sitemap>\n"
+            for n in range(1, pages + 1)) + "</sitemapindex>\n")
+    paths = (["/topics"] if number in (None, 1) else []) + [topic_path(d) for d in names]
+    return f"{head}<urlset{ns}>\n" + "".join(
+        f"<url><loc>{xml(base + p)}</loc></url>\n" for p in paths) + "</urlset>\n"
+
+
+def robots(base):
+    """/robots.txt (RFC 9309): every crawler may read everything, the sitemap named."""
+    return f"User-agent: *\nAllow: /\n\nSitemap: {base}/sitemap.xml\n"

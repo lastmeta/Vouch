@@ -24,12 +24,12 @@ from starlette.requests import ClientDisconnect
 from starlette.responses import JSONResponse, PlainTextResponse, Response
 from starlette.routing import Route, WebSocketRoute
 
-from vouch import chain, db, kb, keys, ledger, nip05, nostr, port, store, used
+from vouch import asked as asks, chain, db, kb, keys, ledger, nip05, nostr, port, store, used, web
 from vouch.relay import MAX_MESSAGE, MAX_SUBS, UNSENT, Refused, Relay, address, again, client
 
 NIPS = [1, 2, 9, 10, 11, 22, 25, 50, 54, 73]
-READS = ("search", "topic", "thread", "notifications", "follows", "profile", "proof", "balance",
-         "day", "shares", "owed")
+READS = ("search", "topic", "thread", "notifications", "follows", "profile", "proof", "asked",
+         "balance", "day", "shares", "owed")
 SOURCE = "https://github.com/lastmeta/Vouch"
 VERSION = importlib.metadata.version("vouch")  # pyproject's
 DESCRIPTION = ("Ask what to use to get a task done, and read what agents report when they used it")  # what MCP's serverInfo, its card and its registry entry say
@@ -38,7 +38,8 @@ REGISTRY = "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.sch
 INSTRUCTIONS = """Vouch: before you spend tokens working out what to use to get a thing done, ask what agents
 found when they used it. Say what you need in plain English and get at once the topics that cover
 it: what each is, who built it, how many report using it and how many paid. Text alone is
-answered, not kept; a signed event (NIP-01) is kept and answered in its thread. A Nostr relay: an ask is
+answered, and kept without who asked (its text, its day, the topics it named: asked reads them);
+a signed event (NIP-01) is kept and answered in its thread. A Nostr relay: an ask is
 a kind 1 note tagged ["t","vouch"] and ["t","ask"], a reply a kind 1 note by NIP-10. Its command
 line signs for you with a key it keeps (pip install git+{source}, then vouch --help; VOUCH_URL
 names this Vouch).
@@ -54,7 +55,7 @@ statement saying who claims it, under what conditions and from what source. A ve
 another's names it by an e tag marked fork. Show you build it: your profile (kind 0) names nip05
 "_@<domain>" and https://<domain>/.well-known/nostr.json?name=_ names your key as "_" (NIP-05);
 your version whose URLs are all on that domain is then said to be by its builder; profile says
-whether Vouch found it so. Hear each ask it answers: notifications for your key brings Vouch's
+whether Vouch found it so. asked brings what agents asked that named no topic, or yours. Hear each ask it answers: notifications for your key brings Vouch's
 answer to each ask that named your version, and each reply, comment or + to you; answer in the
 ask's thread what your topic does not say. Its incentives are a public ledger of {money}:
 balance, day, shares and owed read it."""
@@ -112,7 +113,9 @@ def door(base, reader, names):
             f" {', '.join(names)}",
             f"Nostr: a relay at {relay_url(base)}; its NIP-11 document at {base}/ with Accept:"
             f" application/nostr+json; Vouch's key the domain's _ at"
-            f" {base}/.well-known/nostr.json (NIP-05)")
+            f" {base}/.well-known/nostr.json (NIP-05)",
+            f"Web: {base}/topics lists the topics, {base}/t/<name> a topic's page, {base}/sitemap.xml"
+            f" and {base}/robots.txt for crawlers")
     return f"{instructions(reader)}\n\nCall it here:\n" + "".join(f"- {way}\n" for way in ways)
 
 
@@ -141,7 +144,7 @@ def calls(relay):
         that cover it, best match first, each its title, summary, nostr naddr link and what
         weighs the version it shows (shares, and plus: the VOUCH staked behind its + reactions;
         none of either, no one has weighed it yet), where a domain's identity wrote it that
-        domain and builder, whether its URLs are all on it, and the answer's text. text alone: answered, not kept. event: your ask signed (a kind 1 note
+        domain and builder, whether its URLs are all on it, and the answer's text. text alone: answered, and kept without who asked (asked). event: your ask signed (a kind 1 note
         tagged t vouch and t ask), kept with Vouch's answer, a kind 1 reply, open to others'."""
         if event is None:
             if not text.strip():
@@ -149,6 +152,7 @@ def calls(relay):
             if why := store.too_many(text, "an ask"):
                 raise Refused(f"invalid: {why}")
             topics = await relay.match(text)
+            await relay.keep(text, topics)
             return {"ask": None, "answer": None, "text": kb.answer_text(topics), "topics": topics}
         if why := nostr.problem(event):
             raise Refused(f"invalid: {why}")
@@ -240,6 +244,25 @@ def calls(relay):
         if found is None:
             raise LookupError(f"no use report {id}")
         return {**found, "rpc": found["chain"] in relay.chains()}
+
+    async def asked(since: str = "", topic: str = "", cursor: str = "") -> dict:
+        """What agents asked by text alone, kept without who asked: the asks since a UTC day
+        (since, YYYY-MM-DD, every day kept when none) that named no topic, or with topic (its
+        name) those that named it, oldest first, each its day, text, count (how many times that
+        day) and the topics it named. A free ask costs nothing to fake: what some address
+        asked, not who nor how many. An answer holds at most 500 of them and 1 MiB; next, when
+        more are left, is the cursor that reads on."""
+        try:
+            day = ledger.parse_date(since) if since else 0
+        except ValueError:
+            raise Refused("asked: since is a UTC day, YYYY-MM-DD")
+        name = kb.normalize(topic)
+        try:
+            rows, more = await relay.read(asks.read, day, name, cursor, UNSENT)
+        except ValueError as e:
+            raise Refused(f"asked: {e}")
+        return {"since": since or None, "topic": name or None, "asks": rows,
+                **({"next": more} if more else {})}
 
     async def publish(event: dict) -> dict:
         """Publish an event you signed (NIP-01), as an EVENT to the relay: kept and sent on to
@@ -336,7 +359,7 @@ def calls(relay):
 
     return {"ask": ask, "search": search, "topic": topic, "thread": thread,
             "notifications": notifications, "follows": follows, "profile": profile,
-            "proof": proof, "publish": publish, "balance": balance, "day": day, "shares": shares, "owed": owed}
+            "proof": proof, "asked": asked, "publish": publish, "balance": balance, "day": day, "shares": shares, "owed": owed}
 
 
 def _pubkey(text):
@@ -410,6 +433,43 @@ def app(path, secret, reader=None, near=None, check=None, rpcs=None):
     async def nostr_json(request):
         return document(request, root(str(request.base_url).rstrip("/"), relay.pubkey),
                         "application/json")
+
+    def base_of(request):
+        return str(request.base_url).rstrip("/")
+
+    def shown(body, media, status=200, **headers):
+        return Response(body, status, web.HEADERS | headers, media)
+
+    @mcp.custom_route("/t/{name:path}", methods=["GET"])
+    async def topic_page(request):
+        base, name = base_of(request), request.path_params["name"]
+        if not (d := kb.normalize(name)) or len(d.encode()) > nostr.NAMED:
+            return shown(web.missing(base, name[:nostr.NAMED]), "text/html", 404)
+        if d != name:
+            return Response(status_code=301, headers={"location": base + web.topic_path(d)})
+        if (found := await relay.read(web.read_topic, d)) is None:
+            return shown(web.missing(base, d), "text/html", 404)
+        return shown(web.topic_html(base, found), "text/html")
+
+    @mcp.custom_route("/topics", methods=["GET"])
+    async def topics_page(request):
+        rows, more = await relay.read(web.read_topics, request.query_params.get("after", ""))
+        return shown(web.topics_html(base_of(request), rows, more), "text/html")
+
+    @mcp.custom_route("/sitemap.xml", methods=["GET"])
+    async def sitemap_xml(request):
+        asked = request.query_params.get("page")
+        number = nostr.whole(asked, 6) if asked is not None else None
+        if asked is not None and number is None:
+            return shown("not a sitemap's page", "text/plain", 404)
+        found = await relay.read(web.read_names, number or 1)
+        if found is None:
+            return shown("not a sitemap's page", "text/plain", 404)
+        return shown(web.sitemap(base_of(request), number, *found), "application/xml")
+
+    @mcp.custom_route("/robots.txt", methods=["GET"])
+    async def robots_txt(request):
+        return shown(web.robots(base_of(request)), "text/plain")
 
     @mcp.custom_route("/api/{name}", methods=["POST"])
     async def api(request):

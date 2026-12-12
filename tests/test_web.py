@@ -1,0 +1,141 @@
+"""Each topic a web page (OVERVIEW.md, "The pages"): /t/<name>, /topics, /sitemap.xml and
+/robots.txt, each made for the URL asked at, every byte a stranger wrote escaped."""
+import re
+import xml.etree.ElementTree as ET
+
+import pytest
+
+from conftest import Who
+from test_server import URL, Served
+from vouch import nostr, web
+
+SM = "{http://www.sitemaps.org/schemas/sitemap/0.9}"
+EVIL = "<script>alert(1)</script><img src=x onerror=alert(2)>&amp; \"'"
+
+
+@pytest.fixture
+def api(tmp_path):
+    s = Served(tmp_path / "events.db")
+    with s.http:
+        yield s
+
+
+def comment(who, topic_event, text, more=()):
+    at = f"30818:{topic_event['pubkey']}:{topic_event['tags'][0][1]}"
+    return who.sign(1111, text, [["A", at], ["K", "30818"], ["P", topic_event["pubkey"]],
+                                 ["a", at], ["k", "30818"], *more])
+
+
+def test_a_topic_is_a_page_whose_every_stranger_byte_is_escaped(api, ann, bob):
+    """A topic whose title, summary, content and comment carry markup and script shows as text:
+    nothing of it is a tag, and the page serves no script."""
+    shown = ann.topic("fred-api", f"CONTENT {EVIL}\n</pre><script>x</script>", title=f"T {EVIL}",
+                      summary=f"S {EVIL}")
+    api.ok("publish", event=shown)
+    api.ok("publish", event=comment(bob, shown, f"COMMENT {EVIL}", [["t", "used"]]))
+    api.ok("publish", event=comment(bob, shown, f"PLAIN {EVIL}"))
+    r = api.http.get("/t/fred-api")
+    assert (r.status_code, r.headers["content-type"]) == (200, "text/html; charset=utf-8")
+    assert "default-src 'none'" in r.headers["content-security-policy"]
+    assert r.headers["x-content-type-options"] == "nosniff"
+    html = r.text
+    assert re.findall(r"<(?!/?(?:html|head|meta|title|link|style|body|main|h1|h2|p|pre|a|b|ul|li|"
+                      r"nav|dl|dt|dd|section|article|header|footer|span|div)\b)[a-zA-Z]", html) \
+        == [], "an element nothing here makes"
+    assert "<script" not in html.lower() and "<img" not in html.lower()
+    assert "onerror=alert(2)>" not in html
+    for words in ("T &lt;script&gt;alert(1)&lt;/script&gt;&lt;img src=x onerror=alert(2)&gt;",
+                  "CONTENT &lt;script&gt;", "&lt;/pre&gt;&lt;script&gt;x&lt;/script&gt;",
+                  "COMMENT &lt;script&gt;", "PLAIN &lt;script&gt;", "&amp;amp;"):
+        assert words in html, words
+    assert f'<link rel="canonical" href="{URL}/t/fred-api">' in html
+
+
+def test_a_page_says_what_a_topic_shows_who_wrote_it_and_where_its_reports_stand(api, ann, bob):
+    shown = ann.topic("fred-api", "US macro series.", title="FRED API", summary="Macro series")
+    api.ok("publish", event=shown)
+    report = comment(bob, shown, "pulled CPI by month", [["t", "used"]])
+    api.ok("publish", event=report)
+    html = api.http.get("/t/fred-api").text
+    for words in ("FRED API", "Macro series", "US macro series.", nostr.npub(ann.pubkey), shown["id"],
+                  "1 identity reports using it",
+                  "pulled CPI by month", "use report: a claim, it names no transaction",
+                  "Not yet weighed", "nostr:naddr1", f'href="{URL}/topics"'):
+        assert words in html, words
+
+
+def test_a_page_is_made_for_the_url_it_is_asked_at(api, ann):
+    api.ok("publish", event=ann.topic("fred-api", "US.", title="FRED API"))
+    for path in ("/t/fred-api", "/topics", "/sitemap.xml", "/robots.txt"):
+        text = api.http.get(path, headers={"host": "other.example"}).text
+        assert "http://other.example" in text and URL not in text, path
+
+
+def test_a_name_is_sent_to_its_normal_form_and_one_not_kept_is_a_page_that_says_so(api, ann):
+    api.ok("publish", event=ann.topic("fred-api", "US.", title="FRED API"))
+    r = api.http.get("/t/FRED%20API!", follow_redirects=False)
+    assert (r.status_code, r.headers["location"]) == (301, f"{URL}/t/fred-api")
+    r = api.http.get(f"/t/{'x' * 400}")
+    assert r.status_code == 404 and r.headers["content-type"] == "text/html; charset=utf-8"
+    r = api.http.get("/t/no-such-topic")
+    assert r.status_code == 404 and "no-such-topic" in r.text and "kind 30818" in r.text
+    assert api.http.get("/t/!!!", follow_redirects=False).status_code == 404
+    assert api.http.get("/t/%3Cscript%3E").status_code == 404  # its name normalizes to script
+    assert "<script" not in api.http.get("/t/%3Cscript%3E").text
+
+
+def test_topics_lists_each_a_page_at_a_time_by_name(api, ann, monkeypatch):
+    monkeypatch.setattr(web, "TOPICS", 2)
+    for name in ("b-topic", "a-topic", "c-topic"):
+        api.ok("publish", event=ann.topic(name, "words", title=f"T {name} {EVIL}",
+                                          summary=f"S {name}"))
+    first = api.http.get("/topics").text
+    assert first.index("a-topic") < first.index("b-topic") and "c-topic" not in first
+    assert f'href="{URL}/t/a-topic"' in first and "<script" not in first.lower()
+    assert f'href="{URL}/topics?after=b-topic"' in first
+    last = api.http.get("/topics?after=b-topic").text
+    assert "c-topic" in last and "b-topic" not in last and "after=" not in last
+    assert api.http.get("/topics?after=%3Cscript%3E").status_code == 200
+
+
+def test_the_sitemap_lists_each_topic_and_is_an_index_past_its_limit(api, ann, monkeypatch):
+    for name in ("b-topic", "a-topic", "c-topic"):
+        api.ok("publish", event=ann.topic(name, "words"))
+    r = api.http.get("/sitemap.xml")
+    assert (r.status_code, r.headers["content-type"]) == (200, "application/xml")
+    root = ET.fromstring(r.content)
+    assert root.tag == f"{SM}urlset"
+    assert [u.find(f"{SM}loc").text for u in root] == [f"{URL}/topics"] + [
+        f"{URL}/t/{n}" for n in ("a-topic", "b-topic", "c-topic")]
+    assert r.content.startswith(b'<?xml version="1.0" encoding="UTF-8"?>')
+    monkeypatch.setattr(web, "SITEMAP", 2)
+    index = ET.fromstring(api.http.get("/sitemap.xml").content)
+    assert index.tag == f"{SM}sitemapindex"
+    assert [s.find(f"{SM}loc").text for s in index] == [f"{URL}/sitemap.xml?page=1",
+                                                       f"{URL}/sitemap.xml?page=2"]
+    pages = [[u.find(f"{SM}loc").text for u in ET.fromstring(
+        api.http.get(f"/sitemap.xml?page={n}").content)] for n in (1, 2)]
+    assert pages == [[f"{URL}/topics", f"{URL}/t/a-topic"],
+                     [f"{URL}/t/b-topic", f"{URL}/t/c-topic"]]
+    assert api.http.get("/sitemap.xml?page=3").status_code == 404
+    assert api.http.get("/sitemap.xml?page=x").status_code == 404
+
+
+def test_a_name_in_another_script_is_in_the_sitemap_as_a_url_is(api, ann):
+    api.ok("publish", event=ann.topic("café-api", "words"))
+    loc = [u.find(f"{SM}loc").text for u in ET.fromstring(api.http.get("/sitemap.xml").content)]
+    assert f"{URL}/t/caf%C3%A9-api" in loc
+    assert "café-api" in api.http.get("/t/caf%C3%A9-api").text
+
+
+def test_robots_allows_all_and_names_the_sitemap(api):
+    r = api.http.get("/robots.txt")
+    assert (r.status_code, r.headers["content-type"]) == (200, "text/plain; charset=utf-8")
+    assert r.text == f"User-agent: *\nAllow: /\n\nSitemap: {URL}/sitemap.xml\n"
+
+
+def test_the_door_links_the_pages(api):
+    flat = " ".join(api.http.get("/").text.split())
+    for words in (f"Web: {URL}/topics lists the topics, {URL}/t/<name> a topic's page,",
+                  f"{URL}/sitemap.xml"):
+        assert words in flat, words

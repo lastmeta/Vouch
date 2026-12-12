@@ -18,6 +18,7 @@ import functools
 import ipaddress
 import json
 import math
+import sqlite3
 import threading
 import time
 
@@ -26,7 +27,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.responses import JSONResponse
 from starlette.websockets import WebSocketDisconnect
 
-from vouch import chain, db, kb, ledger, nip05, nostr, store, used
+from vouch import asked, chain, db, kb, ledger, nip05, nostr, store, used
 
 MAX_SUBS = 20  # subscriptions a connection holds at once
 MAX_FILTERS = 10  # filters a REQ holds
@@ -405,6 +406,24 @@ class Relay:
         holds no write."""
         with db.connect(self.path) as c:
             return kb.match(c, text, self.near and self.near.named)
+
+    async def keep(self, text, topics):
+        """An ask by text alone kept as the relay's own record (asked.keep), without who asked,
+        on a thread: whether it was. One that cannot be kept is answered all the same, so
+        nothing here raises."""
+        try:
+            return bool(await anyio.to_thread.run_sync(
+                self._keep, client.get(), text, [t["topic"] for t in topics], time.time()))
+        except (sqlite3.Error, OSError):  # a full disk or a store held past its timeout
+            return False
+
+    def _keep(self, who, text, names, now):
+        """Whether the ask was kept, a row new to the relay taking one of who's events and being
+        kept only while the relay's growth bucket holds more than RESERVE, a free key's (refuse)."""
+        def room():
+            return not self.growth.lacks(ALL, RESERVE + 1) and not self.writes.take(who)
+        with self.write() as c:
+            return asked.keep(c, text, names, now, room) is not None
 
     @contextlib.asynccontextmanager
     async def weighing(self):

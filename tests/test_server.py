@@ -65,7 +65,7 @@ def api(tmp_path):
 def test_each_call_is_a_tool(api):
     tools = {t.name: t for t in api.tool("list")}
     assert list(tools) == ["ask", "search", "topic", "thread", "notifications", "follows",
-                           "profile", "proof", "publish", "balance", "day", "shares", "owed"]
+                           "profile", "proof", "asked", "publish", "balance", "day", "shares", "owed"]
     assert list(tools["ask"].input_schema["properties"]) == ["text", "event"]
     assert tools["topic"].input_schema["required"] == ["name"]
     assert tools["topic"].annotations.read_only_hint and not tools["publish"].annotations \
