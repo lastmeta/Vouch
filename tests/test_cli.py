@@ -327,7 +327,7 @@ def test_pip_installs_the_cli_anywhere_with_only_what_it_imports_and_the_relay_b
     assert importing(cli, "vouch.cli") == []
     assert importing(cli, "vouch.server") == ["ModuleNotFoundError: No module named 'mcp'"]
     server = needs(project["dependencies"] + project["optional-dependencies"]["server"])
-    assert importing(server, "vouch.server", "vouch.near", "vouch.admin") == []
+    assert importing(server, "vouch.server", "vouch.admin") == []
 
 
 def test_a_builder_names_where_it_is_paid_and_a_user_reports_its_use_with_the_payment(

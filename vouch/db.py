@@ -204,11 +204,11 @@ create table if not exists answered (   -- each ask and Vouch's answer to it, wh
     answer text not null references events(id)
 );
 create table if not exists served (     -- the topics an answer named, best first, with
-    ask text not null references events(id),  -- their nearness (kb.answer_of)
+    ask text not null references events(id),  -- their score (kb.answer_of)
     rank integer not null,              -- 1: the best match
     topic text not null,                -- its d
     version text not null references events(id),  -- the version shown then
-    score real not null,                -- its nearness to the ask (near.py); BM25 by words alone
+    score real not null,                -- its BM25F score for the ask
     primary key (ask, rank)
 );
 create table if not exists asked (      -- each text asked free, by /api or MCP, on a UTC day: one
@@ -226,15 +226,6 @@ create table if not exists asked_topics (  -- each topic a row names, to find a 
     ask integer not null references asked(id),
     primary key (topic, day, ask)
 ) without rowid;
-create table if not exists vectors (    -- each topic version's embedding, made once (near.py)
-    event text not null references events(id),
-    model text not null,                -- the model that made it
-    vector blob not null,               -- float32s, unit length
-    primary key (event, model)
-);
-create table if not exists unweighed (  -- each version a topic shows that waits for its vector,
-    event text primary key references events(id)  -- the longest waiting first (near.waiting)
-);
 create table if not exists deposits (   -- each Deposited log of Vouch.sol read: VOUCH in
     contract text not null,             -- its address, lowercase
     block integer not null,
@@ -322,6 +313,8 @@ def init(path: Path):
         had = {name for (name,) in c.execute(
             "select name from sqlite_master where name in ('nip05', 'hidden', 'trades', 'used', 'proved')")}
         c.executescript(SCHEMA)
+        for gone in ("vectors", "unweighed"):  # the match by meaning, gone
+            c.execute(f"drop table if exists {gone}")
         store.reshow(c)
         store.resentence(c)
         if "nip05" not in had:

@@ -5,7 +5,7 @@
 # check fails"), as services.sh backs up before each deploy on the dev box; with none, what ran is
 # put back and started again, so .env names what runs. Then the stack up as the folder's files say,
 # Caddy reloaded on the Caddyfile (compose leaves a running Caddy on the file it read; a bad one
-# keeps the last and says why), the relay waited for (its model loaded, its NIP-11 document
+# keeps the last and says why), the relay waited for (its NIP-11 document
 # answered), then what earlier ships left goes (RUNBOOK.md, "Ship"). ship.sh and rollback.sh end
 # with it. SHARED=1 on a Docker others use too, the dev box's (RUNBOOK.md, "On this box first"):
 # only vouch-web's own images go, no other's dangling image or build cache.

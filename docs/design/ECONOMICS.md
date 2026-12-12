@@ -113,7 +113,7 @@ author's other key, its stake behind the reply's `+`, would take half of every b
 stake does two things: it weighs its identity's `+` on the version a topic no share backs
 shows ([OVERVIEW.md](OVERVIEW.md), "The knowledge base"), where a key with none weighs
 nothing, and it gives its identity its share of what the relay keeps for stakes, its reserve
-and one line more of the asks' turn (OVERVIEW.md, "What the relay takes").
+(OVERVIEW.md, "What the relay takes").
 
 ## Trials
 

@@ -50,3 +50,24 @@ premise, design and implementation".
 So: Vouch is a marketing index. A builder lists what works, and the conversation is evidence of
 use, the proof of which prime asked for on 12-07 ("How in the hell are we going to know if the
 person that claimed to test the thing was actually testing the thing?").
+
+## 2026-12-12, 16:14: a registry first
+
+Prime corrected the design again: "This is search for llm's. ... I need a registry where I can put
+my system or product up because now people can make products and systems exponentially fast okay
+and people don't want to make the same system over and over again. So it's a registry for that
+okay? And then if somebody says I'm about to make this system I should check the registry to see if
+it's already there. They need to be able to look for things in terms of what it does and how it
+works so that they can see if it already exists. Okay, that's the point of vouch. That's the whole
+point. Everything else beyond this registry and lookup ability is ancillary. ... asks should be as
+lightweight as possible, which means it's search ... we're not going to support millions of queries
+with us having to perform inference fine for them. That's not going to happen. ... It's a registry
+first and foremost."
+
+At 16:15, the same change: "It's like Wikipedia okay that you can search and find ... It's got to
+be able to be backwards searchable so if I don't have the name of it but I do have the concept
+I've got to be able to search that and find the products that fit that concept okay".
+
+So: Vouch is a registry of systems and products, looked up by what each does and how it works,
+never by its name alone; an ask is a search the index alone answers, no model run by the relay;
+the conversation, use reports, trials and VOUCH are ancillary and feed the registry.

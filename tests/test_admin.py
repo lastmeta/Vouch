@@ -194,7 +194,7 @@ def test_the_cli_check_prints_each_problem_or_nothing(index, monkeypatch, capsys
 def test_vouch_serves_this_box_on_its_port_and_answers_says_so(tmp_path, monkeypatch):
     """python -m vouch.server, as services.sh starts it: on 127.0.0.1 at VOUCH_PORT, the events
     at VOUCH_DB made as it starts, Vouch's key the environment's or else the key file's, the
-    match's model loaded from this box's folder before it serves (seconds); answers is a REQ over
+    answers is a REQ over
     WebSocket answered to its EOSE. With no key it refuses to start, saying so, where it made
     one in the key file: answers signed by a key made there are signed by someone not Vouch."""
     with socket.socket() as s, socket.socket() as o:

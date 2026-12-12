@@ -15,12 +15,11 @@ import types
 import urllib.error
 import urllib.request
 
-import numpy as np
 import pytest
 from starlette.testclient import TestClient
 from websockets.exceptions import ConnectionClosed, InvalidStatus
 
-from vouch import db, kb, ledger, near, nostr, relay, server, store
+from vouch import db, kb, ledger, nostr, relay, server, store
 from conftest import VOUCH, Served, Who, stored
 
 
@@ -532,11 +531,8 @@ def test_an_identity_with_a_stake_has_its_stakes_share_of_the_reserve_wherever_i
 def test_the_relays_bucket_is_charged_what_the_stores_file_grew_by(grown, tmp_path, monkeypatch,
                                                                     ann, bob):
     """The relay's bucket is charged the file's growth as the relay's one write lock is given
-    back, whatever was written under it: an event, Vouch's answer kept with an ask, and the
-    vector made of a version a topic shows, where nothing counted any of them."""
-    monkeypatch.setattr(near, "embed", lambda text, ask=False: np.full(  # 30 KB a vector
-        7_500, 7_500 ** -0.5, np.float32))
-    served = relay.Relay(tmp_path / "events.db", VOUCH.secret, near=near)
+    back, whatever was written under it: an event and Vouch's answer kept with an ask."""
+    served = relay.Relay(tmp_path / "events.db", VOUCH.secret)
     began, grew = file(served.path), []
 
     def charged():
@@ -546,84 +542,9 @@ def test_the_relays_bucket_is_charged_what_the_stores_file_grew_by(grown, tmp_pa
     assert charged() and grew == [0]
     topic = ann.topic("fred", "FRED macro rates series " + "x " * 5000)
     assert asyncio.run(served.publish(topic)) == (True, "") and charged()
-    asyncio.run(served.weigh())
-    assert charged() and grew[2] - grew[1] > 28_000  # its vector
     assert [t["version"] for t in asyncio.run(served.match("FRED macro rates"))] == [topic["id"]]
     ask = bob.ask("which FRED series for macro rates?" + " please" * 3000)
-    assert asyncio.run(served.publish(ask)) == (True, "") and charged() and grew[3] > grew[2]
-
-
-def counted(monkeypatch):
-    """The model's stand-in, near.embed: the same vector of every text, so each version an ask
-    weighs is named; what it was asked to embed, in order, each "ask" or "version"."""
-    made = []
-
-    def embed(text, ask=False):
-        made.append("ask" if ask else "version")
-        return np.full(4, 0.5, np.float32)
-    monkeypatch.setattr(near, "embed", embed)
-    return made
-
-
-def test_an_ask_weighs_the_vectors_kept_and_a_shown_versions_is_made_in_a_line_of_its_own(
-        tmp_path, monkeypatch, ann, bob):
-    """An ask's turn made the vector of each version it weighed that no ask had before, a
-    second or so each, of kb.CONSIDERED: a free key's address writes 30 new topics a minute, each
-    holding an ask's words, and every ask after it waited 30 s of the model in the one turn. A
-    version's vector is now made as its topic comes to show it, in the asks' turn, in a line of
-    the relay's own (Relay.weigh), and an ask weighs the versions whose vector is kept alone,
-    making its own embedding and no other, none when none is kept: one waiting is named by
-    meaning once it is made, as a search engine's new page is found once its index is next
-    refreshed. A version shown no longer before its vector was made waits no more."""
-    made = counted(monkeypatch)
-    served = relay.Relay(tmp_path / "events.db", VOUCH.secret, near=near)
-    first = [ann.topic(f"rates-{n}", "FRED macro rates series", at=int(time.time()) - 10)
-             for n in range(3)]
-    shown = [ann.topic("rates-0", "FRED macro rates series, revised"), *first[1:]]
-    for e in (*first, shown[0]):
-        assert asyncio.run(served.publish(e)) == (True, "")
-    assert asyncio.run(served.match("FRED macro rates")) == [] and made == []
-    asyncio.run(served.weigh())
-    assert made == ["version"] * 3
-    with db.connect(served.path) as c:
-        assert {r["event"] for r in c.execute("select event from vectors")} == {
-            e["id"] for e in shown}
-    assert {t["version"] for t in asyncio.run(served.match("FRED macro rates"))} == {
-        e["id"] for e in shown}
-    assert made[3:] == ["ask"]
-    ask = bob.ask("which FRED series for macro rates?")
-    assert asyncio.run(served.publish(ask)) == (True, "") and made[4:] == ["ask"]
-    asyncio.run(served.weigh())
-    assert made[5:] == []  # its version shown again, its vector kept: none made
-
-
-def test_the_relay_makes_each_vector_waiting_from_its_start_and_as_a_version_comes_to_be_shown(
-        tmp_path, monkeypatch, ann):
-    """As the app starts, the relay makes the vector of each version a topic shows that has
-    none, a store's from before or of another model, and then of each a topic comes to show,
-    woken by the write that kept it, no ask needed: what the relay's start and its writes run
-    (server.app's lifespan, Relay.weighing)."""
-    made, path = counted(monkeypatch), tmp_path / "events.db"
-    db.init(path)
-    with db.connect(path) as c:
-        for n in range(2):
-            assert store.accept(c, ann.topic(f"before-{n}", "FRED macro rates series"))[0]
-        c.execute("delete from unweighed")  # as a store from before them
-
-    def vectors(n):
-        """Whether the store keeps n vectors within 5 s."""
-        for _ in range(500):
-            with db.connect(path) as c:
-                if c.execute("select count(*) from vectors").fetchone()[0] >= n:
-                    return True
-            time.sleep(0.01)
-    with TestClient(server.app(path, VOUCH.secret, near=near)) as http:
-        assert vectors(2) and made == ["version"] * 2
-        new = ann.topic("after", "FRED macro rates series")
-        assert http.post("/api/publish", json={"event": new}).json()["message"] == ""
-        assert vectors(3) and made == ["version"] * 3
-    with db.connect(path) as c:
-        assert c.execute("select count(*) from unweighed").fetchone()[0] == 0
+    assert asyncio.run(served.publish(ask)) == (True, "") and charged() and grew[2] > grew[1]
 
 
 def test_an_addresss_bucket_of_requests_then_rate_limited(tight, client, ann):
@@ -761,15 +682,28 @@ def test_vouch_serves_on_the_host_vouch_host_names(tmp_path, monkeypatch):
         vouch.stop()
 
 
+@pytest.fixture
+def turn(monkeypatch):
+    """An ask being matched, held: it lasts till go, and reading says one is being matched."""
+    held = types.SimpleNamespace(reading=threading.Event(), go=threading.Event())
+    match = kb.match
+
+    def slow(c, text, *args):
+        held.reading.set()
+        assert held.go.wait(5)
+        return match(c, text, *args)
+    monkeypatch.setattr(kb, "match", slow)
+    return held
+
+
 def test_with_every_websocket_held_the_address_holding_most_gives_its_longest_silent_up(
         tmp_path, monkeypatch, turn, ann):
     """With the relay's OPEN held none was ended for one more, so ten addresses with ten idle
     WebSockets each kept every other address's off the relay for as long as they liked. Now
-    one held gives way to the one that comes, as the asks' turn does (Turn: the newest of the
-    longest line is refused): while an address holds two more than the one that comes, of
+    one held gives way to the one that comes, as a held connection of the most does: while an address holds two more than the one that comes, of
     those holding the most the WebSocket whose client has gone longest without a message is
     told why by a NOTICE and closed 1013, Try Again Later (RFC 6455), and one the relay is
-    making something for, an ask in its turn, is never ended. An address that would then hold
+    making something for, an ask being matched, is never ended. An address that would then hold
     as many as the most is refused as before, so addresses holding one each end no one's."""
     monkeypatch.setattr(relay, "CONNECTIONS", 3)
     monkeypatch.setattr(relay, "OPEN", 4)
@@ -790,7 +724,7 @@ def test_with_every_websocket_held_the_address_holding_most_gives_its_longest_si
         d = opened("127.0.0.3")
         ask = ann.ask("what sends email")
         b.send("EVENT", ask)
-        assert turn.reading.wait(5)  # b's ask in its turn: the longest silent, being made
+        assert turn.reading.wait(5)  # b's ask being matched: the longest silent, being made
         assert a.req("a", {"kinds": [0]}) == [] and c.req("c", {"kinds": [0]}) == []
         assert refused("127.0.0.2") == ("rate-limited: an address has 3 WebSockets at once:"
                                         " again once one ends")
@@ -846,242 +780,6 @@ def test_a_websocket_whose_reader_left_its_sends_waiting_gives_its_place_up_unwa
         assert len(tasks) == 2 and new.req("n", {"kinds": [1], "limit": 1}) == made[-1:]
     finally:
         new.close()
-
-
-@pytest.fixture
-def turn(monkeypatch):
-    """The model's stand-in: an ask's turn lasts till go, reading says one is in its turn, and
-    matched holds each ask's text as its turn came."""
-    held = types.SimpleNamespace(reading=threading.Event(), go=threading.Event(), matched=[])
-    match = kb.match
-
-    def model(c, text, *args):
-        held.matched.append(text)
-        held.reading.set()
-        assert held.go.wait(5)
-        return match(c, text, *args)
-    monkeypatch.setattr(kb, "match", model)
-    return held
-
-
-def test_so_many_asks_are_held_at_once_and_one_more_is_refused_at_once(
-        tmp_path, monkeypatch, turn, ann, bob):
-    """Asks are matched one at a time, each waiting its turn, and nothing bounded how many
-    waited: a few addresses asking as fast as each may kept the turn taken, every ask behind
-    theirs waiting as long as they liked to make it, its coroutine and its body held. The
-    relay now holds ASKS at once, the one in its turn and those waiting for it: one more of
-    the one sender's, by text alone or signed, is refused at once (rate-limited:) and not kept,
-    what is no ask is kept meanwhile, and each ask held is answered."""
-    monkeypatch.setattr(relay, "ASKS", 3)
-    served = relay.Relay(tmp_path / "events.db", VOUCH.secret)
-    ask = server.calls(served)["ask"]
-    why = ("rate-limited: Vouch holds 3 asks at once, answered one at a time, and whoever has"
-           " the most waiting gives up its newest: again once one is answered")
-    kept, late = ann.ask("what sends email?"), bob.ask("one more, signed")
-    note = bob.sign(1, "no ask")
-
-    async def at_once():
-        held = [asyncio.ensure_future(call) for call in (
-            ask(text="what sends email, by text alone?"), served.publish(kept),
-            ask(text="and what sends a text?"))]
-        while not turn.reading.is_set() or len(served.asks.lines[None]) < 2:
-            await asyncio.sleep(0.01)  # till the first is in its turn and the others wait for it
-        with pytest.raises(server.Refused) as refused:
-            await ask(text="one more")
-        assert str(refused.value) == why and await served.publish(late) == (False, why)
-        assert await served.publish(note) == (True, "") and not any(h.done() for h in held)
-        turn.go.set()
-        first, signed, last = await asyncio.gather(*held)
-        assert first["topics"] == last["topics"] == [] and signed == (True, "")
-        assert (await ask(text="one more"))["topics"] == []  # its turn free again
-    asyncio.run(at_once())
-    with db.connect(served.path) as c:
-        assert [bool(store.get(c, e["id"])) for e in (kept, note, late)] == [True, True, False]
-        assert kb.answer_of(c, kept["id"])["answer"]["pubkey"] == VOUCH.pubkey
-
-
-def test_the_turn_goes_round_the_lines_each_as_often_as_it_weighs_and_gives_way_by_weight():
-    """relay.Turn alone, weighted fair queuing (RFC 970, by deficit round robin): each waits in
-    its address's line, the turn goes round the lines, a new line last, each taking as many
-    turns a round as it weighs: 1, and each identity with a stake waiting in it its share of
-    all staked, spread over its asks waiting, so a stake weighs the same however many keys and
-    addresses it is split over. With most held, one more and the newest of the line with the
-    most waiting for its weight is refused, of lines as much the one whose turn comes last.
-    One ended as it waits leaves its line, and one ended as the turn is given to it gives it
-    on."""
-    async def come(turn, said, *asks):
-        """Each ask come, in the order given, a name and take's arguments: said as its turn
-        comes, which lasts till the test gives it on, or as it is refused. Their tasks."""
-        async def ask(name, *whose):
-            try:
-                await turn.take(*whose)
-                said.append(name)
-            except relay.Refused as refused:
-                assert "the most waiting gives up its newest" in str(refused)
-                said.append(f"{name} refused")
-        tasks = [asyncio.ensure_future(ask(*a)) for a in asks]
-        for _ in range(3):  # each as far as it gets, and one refused for it
-            await asyncio.sleep(0)
-        return tasks
-
-    async def given(turn, said):
-        """Who is in its turn after each time it is given on, till none waits."""
-        del said[:]
-        while turn.lines:
-            turn.give()
-            await come(turn, said)
-        turn.give()
-        return said
-
-    async def round_the_lines():
-        turn, said = relay.Turn(12), []
-        await come(turn, said, ("a1", "a"), ("a2", "a"), ("a3", "a"), ("b1", "b"), ("c1", "c"),
-                   ("c2", "c"))
-        assert said == ["a1"]  # the turn free, taken at once
-        assert await given(turn, said) == ["a2", "b1", "c1", "a3", "c2"]
-        assert not turn.taken and not turn.lines
-
-    async def weighed():
-        """A line with an identity holding the whole stake waiting in it weighs 2, half of it
-        1.5: two turns a round, or one and two in turn. Split over keys, the stake weighs the
-        same; over addresses, its share is spread over them."""
-        frees = [("a1", "a"), ("a2", "a"), ("a3", "a"), ("a4", "a")]
-        for stakers, order in (
-                ([("S", 1)] * 3, ["a2", "s1", "s2", "a3", "s3", "a4"]),
-                ([("S", 0.5)] * 3, ["a2", "s1", "a3", "s2", "s3", "a4"]),
-                ([("S", 0.5), ("T", 0.5), ("S", 0.5)], ["a2", "s1", "s2", "a3", "s3", "a4"])):
-            turn, said = relay.Turn(12), []
-            await come(turn, said, *frees, *(
-                (f"s{n}", "s", staker) for n, staker in enumerate(stakers, 1)))
-            assert said == ["a1"] and await given(turn, said) == order, stakers
-        turn, said = relay.Turn(12), []
-        await come(turn, said, ("a1", "a"), ("s1", "s", ("S", 1)), ("s2", "s", ("S", 1)),
-                   ("t1", "t", ("S", 1)), ("u1", "u", ("T", 0.5)), ("u2", "u", ("U", 0.5)))
-        assert [turn.weight(k) for k in "stu"] == pytest.approx([5 / 3, 4 / 3, 2])
-
-    async def one_more():
-        turn, said = relay.Turn(5), []
-        await come(turn, said, ("a1", "a"), ("a2", "a"), ("b1", "b"), ("b2", "b"), ("c1", "c"))
-        assert said == ["a1"]
-        half = ("S", 0.5)
-        for one, refused in ((("a3", "a"), "b2"),  # as long as a's now, its turn after a's
-                             (("d1", "d"), "a3"),  # the longest line's newest
-                             (("s1", "s", half), "d1"),  # weighing 1.5, the free ones' 1 more:
-                             (("e1", "e"), "e1"),  # the last in turn, which is the one that came
-                             (("s2", "s", half), "s2"),  # 2 for 1.5, the most for its weight
-                             (("t1", "t", ("T", 0.5)), "c1"),
-                             (("u1", "s", ("U", 0.5)), "u1")):  # s, a key more, weighs 2 as
-            await come(turn, said, one)  # S whole's two would: 1 each, its turn after b's
-            assert said.pop() == f"{refused} refused" and said == ["a1"], one
-        assert await given(turn, said) == ["a2", "b1", "s1", "t1"]
-
-    async def ended():
-        turn, said = relay.Turn(3), []
-        await turn.take("a")
-        b, c = await come(turn, said, ("b1", "b"), ("c1", "c"))
-        b.cancel()  # as it waits: out of its line, so one more is held
-        d, = await come(turn, said, ("d1", "d"))
-        assert said == [] and list(turn.lines) == ["c", "d"]
-        turn.give()
-        c.cancel()  # as the turn is given to it: given on
-        e, = await come(turn, said, ("e1", "e"))
-        assert said == ["d1"] and list(turn.lines) == ["e"]
-        e.cancel()
-        assert await given(turn, said) == [] and not turn.taken
-
-    async def own():
-        """The relay's own line, where it makes vectors (relay.OWN), is one of the most held
-        and never the one that gives way."""
-        turn, said = relay.Turn(3), []
-        await come(turn, said, ("a1", "a"), ("v1", relay.OWN), ("b1", "b"))
-        for one, refused in ((("c1", "c"), "c1"),  # each line one: the last in turn but the own
-                             (("v2", relay.OWN), "b1")):  # it came, the last other gives way
-            await come(turn, said, one)
-            assert said.pop() == f"{refused} refused" and said == ["a1"], one
-        assert await given(turn, said) == ["v1", "v2"]
-    for scene in (round_the_lines, weighed, one_more, ended, own):
-        asyncio.run(scene())
-
-
-def test_the_asks_turn_is_shared_by_address_and_a_stake_weighs_its_address_line_more(
-        tmp_path, monkeypatch, turn, ann, bob, carl, dave):
-    """The relay held ASKS asks whoever sent them and refused the one that came next, so a few
-    addresses asking faster than the turn answers held them all, and another's ask was held
-    only as often as one was free. An ask now waits in its address's line and the turn goes
-    round the lines (relay.Turn; OVERVIEW.md, "What the relay takes"): with ASKS held, one more
-    and the newest of the address with the most waiting for its weight is refused
-    (rate-limited:), of addresses with as much the one whose turn comes last. An ask signed by
-    an identity with a stake weighs its address's line its stake's share more, where it had a
-    line of its own, so a stake split over many keys held a line each; a free key's signed ask
-    weighs nothing more. An ask the store keeps, sent again, is a duplicate as any event: it
-    waits for no turn."""
-    monkeypatch.setattr(relay, "ASKS", 4)
-    served = relay.Relay(tmp_path / "events.db", VOUCH.secret)
-    ask = server.calls(served)["ask"]
-    why = ("rate-limited: Vouch holds 4 asks at once, answered one at a time, and whoever has"
-           " the most waiting gives up its newest: again once one is answered")
-
-    async def sent(address, call):
-        """A call's answer, or why it is refused, sent from an address."""
-        relay.client.set(address)
-        try:
-            return await call
-        except server.Refused as refused:
-            return str(refused)
-
-    def come(address, *calls):
-        return [asyncio.ensure_future(sent(address, call)) for call in calls]
-
-    async def settled(*tasks):
-        """Whether each task has ended, once any refused for one that came has been told."""
-        for _ in range(300):  # 3 s: a signed ask is read of the store before its line
-            await asyncio.sleep(0.01)
-            if all(t.done() for t in tasks):
-                break
-        return [t.done() for t in tasks]
-    now = int(time.time()) - 60
-    old, staked, free = bob.ask("kept before"), bob.ask("by bob, staked"), carl.ask("by carl")
-    last, note = dave.ask("by dave, staked"), carl.sign(1, "no ask")
-
-    async def at_once():
-        turn.go.set()
-        for e in (VOUCH.sign(ledger.GRANT, "", ledger.granting(bob.pubkey, ledger.UNIT), now),
-                  VOUCH.sign(ledger.GRANT, "", ledger.granting(dave.pubkey, ledger.UNIT), now),
-                  bob.sign(ledger.STAKE, "", ledger.staking(1), now + 1),
-                  dave.sign(ledger.STAKE, "", ledger.staking(1), now + 1), old):
-            assert await served.publish(e) == (True, "")
-        a0, a1, a2, b0 = come("203.0.113.1", *(ask(text=f"a{n}") for n in range(3))) + come(
-            "203.0.113.2", ask(text="b0"))
-        assert (await asyncio.gather(a0, a1, a2, b0))[3]["topics"] == []
-        assert turn.matched == ["kept before", "a0", "a1", "b0", "a2"]  # round the lines
-        turn.go.clear(), turn.reading.clear(), turn.matched.clear()
-        a0, a1, a2, a3 = come("203.0.113.1", *(ask(text=f"a{n}") for n in range(4)))
-        while not turn.reading.is_set():  # a0 in its turn, three of its address waiting
-            await asyncio.sleep(0.01)
-        by_bob, = come("203.0.113.2", served.publish(staked))  # bob's stake, a half
-        assert await settled(a3) == [True] and a3.result() == why  # the longest line's newest
-        b0, = come("203.0.113.2", ask(text="b0"))  # 2 for 1.5 holds where a's 2 for 1 gives way
-        assert await settled(a2) == [True] and a2.result() == why
-        b1, by_carl = come("203.0.113.2", ask(text="b1"), served.publish(free))
-        assert await settled(b1, by_carl) == [True, True]  # 3 for 1.5, a free key's no more
-        assert b1.result() == why and by_carl.result() == (False, why)
-        by_dave, = come("203.0.113.3", served.publish(last))  # his 1 for 1.5 held, and the
-        assert await settled(b0) == [True] and b0.result() == why  # newest of 2 for 1.5 gives way
-        c0, = come("203.0.113.4", ask(text="c0"))  # of the lines of 1 for 1, the last in turn
-        assert await settled(c0) == [True] and c0.result() == why
-        again, kept = come("203.0.113.4", served.publish(old), served.publish(note))
-        assert await settled(again, kept) == [True, True]  # neither waits for a turn
-        assert again.result() == (True, "duplicate: already have this event")
-        assert kept.result() == (True, "")
-        assert not any(t.done() for t in (a0, a1, by_bob, by_dave))
-        turn.go.set()
-        assert (await asyncio.gather(a0, a1, by_bob, by_dave))[2:] == [(True, ""), (True, "")]
-        assert turn.matched == ["a0", "a1", "by bob, staked", "by dave, staked"]
-    asyncio.run(at_once())
-    with db.connect(served.path) as c:
-        assert [bool(store.get(c, e["id"])) for e in (staked, last, note, free)] == [
-            True, True, True, False]
-        assert kb.answer_of(c, staked["id"])["answer"]["pubkey"] == VOUCH.pubkey
 
 
 def test_a_connections_subscriptions_hold_so_many_values_and_bytes_together(
@@ -1378,8 +1076,7 @@ def test_a_store_from_before_what_its_topics_show_was_kept_has_it_made_as_the_re
     """A store, or a backup put back, from before the topics' rows and the shares behind their
     versions were kept (the two tables dropped, which is this change's undo) has the rows made
     of its events as it is opened (db.init) and the shares of its ledger as the relay starts:
-    what a store that kept the same events holds, the versions waiting for their vector those
-    shown. A topic whose every version is hidden shows none."""
+    what a store that kept the same events holds, A topic whose every version is hidden shows none."""
     path = tmp_path / "events.db"
     now = int(time.time()) - 60
     a, b = ann.topic("fred", "ann's", at=now), bob.topic("fred", "bob's", at=now + 1)
@@ -1394,13 +1091,11 @@ def test_a_store_from_before_what_its_topics_show_was_kept_has_it_made_as_the_re
     def rows():
         with sqlite3.connect(path) as c:
             return [c.execute(f"select * from {table} order by 1").fetchall()
-                    for table in ("topics", "backed", "unweighed")]
+                    for table in ("topics", "backed")]
     was = rows()
-    assert was == [[("fred", a["id"], 2, 2), ("gone", None, 0, 0)], [("fred", a["id"], 2)],
-                   [(a["id"],)]]
+    assert was == [[("fred", a["id"], 2, 2), ("gone", None, 0, 0)], [("fred", a["id"], 2)]]
     with sqlite3.connect(path) as c:
         c.executescript("drop table topics; drop table backed")
-        c.execute("insert into unweighed values (?)", (b["id"],))  # as one shown in a backup
     relay.Relay(path, VOUCH.secret)
     assert rows() == was
 

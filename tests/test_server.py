@@ -109,6 +109,14 @@ def test_the_instructions_tell_a_maker_how_to_list_its_product_and_hear_asks(api
         assert words in flat, words
 
 
+def test_the_instructions_say_registry_first_and_what_to_write(api):
+    flat = " ".join(api.tool("instructions").split())
+    assert flat.startswith("Vouch is a registry")
+    for words in ("what it does and how it works", "in the words one looking for it would use",
+                  "the concepts it fits", "ask again in other words"):
+        assert words in flat, words
+
+
 def test_an_agent_finds_vouch_by_its_sites_catalog_and_connects_by_its_card(api):
     """A client that knows only Vouch's site finds its MCP server as MCP's Server Cards have it
     (SEP-2127; ext-server-card's docs/discovery.md): the AI Catalog at the site's well-known URI

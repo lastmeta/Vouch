@@ -80,4 +80,26 @@
 ["domain registrar with an API", []],
 ["How do I resize images in the browser?", []],
 ["a headless browser for scraping JavaScript sites", []]
+],
+"concepts": [
+["what did the numbers look like before they were corrected", ["alfred"]],
+["values as they stood on a past date, before later changes", ["alfred"]],
+["avoid look-ahead bias from restated economic figures", ["alfred"]],
+["first published release of an economic indicator", ["alfred"]],
+["which free sources give me daily interest rates and a volatility index for training a trading model", ["daily-macro-data-for-a-trading-model"]],
+["treasury yield curve and policy rate history for strategy testing", ["daily-macro-data-for-a-trading-model"]],
+["market risk indicators and currency rates every day, without a key", ["daily-macro-data-for-a-trading-model"]],
+["economy inputs for an algorithmic trader", ["daily-macro-data-for-a-trading-model"]],
+["database of US unemployment, inflation and interest rate time series", ["fred"]],
+["central bank statistics by series id through an API with a key", ["fred"]],
+["historical housing and employment statistics", ["fred"]],
+["where do I get US economic indicators programmatically", ["fred"]],
+["annual report numbers for a public company without an api key", ["sec-edgar-apis"]],
+["look up a company's regulatory filings and financial statement facts", ["sec-edgar-apis"]],
+["programmatic access to corporate disclosures of listed American firms", ["sec-edgar-apis"]],
+["balance sheet and income facts for every listed company as json", ["sec-edgar-apis"]],
+["free historical stock quotes with dividends and splits", ["yahoo-finance-chart-api"]],
+["unofficial endpoint for share price history", ["yahoo-finance-chart-api"]],
+["scraping market prices of equities without payment", ["yahoo-finance-chart-api"]],
+["daily candles for tickers, undocumented but works", ["yahoo-finance-chart-api"]]
 ]}

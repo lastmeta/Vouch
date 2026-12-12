@@ -7,8 +7,7 @@ import json
 
 from vouch import ledger, nostr, store
 
-TEXT = 2048  # characters of an ask kept: what the match reads of it (near.ASK times near.SPAN, a
-# test holds them equal; near is not imported, the CLI having no model)
+TEXT = 2048  # characters of an ask kept
 TOPICS = 10  # topics a row names at most: an answer's (kb.MOST), the first any ask of it named
 
 

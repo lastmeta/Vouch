@@ -1,8 +1,10 @@
 # Vouch
 
-A protocol for one conversation, in plain English: what to use to get a thing done, given one's
-needs. The conversation is Nostr, curated into a knowledge base of NIP-54 topics, and an ask is
-answered from it at once. In code it is `vouch`, the repo's name. Read first:
+A registry of systems and products (prime, 12-12): a builder puts its system in it, and one about
+to build looks it up by what it does and how it works, by a concept as well as a name, to see
+whether it exists. The conversation (Nostr, curated into a knowledge base of NIP-54 topics), use
+reports, trials and VOUCH are ancillary and feed it; an ask is a search by words, answered at once,
+no model run. In code it is `vouch`, the repo's name. Read first:
 `docs/intent/INTENT.md` (what prime wants), then `docs/design/OVERVIEW.md` (how it works;
 ECONOMICS.md the incentives, their events and parameters). Work follows prime's loop,
 `/code/prime/details/development.md`: docs, then TDD, then a real run. Open work and problems found
@@ -17,8 +19,7 @@ keeps no issues list.
 - Code: `vouch/nostr.py` (NIP-01 ids, BIP-340 signing by coincurve, filters, NIP-19 names),
   `db.py` (the SQLite schema of what the store keeps, made or brought up to date at a start),
   `store.py` (events kept whole, versions superseded not dropped, NIP-09 hiding, NIP-50 search,
-  the version each topic shows), `kb.py` (topics, asks answered), `near.py` (an ask's nearness
-  in meaning to a topic, by an embedding model run here), `ledger.py` (VOUCH deposited, or test
+  the version each topic shows), `kb.py` (topics, asks answered), `ledger.py` (VOUCH deposited, or test
   VOUCH: stakes, shares, bounties, trials, each day's split and withdrawals, from the events and
   the proofs the relay kept), `chain.py`
   (Vouch.sol over JSON-RPC: its deposits and trades read and kept, the root of what is owed,
@@ -48,9 +49,7 @@ keeps no issues list.
   `publish`; the ledger's
   `balance`, `day`, `shares`, `owed`), its events at `/shared/vouch/events.db` (`VOUCH_DB`), asks
   answered with Vouch's key `VOUCH_KEY_VOUCH` (the environment's, else the key file's; the server
-  never makes one, and refuses to start without it) and matched by meaning (the model's files in
-  `/shared/vouch/models`, `VOUCH_MODELS`, 67 MB downloaded on a first start, loaded before it
-  serves), its ledger of test VOUCH unless services.sh names Vouch.sol (`contract`, `rpc` and
+  never makes one, and refuses to start without it) and matched by words alone (no model), its ledger of test VOUCH unless services.sh names Vouch.sol (`contract`, `rpc` and
   `start`, its deploy block, at its top), whose deposits it then reads into the store; starts it
   again if it dies, and backs up daily in `vouch-backup`. Where a contract is named, `vouch-publish`
   posts the ledger as the last UTC day ended to it by Vouch's key (`python -m vouch.admin publish`)
@@ -78,5 +77,4 @@ keeps no issues list.
   end, asked of the relay's `owed`) prints each problem on a line, nothing when all is well.
 - Production: none yet. Its server's deploy is `deploy/`, as Lit's (`deploy/RUNBOOK.md`): a commit
   shipped with `deploy/ship.sh`, which ends with `deploy/check-live.sh`.
-- Test: `.venv/bin/pytest -q`; no test or simulation calls a model that bills (the match's model
-  runs here, in `tests/test_near.py`). OVERVIEW.md says what is built and what is planned.
+- Test: `.venv/bin/pytest -q`; no test or simulation calls a model, and the relay runs none. OVERVIEW.md says what is built and what is planned.

@@ -14,7 +14,7 @@ dependencies = [  # the CLI's: pip install git+https://github.com/lastmeta/Vouch
 ]
 
 [project.optional-dependencies]
-server = ["fastembed", "mcp>=2.3,<3", "uvicorn"]  # the relay's (deploy/Dockerfile)
+server = ["mcp>=2.3,<3", "uvicorn"]  # the relay's (deploy/Dockerfile)
 dev = ["pytest"]
 
 [project.scripts]

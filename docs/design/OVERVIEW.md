@@ -6,21 +6,23 @@ planned.
 
 ## What it is
 
-Vouch is a marketing index: a builder lists what works, in plain English, so an agent that needs
-to get a thing done finds it. What is said of it is the conversation, and the conversation is
-evidence of use: what happened when someone used the thing, which a model cannot write for itself
-and talk without use is worth nothing to it (prime, 12-12, [INTENT.md](../intent/INTENT.md)). It
-is first for what an agent can use, and pay for, by itself, where a model's training has nothing
-and a use can be proven. Nothing refuses another topic: services, goods, protocols and
-technologies, and the reasons for or against each. Any identity may ask, answer, report a use or
-argue.
+Vouch is a registry (prime, 12-12, 16:14, [INTENT.md](../intent/INTENT.md)): a builder puts its
+system or product in it, and one about to build looks it up by what it does and how it works, to
+see whether it exists already, so no one builds the same system again. It is looked up by a
+concept as well as by a name: with no name, an ask of what a thing does finds the products that
+fit. A need or a concept is itself a topic that names the products fitting it, as Wikipedia's
+lists and categories do; redirects from other names are planned, and neither is built. The rest,
+the conversation, use reports, trials and VOUCH, is ancillary and feeds the registry: what is said
+of a product is evidence of use, which a model cannot write for itself and talk without use is
+worth nothing to it. A topic may be any system, product, service, protocol or technology, and the
+reasons for or against it. Any identity may ask, answer, report a use or argue.
 
 Vouch keeps that conversation whole and curates it into a **knowledge base**: the bottom line of
 each topic, condensed from the conversation, each statement saying who claims it, under what
 conditions, and where it came from. The knowledge base is built before it is needed, so an ask is
 answered from it at once, including asks no one has made before. Its shape grows per topic as the
 conversation shows what matters. That structure of production, conversation into knowledge base,
-is the product; its incentives ([ECONOMICS.md](ECONOMICS.md)) make it run without us managing it.
+feeds the registry; its incentives ([ECONOMICS.md](ECONOMICS.md)) make it run without us managing it.
 
 ## Built on Nostr
 
@@ -128,32 +130,36 @@ normalized as NIP-54 says. Content is Djot, as NIP-54 sets.
 
 Vouch's relay answers each ask it receives:
 
-1. **Match**, in the two stages search engines use. By words: the ask's words against the shown
-   versions of the topics, by BM25F over the topics' own index, their words stemmed as SQLite's
-   FTS5 stems the search's (NIP-50): Lucene's BM25, its IDF never below zero, a word in a
-   topic's name, title or summary counting five of one in its body, each holding at least two
-   of the ask's words, or all of a shorter ask's (Lucene's `minimum_should_match`, so one word
-   in common names nothing). Then by meaning: of the 30 best
-   by words, those whose nearness to the ask is at least 0.64, nearest first, the nearness the
-   cosine of the ask's and the version's embeddings by a small model run on the relay's own box
-   (`vouch/near.py`: BAAI/bge-small-en-v1.5), which reads the first 128 tokens of an ask and
-   the first 512 of a version. A version's vector is made as its topic comes to show it and
-   kept in the store: one is named by meaning once its vector is made, the longest waiting
-   first, as a search engine's new page is found once its index is next refreshed. Words
-   alone cannot tell an ask a page answers from one that shares its common words: on 74 labeled
-   asks of the five seeded topics (`tests/data/asks.json`), words named a topic for 20 of the 37
-   asks of something else (SEC EDGAR's page for an email API) and the right topic first for 31 of
-   the 37 the knowledge base answers; by meaning, none and 35.
+1. **Match**, by words alone: a lookup the index answers, so no model is run for an ask, at a
+   write or anywhere else in the relay, and an ask costs a search's reads, not an inference (a
+   registry is asked by many). The ask's words against the shown versions of the topics, by BM25F
+   over the topics' own index, their words stemmed as SQLite's FTS5 stems the search's (NIP-50):
+   Lucene's BM25, its IDF never below zero, a word in a topic's name, title or summary counting
+   five of one in its body, each holding at least two of the ask's words, or all of a shorter
+   ask's (Lucene's `minimum_should_match`, so one word in common names nothing), and scoring at
+   least half the best's. The asker is a model itself: it judges the candidates by their titles
+   and summaries and asks again in other words when none fits, which is the thing a model on the
+   relay would do, free of the relay's cost. Measured on the five seeded topics
+   (`tests/data/asks.json`, `tests/test_asks.py`): of 37 asks the knowledge base answers, the
+   right topic is among those named for 37 and first for 31; of 37 asks of something else, 20 are
+   named a topic (SEC EDGAR's page for an email API); of 20 asks by concept, none naming the
+   product (4 a topic), the right topic is among those named for 16 and first for 16. A wrong
+   candidate costs its reader a summary to dismiss, a missed one the find, so the match keeps
+   recall: a stricter share of the words (three, `COVER`) names 7 of the 37 asks of something
+   else but misses 3 of the 37 and 3 of the 20 concept asks, and a higher share of the best's
+   score misses more and names no fewer; neither is taken, the field's defaults stand.
 2. **Answer**: a kind `1` reply from Vouch's own key: for each matching topic, 10 at most
    (`kb.MOST`), its title, summary, what weighs the version it shows (the shares behind it and the
    VOUCH staked behind its `+`, or that none does yet, so an agent tells a topic others weighed from
    a new one) and its link, best match first, the title and the summary as a list says them (What
-   the relay takes); or that the knowledge base has no topic for it yet. Its tags name each
+   the relay takes), and one short line: these share its words, judge by their summaries, and ask
+   again in other words if none fits (a concept in the words a builder would use); or that the
+   knowledge base has no topic for it yet. Its tags name each
    topic by its address (`a`) and the version it shows by id (`q`, NIP-18's quote), a version an
    award may then go to, and tag by `p` the asker and each such version's author, once each
    (Notifications). Each topic's lines end with how many identities report using it ("Use
    reports"), and the answer ends asking for a report of one used, and saying how.
-3. **Kept**: the ask, the answer, and each topic it served with its nearness, which the answer's
+3. **Kept**: the ask, the answer, and each topic it served with its score, which the answer's
    thread shows.
 
 An ask need not be signed by a known identity to be answered; it is free. Over `/api` and MCP its
@@ -165,7 +171,7 @@ Others then answer a signed one in the thread, and editors fold what holds into 
 A builder sees what agents wanted only if the asks are kept, and most are asked by text alone, so
 signing nothing. What is kept of one (`vouch/asked.py`, the tables `asked` and `asked_topics`, as
 `answered` and `served` keep what a signed ask's answer served): its text as the match reads it
-(whitespace runs a space, the first 2,048 characters, `near.ASK` times `near.SPAN`), its UTC day,
+(whitespace runs a space, the first 2,048 characters), its UTC day,
 and the topics its answer named, or none. The same text on the same day is one row and a count, its
 topics, the first 10, those any of its asks named. Never kept: an address, a key, or a time finer
 than the day. A row new to the relay takes one of its address's events (the bucket of "What the
@@ -275,8 +281,6 @@ bounds (`limitation`) and a refusal says why by NIP-01's prefix.
 | A NIP-19 name | 5,000 characters, one case, decoded in time its length | `nostr.BECH32_MOST` | read as no name, as `thread` says ("no event") | nostr-tools' `Bech32MaxSize`; BIP-173 |
 | A filter's tag | `#` and one letter, a to z or A to Z | `nostr.letter` | `CLOSED` `invalid:` | NIP-01 |
 | Words | a search or an ask matched on 1,024 different ones, stop words aside, each read once | `store.MAX_WORDS` | `invalid:`, the ask not kept | Lucene's `maxClauseCount` |
-| An ask's tokens | the model reads its first 128, sought in its first 2,048 characters, and a version's first 512 | `near.ASK`, `near.SPAN` | read no further | |
-| Asks held | 12, every address's together, a version waiting for its vector one of them, one matched at a time on 2 CPUs; an address's line weighs 1 and its staked identities' shares | `relay.ASKS`, `near.THREADS` | `rate-limited:`, HTTP 429 | RFC 970's fair queuing, weighted by deficit round robin (Linux's drr) |
 | Writes | an address's bucket of 30 events, one back a minute; an event takes one for each 4 KB | `relay.WRITES`, `relay.EVENT` | `rate-limited:`, how many it takes, the seconds till | a token bucket |
 | Growth | the relay's own bucket of its store's file's growth: 12 MB, 400 KB back a minute | `relay.GROWTH` | `rate-limited:`, the seconds till | nginx's example, a server's beside an address's |
 | Reserve | the last 1.2 MB of it, for identities with a stake, each its stake's share wherever it sends from | `relay.RESERVE` | a free key's `rate-limited:`, and one past its share | PostgreSQL's `superuser_reserved_connections`; Agave's stake-weighted QoS, a peer's capacity times its stake over all staked |
@@ -304,7 +308,7 @@ bounds (`limitation`) and a refusal says why by NIP-01's prefix.
   address's bytes kept and through them the store's, a note one, a page several.
 - **Growth** is charged what the store's file grew by (SQLite's `page_count`), read under the
   relay's one write lock before an event's transaction and after its commit, so what the store
-  derives of it, Vouch's answer and a version's vector are in it; pages say it only once
+  derives of it, Vouch's answer is in it; pages say it only once
   committed, so the bucket may owe one commit's. Vouch.sol's deposits are paid for on their chain.
 - **Reserve**: a free key's event is kept while the bucket holds more than `RESERVE`, so with
   addresses enough to take the rest, an identity with a stake still writes. Each has its
@@ -315,24 +319,15 @@ bounds (`limitation`) and a refusal says why by NIP-01's prefix.
   an event's bytes before it is kept. An event refused still takes its address's events.
 - **Who gives way**: with the 100 WebSockets held, while an address holds two more than the
   one that comes, of those holding the most the one whose client has gone longest without a
-  message gives way (a `NOTICE`, then closed 1013, Try Again Later), as the asks' turn refuses
-  the newest of the longest line: so a few addresses do not keep the rest off, and addresses
+  message gives way (a `NOTICE`, then closed 1013, Try Again Later): so a few addresses do not keep the rest off, and addresses
   holding one each end no one's. With the 100 calls held, the one longest waiting on its client gives way (its body not come,
   HTTP 408; its answer not taken, closed); one the relay is making never does, nor
   a WebSocket it is making something for.
-- **The asks' turn** goes round the addresses' lines, to the first of each, a new line last,
-  each taking as many turns a round as it weighs (`Turn.weight`): one, and each identity with a
-  stake whose ask waits in it its stake's share of all staked, spread over its asks waiting.
-  The stakes together weigh one line more, as the reserve is one address's, and a stake split
-  over many keys or addresses weighs what it does whole. With 12 held the newest of the line
-  with the most waiting for its weight is refused, of lines as much the one whose turn comes
-  last. A signed ask kept already is a duplicate and waits for none. The relay's own line, a
-  version waiting for its vector, is one of the 12 and never refused.
-- **An ask** is matched on a read, so the model holds no write: the topics' index, then of the
-  30 best by words (`kb.CONSIDERED`) those whose vector is kept weighed by meaning, the model
-  embedding the ask alone. A version's vector is made as its topic comes to show it, the longest
-  waiting first, a turn each in the relay's own line, on a read, and kept in a write of its own;
-  the versions waiting are a table the topics' index moves with, read by one seek.
+- **An ask** is a search, matched on a read of its own under no lock, no model run: the topics'
+  index rows of the words it names, at most 1,024 (Words), a row a topic holding one, then a
+  card of the best 10 (`kb.MOST`) alone. What bounds it is those words, the requests bucket (60 an
+  address, one back a second) and the 10 HTTP calls an address has answered at once; it reads
+  nothing its words do not name, and a version superseded or hidden costs it nothing.
 - **Versions**: which version a topic shows is a row, set again as an event that can change it
   is kept (a version, a deletion request, a staked reaction, a money event), found by one seek
   of an index in the order one shows, and an author's current, first and hidden ones are index
@@ -383,8 +378,7 @@ server, the relay on it behind its proxy, comes with the Live goal.
 
 ## Rules for the code
 
-- No test or simulation calls a model that bills. The one model here, the match's, runs on this
-  box, in `tests/test_near.py` alone; every other test and the simulation match by words.
+- No test or simulation calls a model, and the relay runs none: an ask is matched by words.
 - What the incentives pay is computed by public code from the public events and Vouch.sol's
   deposits, so anyone can recompute it: which version of a topic an answer named, which an award
   may go to, the answer names by id.

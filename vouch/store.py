@@ -282,7 +282,7 @@ def index(c, version):
     """A version, by its id, into the topics' index (db.py, kb.match), as its topic comes to
     show it (show): a row for each of its stems a column, with its count, its words a column,
     and the totals with them; each row written by SQLite from FTS5's count, none through
-    Python. And it waits for its vector, which names it by meaning (near.py)."""
+    Python."""
     r = c.execute("select rowid, * from events where id = ?", (version,)).fetchone()
     tokenized(c, *searched(event(r), r["d"]))
     c.execute("insert into topic_terms select term, ?, col = 'content', cnt from temp.one_terms",
@@ -292,19 +292,17 @@ def index(c, version):
     c.execute("insert into topic_lengths values (?, ?, ?)", (r["rowid"], *words))
     c.execute("update topic_totals set docs = docs + 1, title = title + ?, content = content + ?",
               words)
-    c.execute("insert or ignore into unweighed values (?)", (version,))
 
 
 def unindex(c, version):
     """A version out of the topics' index, as its topic stops showing it: its rows, found by
-    the index of them by version, and its words off the totals; and it waits for no vector."""
+    the index of them by version, and its words off the totals."""
     (row,) = c.execute("select rowid from events where id = ?", (version,)).fetchone()
     c.execute("delete from topic_terms where doc = ?", (row,))
     words = c.execute("delete from topic_lengths where doc = ? returning title, content",
                       (row,)).fetchone()
     c.execute("update topic_totals set docs = docs - 1, title = title - ?, content = content - ?",
               tuple(words))
-    c.execute("delete from unweighed where event = ?", (version,))
 
 
 def hide(c, request):
@@ -508,7 +506,7 @@ def reshow(c):
             len(topics), c.execute("select docs from topic_totals").fetchone()[0]):
         return
     c.execute("drop table if exists topic_words")
-    for table in ("topics", "topic_terms", "topic_lengths", "unweighed"):
+    for table in ("topics", "topic_terms", "topic_lengths"):
         c.execute(f"delete from {table}")
     c.execute("update topic_totals set docs = 0, title = 0, content = 0")
     c.execute("update events set plus = 0 where kind = ?", (WIKI,))

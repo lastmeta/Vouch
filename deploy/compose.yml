@@ -1,8 +1,7 @@
 # Vouch on its server (RUNBOOK.md), at /root/vouch with its .env: Caddy (HTTPS), the box's front for
 # every app (RUNBOOK.md, "The front") -> web (the relay, python -m vouch.server); backup, a backup
 # each day, and up.sh one before each deploy, as services.sh does on the dev box. Its data in
-# /shared/vouch, the dev box's path, so the relay's config is the same: the events, their backups
-# and the match's model, downloaded there at web's first start (vouch/near.py). No contract is
+# /shared/vouch, the dev box's path, so the relay's config is the same: the events and their backups. No contract is
 # named, so its ledger is test VOUCH. Images are built on the box from the commit's source
 # (ship.sh), so this file names tags, not build contexts.
 name: vouch

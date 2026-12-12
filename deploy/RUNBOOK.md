@@ -15,10 +15,7 @@ after every ship, HTTPS by Caddy.
 `python -m vouch.server`, uid 1000) as `vouch-web` on the box's network `front`, where the front's
 address is fixed so the relay believes the address it forwards and no other (`FORWARDED_ALLOW_IPS`,
 `server.settings`). `backup` makes a backup each day. Data is in `/shared/vouch`, the dev box's
-path, so the relay's config is the same as there: the events (`events.db`), their backups and the
-match's model, 67 MB, downloaded from Hugging Face at web's first start before it serves
-(`near.model()`), so no step copies it and it comes over the server's link, not the dev box's
-capped one. No contract is named, so the ledger is test VOUCH.
+path, so the relay's config is the same as there: the events (`events.db`) and their backups. No contract is named, so the ledger is test VOUCH.
 
 ## The box
 
@@ -53,7 +50,7 @@ the commit built or already there:
 
     s=/shared/vouch-stack; mkdir -p $s/vouch $s/next $s/data $s/sites
     grep -A1 '^docker network' deploy/setup.sh | sh   # the network front, as on the box
-    cp /shared/vouch/backups/<newest>/events.db $s/data/; cp -r /shared/vouch/models $s/data/
+    cp /shared/vouch/backups/<newest>/events.db $s/data/
     cp deploy/compose.local.yml deploy/up.sh $s/vouch/; cp deploy/compose.yml deploy/Caddyfile $s/next/
     printf 'COMPOSE_PROJECT_NAME=vouch-local\nCOMPOSE_FILE=compose.yml:compose.local.yml\nTAG=<tag>\nVOUCH_DOMAIN=vouch.localhost\n' > $s/next/.env
     docker build -t vouch-web:<tag> -f deploy/Dockerfile .
@@ -61,7 +58,7 @@ the commit built or already there:
     (cd $s/vouch && docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt ../root.crt)
     BOX="env -C $s bash -c" AT=docker-daemon CA=$s/root.crt deploy/check-live.sh <tag>
 
-The model is copied so the trial downloads none. `docker compose` in `$s/vouch` needs no flag
+`docker compose` in `$s/vouch` needs no flag
 (`.env` names the project and both files); Vouch's key is the shell's at `up` alone, so no file
 there holds it. Down after:
 

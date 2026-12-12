@@ -1,6 +1,6 @@
 """The knowledge base (OVERVIEW.md): topics as NIP-54 articles, kind 30818, one version each
-identity writes; the version shown; an ask matched against the shown versions, by words and
-then by meaning (near.py), and answered by Vouch's own key; a topic's and a thread's views."""
+identity writes; the version shown; an ask matched against the shown versions, by words alone,
+and answered by Vouch's own key; a topic's and a thread's views."""
 import math
 import time
 
@@ -15,7 +15,6 @@ RELEVANT = 0.5  # by words alone, a topic is named when its BM25 score is at lea
 MOST = 10  # topics an answer names at most
 LISTED = 192  # characters of a title or a summary a list says: what NIP-54's client, wikistr,
 # lists of a summary (ArticleListItem.svelte)
-CONSIDERED = 30  # the best matches by words whose meaning is then weighed (near)
 COVER = 2  # a topic holds at least this many of the ask's words, or all of a shorter ask's
 # (Lucene's minimum_should_match), so one word in common names nothing
 K1, B = 1.2, 0.75  # BM25's textbook defaults, Lucene's
@@ -105,17 +104,15 @@ def by(c, pubkey, site):
     return {"domain": domain, "builder": nip05.on(site, domain)}
 
 
-def match(c, text, near=None):
+def match(c, text):
     """The topics that answer an ask, best first, at most MOST, each its card with what weighs
-    it (behind). By words: the versions the topics show, each holding at least COVER of the
-    ask's words, scored by BM25F over the topics' index, which holds those versions alone
-    (db.py: a row for each that holds a word, with its count; its length and the totals), with
-    Lucene's IDF, which stays above zero where FTS5's own bm25 sets a word in over half the
-    topics to nearly nothing, so a small knowledge base of related topics ranked by noise. Then
-    by meaning, as the relay does (relay.match): near (near.named) keeps, of the CONSIDERED best
-    by words, those whose vector is kept and near the ask in meaning, nearest first, each one's
-    score its nearness. With no near (a test, the simulation, whose words are made up), words
-    alone: those scoring at least RELEVANT of the best's."""
+    it (behind). By words alone, no model: the versions the topics show, each holding at least
+    COVER of the ask's words, scored by BM25F over the topics' index, which holds those versions
+    alone (db.py: a row for each that holds a word, with its count; its length and the totals),
+    with Lucene's IDF, which stays above zero where FTS5's own bm25 sets a word in over half the
+    topics to nearly nothing, so a small knowledge base of related topics ranked by noise. Those
+    scoring at least RELEVANT of the best's are named. It reads the index's rows of the ask's
+    words and the cards of the best MOST alone."""
     if not (said := store.stems(c, " ".join(store.words(text)))):
         return []
     tf = {}  # a shown version's row -> term -> column -> count
@@ -140,9 +137,6 @@ def match(c, text, near=None):
             score += idf * weighted * (K1 + 1) / (weighted + K1)
         scored.append((score, row))
     ranked = sorted(scored, key=lambda s: (-s[0], s[1]))  # a tie to the version kept first
-    if near:  # read whole: those weighed or named
-        weighed = [store.at(c, row) for _, row in ranked[:CONSIDERED]]
-        return [behind(c, v, n) for n, v in near(c, text, weighed)][:MOST]
     best = ranked[0][0] if ranked else 0
     return [behind(c, store.at(c, row), s) for s, row in ranked[:MOST] if s >= RELEVANT * best]
 
@@ -166,10 +160,12 @@ def answer_text(topics):
     with what weighs it (behind_text), one with its use (used_text) and its link; then, once
     for all, the asking for a report of one used (ASK_REPORT)."""
     if not topics:
-        return ("Vouch's knowledge base has no topic for this yet. Anyone may answer here, and"
-                " anyone may write the topic: a NIP-54 article, kind 30818.")
+        return ("Vouch's knowledge base has no topic for this yet. Ask again in other words, as a"
+                " builder of it would say what it does and how it works, or build it and write"
+                " the topic: a NIP-54 article, kind 30818.")
     lines = [f"Vouch's knowledge base has {len(topics)} topic{'s' * (len(topics) > 1)} for this,"
-             " best match first:"]
+             " best match first. These share your words: judge by their summaries, and ask again in"
+             " other words if none fits."]
     for n, t in enumerate(topics, 1):
         lines.append(f"\n{n}. {t['title']}: {t['summary']}\n{by_text(t)}{behind_text(t)}"
                      f"\n{used_text(t)}{trial_text(t)}\nnostr:{t['naddr']}")
@@ -226,7 +222,7 @@ def answer(c, ask, secret, now=None, topics=None):
     asker, then each named version's author, once each, so its maker hears the ask as Nostr
     notifies one (store.notified): topics, as match gave them for the ask's content (the
     relay's, matched before it kept the ask), or with none given those that match by words;
-    kept with each one's nearness (answer_of)."""
+    kept with each one's score (answer_of)."""
     now = int(time.time()) if now is None else now
     topics = match(c, ask["content"]) if topics is None else topics
     made = nostr.sign(secret, 1, answer_text(topics), [
