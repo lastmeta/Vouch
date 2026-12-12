@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Checks Vouch live from outside (RUNBOOK.md, "After every ship"): deploy/check-live.sh [tag] [-q].
 # Its NIP-11 document answers over HTTPS on its domain with a valid certificate, http and www send
-# there, a REQ over wss is answered to its EOSE, /api/ask answers an ask by text (kept, a row a
-# day), /mcp lists its tools, /topics and /robots.txt answer as pages, web runs the tag's image
+# there, a REQ over wss is answered to its EOSE, /api/ask answers an ask by text (keep false:
+# not kept, so no builder reads it in asked), /mcp lists its tools, /topics and /robots.txt answer as pages, web runs the tag's image
 # (when one is given), its disk is under 80% full, and Vouch's own health check in web
 # (vouch.admin check) is quiet. A line each, ✓ or ✗; -q, only the ✗ lines (the vouch owner's
 # daily CHECK). Exit 1 on any ✗.
@@ -43,7 +43,7 @@ with connect(f"wss://{host}/", sock=sock, ssl=ctx, server_hostname=host, open_ti
 PY
 )
 [ "$r" = "['EOSE', 'check']" ] && say ok "a REQ over wss is answered to its EOSE" || say no "a REQ over wss: $(tail -1 <<<"$r")"
-r=$(curl "${how[@]}" -X POST "$url/api/ask" -d '{"text": "what sends email for an agent"}')
+r=$(curl "${how[@]}" -X POST "$url/api/ask" -d '{"text": "what sends email for an agent", "keep": false}')
 grep -q '"text":' <<<"$r" && say ok "/api/ask answers" || say no "/api/ask: ${r:-no answer}"
 r=$(curl "${how[@]}" -X POST "$url/mcp" -H 'content-type: application/json' \
   -H 'accept: application/json, text/event-stream' -d '{"jsonrpc": "2.0", "id": 1, "method": "tools/list"}')

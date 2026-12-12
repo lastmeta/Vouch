@@ -146,12 +146,12 @@ def document(request, doc, media):
 
 def calls(relay):
     """Each call, the same over MCP and JSON: name to an async function of its arguments."""
-    async def ask(text: str = "", event: dict | None = None) -> dict:
+    async def ask(text: str = "", event: dict | None = None, keep: bool = True) -> dict:
         """Ask what to use to get a thing done, given your needs, in plain English: the topics
         that cover it, best match first, each its title, summary, nostr naddr link and what
         weighs the version it shows (shares, and plus: the VOUCH staked behind its + reactions;
         none of either, no one has weighed it yet), where a domain's identity wrote it that
-        domain and builder, whether its URLs are all on it, and the answer's text. text alone: answered, and kept without who asked (asked). event: your ask signed (a kind 1 note
+        domain and builder, whether its URLs are all on it, and the answer's text. text alone: answered, and kept without who asked (asked), but with keep false. event: your ask signed (a kind 1 note
         tagged t vouch and t ask), kept with Vouch's answer, a kind 1 reply, open to others'."""
         if event is None:
             if not text.strip():
@@ -159,8 +159,11 @@ def calls(relay):
             if why := store.too_many(text, "an ask"):
                 raise Refused(f"invalid: {why}")
             topics = await relay.match(text)
-            await relay.keep(text, topics)
+            if keep:
+                await relay.keep(text, topics)
             return {"ask": None, "answer": None, "text": kb.answer_text(topics), "topics": topics}
+        if not keep:
+            raise Refused("invalid: keep false is for text alone; a signed ask is an event, kept")
         if why := nostr.problem(event):
             raise Refused(f"invalid: {why}")
         if not kb.is_ask(event):

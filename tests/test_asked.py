@@ -37,6 +37,19 @@ def test_an_ask_by_text_is_kept_by_its_day_and_text_with_a_count_and_the_topics_
     assert "next" not in none and none["topic"] is None
 
 
+def test_an_ask_by_text_with_keep_false_is_answered_and_not_kept(api, ann):
+    """keep false: an ask of our own checks, or of an agent that would leave nothing, answered
+    alone; a signed ask is an event, kept, so it refuses keep false."""
+    api.ok("publish", event=ann.topic("fred-api", "US macro series.", title="FRED API"))
+    said = api.ok("ask", text="where do I get US macro series?", keep=False)
+    assert [t["topic"] for t in said["topics"]] == ["fred-api"]
+    assert api.api("ask", {"text": "what sends email for an agent", "keep": False})[0] == 200
+    assert api.ok("asked")["asks"] == [] and api.ok("asked", topic="fred-api")["asks"] == []
+    code, said = api.api("ask", {"event": ann.ask("where do I get US macro series?"),
+                                 "keep": False})
+    assert code == 400 and "keep" in said["error"]
+
+
 def test_what_is_kept_of_an_ask_by_the_api_is_its_day_and_text_and_nothing_else(tmp_path):
     s = Served(tmp_path / "events.db")
     with s.http:

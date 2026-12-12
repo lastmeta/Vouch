@@ -170,9 +170,10 @@ and the topics its answer named, or none. The same text on the same day is one r
 topics, the first 10, those any of its asks named. Never kept: an address, a key, or a time finer
 than the day. A row new to the relay takes one of its address's events (the bucket of "What the
 relay takes") and is kept only while the relay's growth bucket holds more than its reserve, a free
-key's; a count more takes nothing but the call. An ask not kept is answered all the same. The
-`asked` call reads them: the asks kept since a day (UTC, `YYYY-MM-DD`) that named no topic, or with
-`topic` that named it, oldest first a page at a time. A free ask costs nothing to fake, so no rank,
+key's; a count more takes nothing but the call. An ask not kept is answered all the same, and one
+with `keep` false is never kept: our own checks' asks (`deploy/check-live.sh`), or an agent's that
+would leave nothing. The `asked` call reads them: the asks kept since a day (UTC, `YYYY-MM-DD`)
+that named no topic, or with `topic` that named it, oldest first a page at a time. A free ask costs nothing to fake, so no rank,
 share or payment reads the counts: they say what some address asked, nothing of who or how many.
 
 ## The pages
