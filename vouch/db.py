@@ -154,6 +154,8 @@ create table if not exists used (       -- each use report kept (used.py): the t
     tx text,
     proof integer,                      -- 1 proven, 0 not; null till asked, or where it could
     builder text,                       -- not be: tried again, then waiting. The builder paid
+    asset text,                         -- and what was paid: the asset (used.asset), null for a
+    amount text not null default '0',   -- call alone, its amount in the smallest unit, as digits
     checked integer,                    -- when it was last asked
     tries integer not null default 0
 );
@@ -166,6 +168,8 @@ create table if not exists proved (     -- each use report proved, in the order 
     report text not null unique,        -- reads a deposit (used.py, ledger.Proof)
     topic text not null,
     pubkey text not null,
+    asset text,                         -- what was paid (used.asset), null for a call alone
+    amount text not null default '0',   -- in the asset's smallest unit, as digits
     at integer not null                 -- never before one proved before it
 );
 create index if not exists proved_at on proved (at);
@@ -174,6 +178,7 @@ create table if not exists reporters (  -- each identity reporting use of a topi
     pubkey text not null,
     proven integer not null,
     crossed integer not null,
+    paid integer not null default 0,    -- with a payment proven, not a call alone
     primary key (topic, pubkey)
 ) without rowid;
 create index if not exists reporters_proven on reporters (pubkey) where proven = 1;
@@ -181,14 +186,17 @@ create table if not exists uses (       -- each topic's counts of them, so an as
     d text primary key,
     reporting integer not null,
     proven integer not null,
-    crossed integer not null
+    crossed integer not null,
+    paid integer not null default 0
 ) without rowid;
 create table if not exists trialled (  -- each open trial of the ledger, as the relay last set them
     id text primary key,                -- (store.back): a topic's read and an answer say them
     d text not null,                    -- the topic
     funder text not null,
     amount integer not null,            -- micro-VOUCH a refund
-    left integer not null               -- refunds left
+    left integer not null,              -- refunds left
+    asset text not null,                -- the least payment that earns one (used.asset), its
+    least text not null                 -- amount in the smallest unit, as digits
 );
 create index if not exists trialled_d on trialled (d);
 create table if not exists answered (   -- each ask and Vouch's answer to it, which names the
@@ -308,6 +316,8 @@ def init(path: Path):
     path.parent.mkdir(parents=True, exist_ok=True)
     with connect(path) as c:
         c.execute("pragma journal_mode = wal")
+        unpaid = bool(c.execute("select 1 from pragma_table_info('uses')").fetchone()) and not \
+            c.execute("select 1 from pragma_table_info('uses') where name = 'paid'").fetchone()
         store.upgrade(c)
         had = {name for (name,) in c.execute(
             "select name from sqlite_master where name in ('nip05', 'hidden', 'trades', 'used', 'proved')")}
@@ -322,5 +332,7 @@ def init(path: Path):
             used.reuse(c)
         if "proved" not in had:
             used.reprove(c)
+        if unpaid:  # a store from before a proof kept what was paid: no payment is known of it
+            used.resettle(c)
         if "trades" not in had:  # each contract's logs read again, its trades with them
             c.execute("delete from chain_read")

@@ -24,7 +24,8 @@ STYLE = ("body{font:16px/1.5 system-ui,sans-serif;max-width:50em;margin:2em auto
          "dt{font-weight:bold}li{margin:.5em 0}")
 PROOF = {"claim": "a claim, it names no transaction",
          "waiting": "its transaction is not yet proven on its chain",
-         "proven": "a payment to the builder, proven on its chain",
+         "proven": "a call to the builder, proven on its chain, nothing paid",
+         "paid": "a payment to the builder, proven on its chain",
          "not": "its transaction does not prove a payment to the builder"}
 
 
@@ -81,7 +82,9 @@ def topic_html(base, found):
     items = []
     for c in found["comments"]:
         proof = c["proof"]
-        mark = f"<b>use report: {esc(PROOF[proof['proof']])}</b> " if proof else ""
+        kind = "paid" if proof and proof["proof"] == "proven" and proof["amount"] != "0" \
+            else proof and proof["proof"]
+        mark = f"<b>use report: {esc(PROOF[kind])}</b> " if proof else ""
         items.append(f"<li><p>{mark}{esc(nostr.npub(c['pubkey']))}, {day(c['created_at'])}</p>"
                      f"<pre>{esc(short(c['content']))}</pre></li>")
     more = (f"<p>More comments: the topic call, {esc(base)}/api/topic.</p>"

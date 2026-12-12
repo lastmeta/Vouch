@@ -214,12 +214,23 @@ def upgrade(c):
     dropped, for reshow to make again with what the versions' rows keep for them. One whose
     identities with a stake are kept without its amount: dropped, for the relay's start to
     keep again (back). One whose versions' rows do not say the host their URLs are on: each
-    says it (sited)."""
+    says it (sited). One whose proofs keep no payment (asset, amount) or whose uses count none
+    (paid): the columns added, a proof then a call alone (db.init counts them again); one whose open
+    trials name no least payment: dropped, as the stakes, for the relay's start to keep again."""
     c.execute("drop index if exists events_address")
     columns = [r["name"] for r in c.execute("pragma table_info(events)")]
     lacks = [column for column in DERIVED + KEPT + SITE if column.split()[0] not in columns]
+    for table, column, how in (("used", "asset", "text"), ("used", "amount", "text not null"
+                                                                    " default '0'"),
+                               ("proved", "asset", "text"), ("proved", "amount", "text not null"
+                                                                      " default '0'"),
+                               ("reporters", "paid", "integer not null default 0"),
+                               ("uses", "paid", "integer not null default 0")):
+        held = [r["name"] for r in c.execute(f"pragma table_info({table})")]
+        if held and column not in held:
+            c.execute(f"alter table {table} add column {column} {how}")
     for name, holds, drop in (("events_topic", "plus", "index"), ("topics", "versions", "table"),
-                              ("staked", "amount", "table")):
+                              ("staked", "amount", "table"), ("trialled", "least", "table")):
         held = [r["name"] for r in c.execute(f"pragma {drop}_info({name})")]
         if held and holds not in held:
             c.execute(f"drop {drop} {name}")
@@ -556,19 +567,21 @@ def back(c, led):
 def trials(c, led):
     """The open trials as a ledger has them (ledger.Ledger.trials), kept in place of the store's:
     what a topic's read and an answer say of them (trialled)."""
-    now = {t.id: (t.topic, t.by, t.n, t.left) for open_ in led.trials.values()
-           for t in open_.values()}
-    was = {r["id"]: tuple(r[k] for k in ("d", "funder", "amount", "left"))
+    now = {t.id: (t.topic, t.by, t.n, t.left, t.asset, str(t.least))
+           for open_ in led.trials.values() for t in open_.values()}
+    was = {r["id"]: tuple(r[k] for k in ("d", "funder", "amount", "left", "asset", "least"))
            for r in c.execute("select * from trialled")}
     c.executemany("delete from trialled where id = ?", [(id,) for id in was.keys() - now.keys()])
-    c.executemany("insert or replace into trialled values (?, ?, ?, ?, ?)",
+    c.executemany("insert or replace into trialled values (?, ?, ?, ?, ?, ?, ?)",
                   [(id, *t) for id, t in now.items() if was.get(id) != t])
 
 
 def trialled(c, d):
     """A topic's open trials as the store keeps them (trials): [{"each": micro-VOUCH a refund,
-    "left": the refunds left, "by": the funder}], the most each first, then the first set."""
-    return [{"each": r["amount"], "left": r["left"], "by": r["funder"]}
+    "left": the refunds left, "by": the funder, "asset" and "least": the least payment that
+    earns one}], the most each first, then the first set."""
+    return [{"each": r["amount"], "left": r["left"], "by": r["funder"], "asset": r["asset"],
+             "least": r["least"]}
             for r in c.execute("select * from trialled where d = ? order by amount desc,"
                                " rowid", (d,))]
 

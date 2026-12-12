@@ -34,6 +34,8 @@ GOOD = 0.75  # the least quality (facts over words) of a version an asker pays f
 PRICE = 4 * UNIT  # what a user of the builder's product pays it, notional: off the ledger
 REFUND = 3 * UNIT  # what the builder's trial refunds a proven report, under the price
 REFUNDS = 10  # the refunds it holds
+TOKEN = "0x" + "77" * 20  # the token the builder's address names as what pays it
+ASSET = used.asset(31337, TOKEN)  # what the trial's least and the users' payments are in
 
 
 @dataclass
@@ -137,6 +139,9 @@ class World:
             self.users = [self.bot(f"user{i}", "user") for i in range(3)]
             self.sybils = [self.bot(f"sybil{i}", "sybil") for i in range(3)]  # the farmer's keys
             self.owns = [self.bot(f"own{i}", "own") for i in range(2)]  # the builder's keys
+            self.fakelog = self.bot("fakelog", "farmer key")  # a fake token's Transfer log
+            self.calls = self.bot("calls", "farmer key")  # a zero-value call
+            self.short = self.bot("short", "user")  # pays under the trial's least
             self.txs, self.trial = 0, None
         self.junk_version = self.copied = self.spam_version = None
         self.spam_days = 0  # days the topic no share backs showed the spammer's junk
@@ -326,7 +331,7 @@ class World:
             self.grant(self.builder, REFUND * REFUNDS)
             self.builder.held = REFUND * REFUNDS
             self.trial = self.sign(self.builder, TRIAL,
-                                   tags=ledger.trying(self.product, REFUND, REFUNDS))
+                                   tags=ledger.trying(self.product, REFUND, REFUNDS, ASSET, PRICE))
         elif day == 2:
             for who in (*self.sybils, *self.owns):
                 self.use(who, self.product, self.builder, "paid and called it")
@@ -334,16 +339,21 @@ class World:
                 self.use(who, self.product, self.builder, said)
                 self.use(who, self.topics[2], self.maker, "worked")
             self.use(self.users[0], self.product, self.builder, "again, worked")
+            self.use(self.fakelog, self.product, None, "paid and called it", proven=False)
+            self.use(self.calls, self.product, self.builder, "called it", paid=(None, 0))
+            self.use(self.short, self.product, self.builder, "paid little", paid=(ASSET, PRICE - 1))
             self.builder.held = REFUND * (REFUNDS - len(self.sybils) - len(self.owns)
                                           - len(self.users))
         elif day == 5:
             self.ended = self.sign(self.builder, END, tags=ledger.ending(self.trial))
             self.builder.held = 0
 
-    def use(self, who, d, builder, says):
+    def use(self, who, d, builder, says, paid=(ASSET, PRICE), proven=True):
         """who pays a builder PRICE (notional) and reports its use of topic d: a comment tagged
         used naming a transaction, which the relay proves, so its row is kept proved of the
-        builder."""
+        builder, with what was paid (the builder's token and PRICE; paid=(None, 0) a call of no
+        value; proven=False a transaction whose only Transfer log is a fake token's: proof of
+        nothing, and no payment made)."""
         self.txs += 1
         version = self.versions[d][0].event
         at, by = nostr.address(version), version["pubkey"]
@@ -351,9 +361,10 @@ class World:
             ["A", at], ["K", "30818"], ["P", by], ["a", at], ["e", version["id"], "", by],
             ["k", "30818"], ["p", by], ["t", "used"],
             ["i", f"ethereum:31337:tx:0x{self.txs:064x}"]])
-        used.keep(self.c, e["id"], 1, builder.pubkey, self.t)
-        who.spent += PRICE
-        builder.received += PRICE
+        used.keep(self.c, e["id"], int(proven), builder and builder.pubkey, self.t, paid)
+        if proven and paid[0]:
+            who.spent += paid[1]
+            builder.received += paid[1]
         return e
 
     def vandalize(self):

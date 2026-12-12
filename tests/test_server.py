@@ -19,13 +19,14 @@ from vouch import db, kb, ledger, nip05, nostr, relay, server, store
 from vouch.ledger import AWARD, BACK, BOUNTY, BUY, GRANT, STAKE, UNIT
 from conftest import VOUCH, Who
 
-NONE = {"reporting": 0, "proven": 0, "crossed": 0}  # a topic no one reports using
+NONE = {"reporting": 0, "proven": 0, "paid": 0, "crossed": 0}  # a topic no one reports using
 URL = "http://vouch.example"  # any host: Vouch guards nothing by it
 
 
 class Served:
     """Vouch on its own events, its lifespan up while the test runs."""
     def __init__(self, path):
+        self.path = path
         self.app = server.app(path, VOUCH.secret)
         self.http = TestClient(self.app, base_url=URL)
 
@@ -101,8 +102,9 @@ def test_the_instructions_tell_a_maker_how_to_list_its_product_and_hear_asks(api
                   "Hear each ask it answers: notifications for your"
                   " key", "Vouch's answer to each ask that named your version",
                   "answer in the ask's thread",
-                  "Pay for proof of use: vouch trial TOPIC AMOUNT REPORTS holds VOUCH to refund",
-                  "each identity whose report's payment is proven, whatever it says",
+                  "Pay for proof of use: vouch trial TOPIC AMOUNT REPORTS LEAST holds VOUCH to refund",
+                  "each identity whose report proves a payment of at least LEAST",
+                  "A token pays an address only where your version's i tag names it",
                   "set AMOUNT at or under your price", "vouch end TRIAL takes back"):
         assert words in flat, words
 

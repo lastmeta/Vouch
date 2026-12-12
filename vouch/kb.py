@@ -197,12 +197,14 @@ def used_text(t):
     """What a topic's use counts say as its answer says it (used.settle): how many identities
     report using it, how many of them with a payment proven, and of those how many proved use of
     another builder's product too, or that no use is reported yet."""
-    n, paid, crossed = (t["used"][k] for k in ("reporting", "proven", "crossed"))
+    n, proven, paid, crossed = (t["used"][k] for k in ("reporting", "proven", "paid", "crossed"))
     if not n:
         return "No use reported yet"
     return (f"{n} {'identity reports' if n == 1 else 'identities report'} using it,"
             f" {paid} with a payment proven"
-            + (f", {crossed} of those proved use of another builder's product too" if paid else ""))
+            + (f", {proven - paid} with a call alone proven" if proven > paid else "")
+            + (f", {crossed} of the paid proved use of another builder's product too"
+               if paid else ""))
 
 
 def trial_text(t):
@@ -212,9 +214,9 @@ def trial_text(t):
         return ""
     parts = ", ".join(
         f"{o['left']} refund{'s' * (o['left'] != 1)} of"
-        f" {ledger.decimal(round(o['each'] * ledger.UNIT))} VOUCH" for o in open_)
-    return (f"\nTrial open: {parts}, each to an identity whose report's payment is proven,"
-            " whatever it says")
+        f" {ledger.decimal(round(o['each'] * ledger.UNIT))} VOUCH for a payment of at least"
+        f" {o['least']} of {o['asset']}" for o in open_)
+    return f"\nTrial open: {parts}, each to an identity whose report proves one, whatever it says"
 
 
 def answer(c, ask, secret, now=None, topics=None):

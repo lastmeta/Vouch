@@ -11,7 +11,7 @@ from dataclasses import asdict, replace
 
 import pytest
 
-from vouch import db, kb, ledger, nostr, relay, store
+from vouch import db, kb, ledger, nostr, relay, store, used
 from vouch.ledger import (AWARD, BACK, BOUNTY, BUY, DAY, END, GRANT, PARAMS, SELL, STAKE, TRIAL,
                           UNIT, UNSTAKE, WITHDRAW, Params)
 from conftest import VOUCH, Who, stored
@@ -1036,8 +1036,12 @@ def test_a_money_events_number_is_ascii_digits_alone(ann):
 
 
 # Trials (ECONOMICS.md, "Trials"): a proof is a use report the relay proved, its row of the store
-def trial(who, d, n, reports, at):
-    return who.sign(TRIAL, "", ledger.trying(d, n, reports), at)
+COIN = used.asset(1)  # the chain's coin: the least payment of a trial that names none else
+USDC = used.asset(1, "0x" + "ee" * 20)
+
+
+def trial(who, d, n, reports, at, asset=COIN, least=1):
+    return who.sign(TRIAL, "", ledger.trying(d, n, reports, asset, least), at)
 
 
 def ended(who, t, at):
@@ -1045,12 +1049,15 @@ def ended(who, t, at):
 
 
 def kept_proofs(c, *proofs):
-    """The store's use reports proven, each (who, topic, when the relay proved it), in the order
-    it proved them (db.py, proved)."""
-    for i, (who, d, at) in enumerate(proofs):
-        c.execute("insert into proved (report, topic, pubkey, at) values (?, ?, ?, ?)",
+    """The store's use reports proven, each (who, topic, when the relay proved it, and what was
+    paid: an asset and an amount, a coin's 1 where none is given), in the order it proved them
+    (db.py, proved)."""
+    for who, d, at, *paid in proofs:
+        asset, amount = paid or (COIN, 1)
+        c.execute("insert into proved (report, topic, pubkey, asset, amount, at) values"
+                  " (?, ?, ?, ?, ?, ?)",
                   (f"{len(c.execute('select * from proved').fetchall()) + 1:064x}", d, who.pubkey,
-                   at))
+                   asset, str(amount), at))
     return c
 
 
@@ -1130,13 +1137,70 @@ def test_a_proof_pays_a_trial_only_once_it_is_dated_after_it(ann, bob):
     assert led.balance[bob.pubkey] == UNIT
 
 
-def test_each_open_trial_of_a_topic_refunds_a_proof_once(ann, bob, carl):
+def test_a_proof_earns_one_refund_from_the_oldest_open_trial_whose_least_it_meets(ann, bob, carl):
     v = ann.topic("fred", "a b c", at=T)
-    one, two = trial(ann, "fred", UNIT, 1, T + 5), trial(bob, "fred", 3 * UNIT, 2, T + 6)
-    led = tried([v, grant(ann, UNIT), grant(bob, 6 * UNIT), one, two],
-                [(carl, "fred", T + 10), (carl, "fred", T + 11)])
-    assert not led.refused and led.balance[carl.pubkey] == 4 * UNIT
+    one, two = trial(ann, "fred", UNIT, 1, T + 5, least=5), trial(bob, "fred", 3 * UNIT, 2, T + 6)
+    base = [v, grant(ann, UNIT), grant(bob, 6 * UNIT), one, two]
+    led = tried(base, [(carl, "fred", T + 10, COIN, 5), (carl, "fred", T + 11, COIN, 5)])
+    assert not led.refused and led.balance[carl.pubkey] == UNIT + 3 * UNIT  # one's, then two's
     assert [t.left for t in led.trials["fred"].values()] == [1]  # one done, two has a refund left
+    led = tried(base, [(carl, "fred", T + 10, COIN, 4)])  # under one's least: two's
+    assert led.balance[carl.pubkey] == 3 * UNIT
+    assert [t.left for t in led.trials["fred"].values()] == [1, 1]
+    led = tried(base, [(carl, "fred", T + 10, COIN, 9), (bob, "fred", T + 11, COIN, 9)])
+    assert led.balance[carl.pubkey] == UNIT and led.balance[bob.pubkey] == 3 * UNIT
+    assert [t.left for t in led.trials["fred"].values()] == [1]  # each proof paid one trial only
+
+
+def test_a_proof_under_the_least_or_in_another_asset_or_of_a_call_alone_refunds_nothing(
+        ann, bob, carl, dave, erin):
+    v = ann.topic("fred", "a b c", at=T)
+    t = trial(ann, "fred", UNIT, 5, T + 5, USDC, 100)
+    led = tried([v, grant(ann, 5 * UNIT), t],
+                [(bob, "fred", T + 10, USDC, 99), (carl, "fred", T + 11, COIN, 10**30),
+                 (dave, "fred", T + 12, None, 0), (bob, "fred", T + 13), (erin, "fred", T + 14, USDC,
+                                                                          100)])
+    assert not led.refused
+    assert [led.balance[w.pubkey] for w in (bob, carl, dave, erin)] == [0, 0, 0, UNIT]
+    assert [t.left for t in led.trials["fred"].values()] == [4]
+
+
+def test_a_trial_names_the_least_payment_that_earns_a_refund_an_asset_and_an_amount_above_zero(
+        ann):
+    v = ann.topic("fred", "a b c", at=T)
+    def bad(*tags, at):
+        return ann.sign(TRIAL, "", [["d", "fred"], ["amount", "1"], ["reports", "1"], *tags], at)
+    cases = {"none": bad(at=T + 1), "no amount": bad(["least", COIN], at=T + 2),
+             "zero": bad(["least", COIN, "0"], at=T + 3),
+             "not whole": bad(["least", COIN, "1.5"], at=T + 4),
+             "too many digits": bad(["least", COIN, "1" * 79], at=T + 5),
+             "no asset": bad(["least", "", "1"], at=T + 6),
+             "not an asset": bad(["least", "ethereum:1:address:0x12", "1"], at=T + 7),
+             "an uppercase token": bad(["least", USDC.replace("e", "E"), "1"], at=T + 8),
+             "extra": bad(["least", COIN, "1", "x"], at=T + 9)}
+    led = tried([v, grant(ann, 10 * UNIT), *cases.values()])
+    assert set(led.refused) == {e["id"] for e in cases.values()} and not led.trials
+    for e in (trial(ann, "fred", UNIT, 1, T + 20, USDC, 10**77), trial(ann, "fred", UNIT, 1, T + 21)):
+        assert not tried([v, grant(ann, UNIT), e]).refused
+
+
+def test_a_topics_builders_own_trials_are_taken_past_the_16_a_topic_holds(ann, bob, carl):
+    """A builder is an identity whose proven domain its version's URLs are on: it holds up to
+    16 trials of its own on a topic whatever the strangers hold, and the strangers hold 16."""
+    v = ann.topic("fred", "see https://fred.example/x", at=T)
+    c = stored([v, grant(ann, 100 * UNIT), grant(bob, 100 * UNIT), grant(carl, 100 * UNIT)])
+    c.execute("insert into nip05 (pubkey, domain, verified) values (?, 'fred.example', 1)",
+              (ann.pubkey,))
+    strangers = [trial(bob, "fred", UNIT, 1, T + 10 + i) for i in range(PARAMS.trials + 1)]
+    own = [trial(ann, "fred", UNIT, 1, T + 100 + i) for i in range(PARAMS.trials + 1)]
+    after = trial(carl, "fred", UNIT, 1, T + 200)
+    for e in (*strangers, *own, after):
+        store.accept(c, e)
+    led = ledger.state(c, VOUCH.pubkey, T + DAY - 1, PARAMS)
+    assert set(led.refused) == {strangers[-1]["id"], own[-1]["id"], after["id"]}
+    assert len(led.trials["fred"]) == 2 * PARAMS.trials
+    assert "of its builders' own" in led.refused[own[-1]["id"]]
+    assert "but its builders'" in led.refused[after["id"]]
 
 
 def test_an_end_returns_what_is_left_past_the_ends_date_and_refunds_a_proof_dated_before_it(

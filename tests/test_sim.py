@@ -85,5 +85,14 @@ def test_a_farmer_paying_for_its_keys_reports_nets_a_loss_and_a_trial_mints_noth
     assert measured["trial_crossed_paid_alone"] == (0, 0, 0)
 
 
+def test_a_fake_tokens_log_a_call_of_no_value_and_a_payment_under_the_least_are_refunded_nothing(
+        measured):
+    """The farmer's key whose only Transfer log is a fake token's (proof of nothing), its key whose
+    transaction is a call of no value (proven, no payment) and a user paying under the trial's
+    least: each refunded nothing, as the trial's least is in the builder's token."""
+    for k in ("trial_fake_token_refund", "trial_call_refund", "trial_short_refund"):
+        assert measured[k] == (0, 0, 0), k
+
+
 def test_the_funder_takes_back_what_no_refund_took(measured):
     assert measured["trial_returned"][0] == 6

@@ -564,18 +564,20 @@ class Relay:
             trials = bool(c.execute("select 1 from trialled where d = ?",
                                     (due["topic"],)).fetchone())
         proof = builder = None
+        paid = (None, 0)
         if payees:
             try:
-                builder = used.prove(chains[due["chain"]], due["chain"], due["tx"],
-                                     due["pubkey"], payees, chain.depth(due["chain"]))
-                proof = int(builder is not None)
+                found = used.prove(chains[due["chain"]], due["chain"], due["tx"],
+                                   due["pubkey"], payees, chain.depth(due["chain"]))
+                builder, paid = found or (None, paid)
+                proof = int(found is not None)
             except (OSError, ValueError, RuntimeError, KeyError):
                 pass
         else:
             proof = 0  # no builder's version names an address: a claim
         on = self.onchain() if proof and trials else None  # read before the store is written
         with self.write() as c:
-            used.keep(c, due["report"], proof, builder, now)
+            used.keep(c, due["report"], proof, builder, now, paid)
             if on is not None:  # the proof may refund: the ledger's open trials, kept again
                 store.back(c, ledger.state(c, self.pubkey, int(time.time()) + ledger.TIMELY_S,
                                            *on, self.carried(on, c)))

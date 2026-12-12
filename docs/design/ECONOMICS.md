@@ -118,17 +118,23 @@ and one line more of the asks' turn (OVERVIEW.md, "What the relay takes").
 ## Trials
 
 A builder pays for evidence of use by a **trial** on its topic: it holds `amount` VOUCH for each of
-`reports` refunds. The ledger refunds, no one choosing and nothing minted: each identity whose use
-report of the topic is proven after the trial is paid `amount` once a trial, the first `reports`
-of them, whatever the report says. So a report is paid for being proven, a payment on a chain to
-the builder's address by the reporter's own key (OVERVIEW.md, "Use reports"), never for what it
-says: no one judges that, and a report that praises earns no more than one that complains.
+`reports` refunds, and names the **least** payment that earns one, an asset and an amount above
+zero. The ledger refunds, no one choosing and nothing minted: each identity whose use report of the
+topic is proven after the trial, with a payment of at least the least in that asset, is paid
+`amount` once a trial, the first `reports` of them, whatever the report says. So a report is paid
+for being proven, a payment on a chain to the builder's address by the reporter's own key
+(OVERVIEW.md, "Use reports"), never for what it says: no one judges that, and a report that
+praises earns no more than one that complains. A proof under the least, in another asset or of a
+call alone (a transaction of no value, or a log of a token the builder does not name) is refunded
+nothing.
 
-- **The builder sets `amount` at or under its price.** A refund of at most what was paid nets a
-  payer nothing, so a farmer paying for its reports loses the difference on each, and its keys
+- **The builder sets `amount` at or under its price, and the least at its price.** A refund of at
+  most what was paid nets a payer nothing, so a farmer paying for its reports loses the difference on each, and its keys
   each pay for their own: a key costs nothing, but a payment on a chain does. A builder's own keys
   paying it are refunded from its own trial: they net nothing between them, a trial minting none,
   and they show in the topic's counts as users of nothing else (OVERVIEW.md, "Use reports").
+- **A proof earns one refund**: the oldest open trial of its topic whose least it meets, that has
+  a refund left and has not paid its identity, so two trials do not pay one payment twice.
 - **No fee and no top-up.** A trial's VOUCH only moves, from the funder to those proven. Nothing is
   burned or minted, so paying oneself gains none.
 - **The funder takes back what is left**: its end returns what no refund took, 30 minutes past
@@ -168,7 +174,7 @@ whole number of at most 15.
 | 3876 | bounty | `e` the ask, `p` its asker, `amount` | the ask's asker, from its balance, with the fee |
 | 3877 | award | `e` the bounty marked `bounty`, `e` a reply or version marked `award`, `p` its author, `amount` | whoever put the bounty, within `bounty_days` |
 | 3878 | withdraw | `amount`, `i` the address as NIP-73 names it, `ethereum:<chain id>:address:<hex, lowercase>` | anyone, from its balance, to the contract's chain |
-| 3879 | trial | `d` the topic, `amount` VOUCH a refund, `reports` how many refunds | anyone, from its balance: `amount` times `reports` is held by the trial |
+| 3879 | trial | `d` the topic, `amount` VOUCH a refund, `reports` how many refunds, `least` the asset and the amount in its smallest unit that earns one (`ethereum:<chain id>:coin` or `ethereum:<chain id>:address:<token hex>`, then whole digits above 0) | anyone, from its balance: `amount` times `reports` is held by the trial |
 | 3880 | end of a trial | `d` the topic, `e` the trial | whoever put the trial |
 
 How the ledger reads them (`vouch/ledger.py`, its tests the worked cases):
@@ -199,12 +205,17 @@ How the ledger reads them (`vouch/ledger.py`, its tests the worked cases):
 - **A withdraw** moves its amount from the balance to what its address is owed in all.
 - **A trial** names a topic that exists by its `d` tag, an `amount` and `reports` a whole number
   from 1 to `trial_reports`, and holds their product, taken from its funder's balance at once,
-  which is at least `trial_least`; a topic holds at most `trials` open ones. A trial is refused
-  beyond the balance or past those bounds. No fee is taken.
+  which is at least `trial_least`; it names its `least` payment, an asset and an amount of at
+  most 78 digits above 0. A topic holds at most `trials` open ones, and `trials` more of its
+  builders' own, an identity whose version of it is a proven builder's (OVERVIEW.md, "Identities",
+  read from the store as it has it now, not as of the trial's date, which it cannot say), so
+  strangers holding the places keep no builder off
+  its topic. A trial is refused beyond the balance or past those bounds. No fee is taken.
 - **A proof** is a use report the relay proved ("Use reports" in OVERVIEW.md), its topic, its
-  reporter's identity and when the relay proved it, read from the store as a deposit is read from
-  the chain. It pays, of the topic's open trials, each that has a refund left and has not paid
-  that identity, `amount` to the identity's balance, in the trials' order, whatever the report
+  reporter's identity, when the relay proved it and what was paid (an asset, an amount), read from
+  the store as a deposit is read from the chain. It pays one trial: the oldest of the topic's open
+  trials with a refund left, that has not paid that identity and whose least the payment meets
+  (the same asset, at least the amount), `amount` to the identity's balance, whatever the report
   says. A trial is done when its last refund is paid.
 - **An end** by a trial's funder names its topic and the trial: no more proofs pay it, and what
   it still holds, `amount` for each refund left, returns to the funder `PAID_S` past the end's date.
@@ -254,7 +265,7 @@ In `vouch/ledger.py`'s `Params`, this table their doc.
 | `bounty_days` | 7 | Stack Overflow's bounty period |
 | `trial_reports` | 1,000 | a trial's refunds at most, so a trial's identities paid are bounded |
 | `trial_least` | 1 VOUCH | what a trial holds at least, so a topic's slots are not taken for nothing |
-| `trials` | 16 | open trials a topic holds at most, so a proof's cost is bounded (what a proof reads of them) |
+| `trials` | 16 | open trials a topic holds at most, and again of its builders' own, so a proof's cost is bounded (what a proof reads of them) |
 
 ## What the simulation proves
 
@@ -273,9 +284,12 @@ keys, 5 VOUCH of stake split among them. Locked VOUCH (shares and stakes) costs 
 year, capital's cost. `python -m sim.run` measures 20 seeds (means, 95% bounds, VOUCH over the 10
 days); `tests/test_sim.py` asserts each claim over 6. A world of its own adds a trial: on day 1
 the builder holds 3 VOUCH for each of 10 refunds on its topic, a notional price of 4 off the
-ledger; on day 2 the farmer's 3 keys, the builder's own 2 and 3 users each pay the price and
-report, and each report is proved of its builder as the relay keeps a proof (the users pay a
-second builder too, and one reports twice, one that it failed); on day 5 the builder ends it.
+ledger, its least a payment of the price in the builder's token; on day 2 the farmer's 3 keys, the
+builder's own 2 and 3 users each pay the price and report, and each report is proved of its
+builder as the relay keeps a proof (the users pay a second builder too, and one reports twice, one
+that it failed); the farmer's two more keys try a fake token's log and a zero-value transaction, and a user pays
+under the least; on
+day 5 the builder ends it.
 
 - **Honest work nets positive**: an editor +77.2 [70.3, 84.2], a talker +39.6 [35.4, 43.8], a
   holder +34.1 [30.5, 37.6]. An asker pays 37.8 [35.0, 40.6] for its bounties and their fees.
@@ -301,6 +315,9 @@ second builder too, and one reports twice, one that it failed); on day 5 the bui
   and a second report of a user 0 [0, 0] more.
 - **A farmer's reports for a refund lose**: each of its keys pays the price of 4 for a refund of
   3, so it nets -1 [-1, -1], the difference, a key costing nothing and a payment not.
+- **What was not paid in the token earns nothing**: the farmer's key whose only Transfer log is a
+  fake token's (proof of nothing), its key whose transaction is a call of no value, and a user
+  paying under the least are each refunded 0 [0, 0].
 - **A trial mints nothing**: the ledger holds beyond what was granted, minted and burned 0 [0, 0]
   VOUCH, so a builder's own keys, refunded 3 [3, 3] each, are paid from its own trial; and while
   3 [3, 3] of the users show in the topic's counts as users of another builder's product too,

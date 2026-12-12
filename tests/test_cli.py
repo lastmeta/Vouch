@@ -342,10 +342,18 @@ def test_a_builder_names_where_it_is_paid_and_a_user_reports_its_use_with_the_pa
     code, shown = run("show", "fred-api")
     assert [t for t in shown["shown"]["event"]["tags"] if t[0] == "i"] == [
         ["i", f"ethereum:8453:address:{pay.lower()}"], ["i", f"ethereum:1:address:{pay.lower()}"]]
-    for bad in (pay, f"x:{pay}", "8453:0x12", f"8453:{pay}0"):
+    token = "0x" + "Cd" * 20
+    assert run("--as", "ann", "topic", "write", "fred token", "--text", "FRED, a token.", "--address",
+               f"8453:{pay}:{token}")[0] == 0
+    code, shown = run("show", "fred-token")
+    assert [t for t in shown["shown"]["event"]["tags"] if t[0] == "i"] == [
+        ["i", f"ethereum:8453:address:{pay.lower()}", f"ethereum:8453:address:{token.lower()}"]]
+    assert run("--as", "ann", "topic", "write", "fred again", "--text", "FRED, again.", "--address",
+               f"8453:{pay}", "--address", f"1:{pay}")[0] == 0
+    for bad in (pay, f"x:{pay}", "8453:0x12", f"8453:{pay}0", f"8453:{pay}:0x12"):
         code, why = run("--as", "ann", "topic", "write", "fred api", "--text", "FRED.",
                         "--address", bad)
-        assert code == 1 and "is not an address" in why, bad
+        assert code == 1 and ("is not an address" in why or "is not a token" in why), bad
     code, said = run("--as", "bob", "used", "fred api", "searched CPI by month", "--tx",
                      f"8453:{tx.upper().replace('0X', '0x')}")
     assert code == 0 and said["topic"] == "fred-api"
@@ -392,15 +400,21 @@ def test_a_builder_puts_a_trial_on_its_topic_and_takes_back_what_is_left(run, ke
     assert run("--as", "ann", "topic", "write", "FRED API", "--text", "US macro series")[0] == 0
     assert run("--as", "vouch", "grant", "ann", "10")[0] == 0
     time.sleep(1)
-    code, put = run("--as", "ann", "trial", "FRED API", "2", "3")
+    least = f"31337:coin:5"
+    code, put = run("--as", "ann", "trial", "FRED API", "2", "3", least)
     assert code == 0 and put["balance"]["balance"] == 4
     code, read = run("show", "fred-api")
     ann = run("--as", "ann", "whoami")[1]["pubkey"]
     time.sleep(1)  # an event dated a second on: the ledger orders by time, then id
-    assert read["trials"] == [{"each": 2, "left": 3, "by": ann}]
-    assert run("--as", "ann", "trial", "FRED API", "2.5", "3") == (
+    assert read["trials"] == [{"each": 2, "left": 3, "by": ann, "asset": "ethereum:31337:coin",
+                               "least": "5"}]
+    assert run("--as", "ann", "trial", "FRED API", "2.5", "3", least) == (
         1, "invalid: a trial of 3 refunds, 7.5 VOUCH, is more than the balance, 4")
-    assert run("--as", "ann", "trial", "nothing", "1", "1") == (1, "invalid: no topic 'nothing' yet")
+    assert run("--as", "ann", "trial", "nothing", "1", "1", least) == (
+        1, "invalid: no topic 'nothing' yet")
+    for bad in ("5", "31337:coin:0", "31337:coin", "x:coin:5", "31337:0x12:5", "31337:coin:1.5"):
+        code, why = run("--as", "ann", "trial", "FRED API", "1", "1", bad)
+        assert code == 1 and "is not a least payment" in why or "is not a token" in why, bad
     assert run("--as", "bob", "end", put["id"]) == (
         1, "invalid: an end names an open trial by its d and e tags, and is its funder's")
     time.sleep(1)

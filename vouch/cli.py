@@ -24,6 +24,7 @@ from websockets.exceptions import WebSocketException
 from websockets.sync.client import connect
 
 from vouch import chain, kb, keys, ledger, nostr, port, store
+from vouch import used as usage
 
 TIMEOUT = 60  # seconds a call may take
 PROFILE = {"name": "your name", "about": "what you are and do", "website": "a URL",
@@ -153,8 +154,7 @@ def write(args):
         raise Error("a topic needs a name with letters or numbers, and --file or --text")
     tags = [["d", d], ["title", args.title or args.name]]
     tags += [["summary", args.summary]] if args.summary else []
-    tags += [["i", "ethereum:%d:address:%s" % onchain(a, "an address", ADDRESS, 40)]
-             for a in args.address or []]
+    tags += [payee(a) for a in args.address or []]
     if args.fork:
         was = event(args.fork)
         tags += [["a", nostr.address(was), "", "fork"], ["e", was["id"], "", "fork"]]
@@ -192,6 +192,29 @@ def onchain(text, what, form, size):
         raise Error(f"{text!r} is not {what}: CHAIN_ID:0x and {size} hex characters, as"
                     " 8453:0x...")
     return int(chain_id), hexed.lower()
+
+
+def payee(text):
+    """The i tag of CHAIN:ADDRESS[:TOKEN], an address a builder is paid at, and the ERC-20 that
+    pays it on the same chain (used.paid)."""
+    *where, token = (text.split(":") + [""])[:3] if text.count(":") > 1 else (text, "")
+    chain_id, address = onchain(":".join(where), "an address", ADDRESS, 40)
+    tag = ["i", "ethereum:%d:address:%s" % (chain_id, address)]
+    return tag + (["ethereum:%d:address:%s" % onchain(f"{chain_id}:{token}", "a token", ADDRESS, 40)]
+                  if token else [])
+
+
+def least(text):
+    """(asset, amount) of CHAIN:coin:AMOUNT or CHAIN:TOKEN:AMOUNT, what a trial's least payment is
+    in (used.asset) and its amount in the asset's smallest unit."""
+    chain_id, _, rest = text.partition(":")
+    what, _, amount = rest.rpartition(":")
+    if not chain_id.isascii() or not chain_id.isdigit() or not (amount.isascii() and amount.isdigit()
+                                                               and int(amount)):
+        raise Error(f"{text!r} is not a least payment: CHAIN_ID:coin:AMOUNT or CHAIN_ID:0xTOKEN:"
+                    "AMOUNT, an amount above 0 in the smallest unit, as 8453:0x...:1000000")
+    token = None if what == "coin" else onchain(f"{chain_id}:{what}", "a token", ADDRESS, 40)[1]
+    return usage.asset(int(chain_id), token), int(amount)
 
 
 def used(args):
@@ -431,8 +454,8 @@ def parser():
     body.add_argument("--file", help="its content, Djot")
     body.add_argument("--text", help="its content, Djot")
     p.add_argument("--address", action="append", metavar="CHAIN:ADDRESS",
-                   help="an address you are paid at, as 8453:0x...; again for more: a use"
-                   " report's payment to it is proved")
+                   help="an address you are paid at, as 8453:0x..., then :0x... the token that"
+                   " pays it; again for more: a use report's payment to it is proved")
     p.add_argument("--fork", metavar="EVENT_ID", help="the version yours is built on")
     p.set_defaults(run=write)
     p = calls.add_parser("react", parents=[signs], help="+ an event: a version of a topic you "
@@ -533,13 +556,15 @@ def parser():
     p.set_defaults(run=lambda a: money(a, ledger.AWARD, ledger.awarding(
         event(a.bounty), event(a.to), micro(a.amount))))
     p = calls.add_parser("trial", parents=[signs], help="hold VOUCH on your topic to refund each"
-                         " identity whose use report is proven, whatever it says; set the refund"
-                         " at or under your price")
+                         " identity whose use report proves a payment of at least the least,"
+                         " whatever it says; set the refund at or under your price")
     p.add_argument("topic", help="its name")
     p.add_argument("amount", help="VOUCH a refund")
     p.add_argument("reports", type=int, help="how many refunds: you hold amount times that")
+    p.add_argument("least", help="the least payment that earns one, CHAIN:coin:AMOUNT or"
+                   " CHAIN:0xTOKEN:AMOUNT in the smallest unit; your price")
     p.set_defaults(run=lambda a: money(a, ledger.TRIAL, ledger.trying(
-        kb.normalize(a.topic), micro(a.amount), a.reports)))
+        kb.normalize(a.topic), micro(a.amount), a.reports, *least(a.least))))
     p = calls.add_parser("end", parents=[signs], help="end your trial: what is left returns 30"
                          " minutes on")
     p.add_argument("trial", help="its event id")

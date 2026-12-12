@@ -8,7 +8,7 @@ import pytest
 
 from conftest import Who
 from test_server import URL, Served
-from vouch import nostr, web
+from vouch import db, nostr, web
 
 SM = "{http://www.sitemaps.org/schemas/sitemap/0.9}"
 EVIL = "<script>alert(1)</script><img src=x onerror=alert(2)>&amp; \"'"
@@ -152,7 +152,25 @@ def test_a_page_says_a_trial_is_open_how_many_refunds_are_left_and_how_much_each
     api.ok("publish", event=VOUCH.sign(ledger.GRANT, "", ledger.granting(
         ann.pubkey, 5 * ledger.UNIT), now - 1))
     api.ok("publish", event=ann.sign(ledger.TRIAL, "", ledger.trying(
-        "fred-api", ledger.UNIT // 2, 3), now))
+        "fred-api", ledger.UNIT // 2, 3, "ethereum:31337:coin", 7), now))
     html = api.http.get("/t/fred-api").text
-    assert re.search(r"<dt>Trial</dt><dd>Trial open: 3 refunds of 0\.5 VOUCH, each to an identity"
-                     r" whose report(&#x27;|')s payment is proven, whatever it says</dd>", html)
+    assert re.search(r"<dt>Trial</dt><dd>Trial open: 3 refunds of 0\.5 VOUCH for a payment of at"
+                     r" least 7 of ethereum:31337:coin, each to an identity whose report proves"
+                     r" one, whatever it says</dd>", html)
+
+
+def test_a_page_marks_a_proven_report_a_payment_or_a_call_alone(api, ann, bob, carl):
+    from vouch import used
+    shown = ann.topic("fred-api", "US macro series.", title="FRED API", summary="Macro series")
+    api.ok("publish", event=shown)
+    paid = comment(bob, shown, "paid", [["t", "used"], ["i", "ethereum:31337:tx:0x" + "1" * 64]])
+    call = comment(carl, shown, "called", [["t", "used"], ["i", "ethereum:31337:tx:0x" + "2" * 64]])
+    for e in (paid, call):
+        api.ok("publish", event=e)
+    with db.connect(api.path) as c:
+        used.keep(c, paid["id"], 1, ann.pubkey, 1, ("ethereum:31337:coin", 5))
+        used.keep(c, call["id"], 1, ann.pubkey, 2, (None, 0))
+    html = api.http.get("/t/fred-api").text
+    assert "use report: a payment to the builder, proven on its chain" in html
+    assert "use report: a call to the builder, proven on its chain, nothing paid" in html
+    assert "1 with a payment proven, 1 with a call alone proven" in html

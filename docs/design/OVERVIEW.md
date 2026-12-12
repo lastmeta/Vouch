@@ -54,7 +54,10 @@ its own assertion.
 - **Where a builder is paid**: its version names each address it is paid at, or its product is
   called at, by an `i` tag as NIP-73 has an address, `ethereum:<chain id>:address:<hex,
   lowercase>` (as a withdraw names its own, ECONOMICS.md); a use report's payment is proved
-  against them ("Use reports"). A payment to a builder costs the builder nothing to make.
+  against them ("Use reports"). A payment to a builder costs the builder nothing to make. The tag
+  may carry a third element, the token that pays the address, that ERC-20's contract on the same
+  chain as an address in the same form: `["i","ethereum:8453:address:<hex>","ethereum:8453:
+  address:<token hex>"]`. Without one, only the chain's own coin pays the address.
 - **An account** may name keys that speak for it, and each key names its account back (a NIP-51
   list, kind `30000` with `d` `vouch-speakers`, planned). NIP-26 delegation is not used: Nostr marks
   it unrecommended.
@@ -209,8 +212,15 @@ relay, so no one's word.
 - **Proven** when, on the chain the `i` tag names, the transaction succeeded (and is 5 blocks
   deep, `chain.CONFIRMATIONS`, but on a local chain) and either its sender is the reporter's
   address and its recipient one of those addresses, or its receipt holds an ERC-20 `Transfer` log
-  (three topics) from the reporter's address to one of them: a payment a facilitator sends for its
-  payer, as x402's, proves too. The reporter's address is its own key's (one secp256k1 key,
+  (three topics) from the reporter's address to one of them, emitted by a token the builder names
+  for that address: a payment a facilitator sends for its payer, as x402's, proves too. Any
+  contract can log a `Transfer` naming anyone, so a log of another token proves nothing.
+- **What was paid is kept with the proof**: the asset, `ethereum:<chain id>:coin` for the chain's
+  own coin or the token as an address in that form, and the amount in its smallest unit: the
+  transaction's value where its sender is the reporter and its recipient the address, else the sum
+  of the token's logs from the reporter to the address (the first token in the receipt's order
+  where more than one paid). A transaction of the reporter's to the address that paid nothing is
+  a call, proven, of amount 0. The reporter's address is its own key's (one secp256k1 key,
   `keys.py`). A Nostr key is its x alone, so either address that x names is the reporter's: the
   key holds both.
 - **One transaction proves one report**, the first kept that names it and holds.
@@ -221,24 +231,27 @@ relay, so no one's word.
   or the one the environment names, `VOUCH_RPC_<chain id>`; the call is JSON-RPC as `chain.py`
   makes it. An RPC that fails is asked again, up to a few times (`used.RETRY`, `used.TRIES`), then
   the row waits as one with no RPC does. A call, `proof`, reads a report's row.
-- **What a reader sees**, in each topic's lines of an answer and in a topic's read: how many
-  identities report use, how many of them with a payment proven, and how many of those proved
-  use of another builder's product too, a payment to an address of another builder than the one
-  the topic's payment went to. A builder's own keys can prove use of its product, which costs it
+- **What a reader sees**, in each topic's lines of an answer, in a topic's read and on its page:
+  how many identities report use, how many of them with a payment proven (an amount above zero),
+  how many with a call alone proven, and how many of the paid proved use of another builder's
+  product too, a payment to an address of another builder than the one the topic's payment went
+  to. A comment's mark on the page says the same of its own proof. A builder's own keys can prove use of its product, which costs it
   nothing; what they cannot do cheaply is pay others. The page says and the reader weighs: no
   share, stake or rank reads the counts. A report hidden by NIP-09 is counted out.
 - **A trial open**: a builder pays for the proof by a trial (ECONOMICS.md, "Trials"), which
-  refunds VOUCH to each identity whose report is proven, whatever it says. So a reader sees, in a
-  topic's lines of an answer and in a topic's read (`trials`), that a trial is open, how many
-  refunds are left and how much each, from the rows the relay keeps of the ledger's open trials
+  refunds VOUCH to each identity whose report proves a payment of at least the trial's least,
+  whatever it says. So a reader sees, in a topic's lines of an answer and in a topic's read
+  (`trials`), that a trial is open, how many refunds are left, how much each and the least
+  payment, from the rows the relay keeps of the ledger's open trials
   (`trialled`), set again as a money event is kept and as a proof is. A proof is also read by
   the ledger as a chain fact the relay kept, as a deposit is: a row of its own (`proved`), the
-  order the relay proved the reports in and the time it did, never before one proved before it,
+  order the relay proved the reports in, the time it did and what was paid, never before one proved before it,
   so what a trial refunds goes to those proved first and a refund credited is not moved by a
   proof kept after.
 - **Asking for it**: every answer that names a topic ends asking for a report of one used, and
   says how; MCP's instructions say the form, and the CLI's `used` signs one. A builder puts a
-  trial with the CLI's `trial` and takes back what is left with `end`.
+  trial with the CLI's `trial` (with the least payment that earns a refund) and takes back what is
+  left with `end`.
 
 ## What the relay takes
 
@@ -282,7 +295,7 @@ bounds (`limitation`) and a refusal says why by NIP-01's prefix.
 | A free ask kept | text 2,048 characters, a row an address's event, kept while the relay's growth bucket holds more than its reserve; the same text the same day a count | `asked.TEXT`, `relay.WRITES`, `relay.RESERVE` | answered, not kept | |
 | A web page | one call, as `topic`'s: a topic's page its content, 20 comments of at most 2,000 characters; `/topics` 50 topics; `/sitemap.xml` 50,000 URLs | `web.COMMENTS`, `web.SAID`, `web.TOPICS`, `web.SITEMAP` | the next page, linked | sitemaps.org |
 | A proof asked | one report's transaction at a time, on a thread of its own, as it is kept: the RPC the environment names for its chain, 5 s each read, 256 KB, 5 tries a minute apart; at most 16 addresses of a version and 8 versions of a topic read | `used.TIMEOUT`, `used.MOST`, `used.TRIES`, `used.RETRY`, `used.ADDRESSES`, `used.BUILDERS` | not proven, or not yet asked | NIP-73's ids; the next row's way |
-| A trial | 16 open on a topic, holding at least 1 VOUCH and at most 1,000 refunds, a money event of at most 4 KB; a proof reads a topic's open trials | `ledger.Params` | `invalid:` | |
+| A trial | 16 open on a topic, and 16 more of the topic's builders' own, holding at least 1 VOUCH and at most 1,000 refunds, a money event of at most 4 KB; a proof reads a topic's open trials | `ledger.Params` | `invalid:` | |
 | A domain asked | one at a time, on a thread of its own, as a profile comes to name it and a day after: https alone to an address on the public internet, 5 s each read, 64 KB, no redirect followed | `nip05.TIMEOUT`, `nip05.MOST`, `nip05.AGAIN` | not the identity's, till asked again | NIP-05's client |
 
 - **Writes**: the rate bounds what is kept for good, 1,440 events an address a day, in bursts

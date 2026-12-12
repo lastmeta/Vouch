@@ -15,7 +15,7 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from fractions import Fraction
 
-from vouch import kb, nostr, store
+from vouch import kb, nostr, store, used
 
 DAY = 86400
 UNIT = 10**6  # micro-VOUCH a VOUCH
@@ -111,8 +111,10 @@ def awarding(bounty, to, n):  # AWARD: to, a reply to the ask or a version its a
             ["amount", decimal(n)]]
 
 
-def trying(d, n, reports):  # TRIAL: n VOUCH a refund, reports of them, on topic d
-    return [["d", d], ["amount", decimal(n)], ["reports", str(reports)]]
+def trying(d, n, reports, asset, least):  # TRIAL: n VOUCH a refund, reports of them, on topic d,
+    # to a proof of a payment of at least `least` of the asset (used.asset)
+    return [["d", d], ["amount", decimal(n)], ["reports", str(reports)],
+            ["least", asset, str(least)]]
 
 
 def ending(trial):  # END: a trial, by its funder
@@ -186,24 +188,29 @@ class Award:
 @dataclass(frozen=True)
 class Proof:
     """A use report the relay proved (used.py), the nth it did: its topic and reporter, at the
-    time it kept the proof, as a Deposit is a chain fact at its block's time."""
+    time it kept the proof, as a Deposit is a chain fact at its block's time, and what was paid:
+    its asset (None for a call alone) and the amount in its smallest unit."""
     seq: int
     report: str
     topic: str
     identity: str
     at: int
+    asset: str | None = None
+    amount: int = 0
 
 
 @dataclass
 class Trial:
-    """VOUCH a builder holds for refunds (ECONOMICS.md, "Trials"): n each, left of them, and the
-    identities already paid."""
+    """VOUCH a builder holds for refunds (ECONOMICS.md, "Trials"): n each, left of them, the
+    least payment that earns one (an asset, an amount) and the identities already paid."""
     id: str
     by: str
     topic: str
     n: int
     left: int
     at: int
+    asset: str
+    least: int
     paid: dict = field(default_factory=dict)  # identity -> None, in the order paid
 
 
@@ -312,15 +319,18 @@ class World:
             f"select * from events where kind in ({','.join('?' * len(KINDS))}) and"
             " created_at > ?", (*KINDS, since.until if since else -1))]
         self._read, self._words, self._weighed, self._firsts, self._starts = {}, {}, {}, {}, {}
+        self._builders = {}
 
     def proofs(self):
         """The use reports the relay proved, dated after since (when given), in the order it
         proved them (the store's `proved`, db.py, by an index of their time). Read once, when
         a trial is open or among the money events (compute)."""
         if self._proofs is None:
-            self._proofs = [Proof(r["seq"], r["report"], r["topic"], r["pubkey"], r["at"])
+            self._proofs = [Proof(r["seq"], r["report"], r["topic"], r["pubkey"], r["at"],
+                                  r["asset"], int(r["amount"]))
                             for r in self.c.execute(
-                "select seq, report, topic, pubkey, at from proved where at > ? order by at, seq",
+                "select seq, report, topic, pubkey, at, asset, amount from proved where at > ?"
+                " order by at, seq",
                 (self.since.until if self.since else -1,))]
         return self._proofs
 
@@ -340,6 +350,13 @@ class World:
     def note(self, id):
         """A note of the conversation, whole: a bounty's ask."""
         return self._whole(id, 1)
+
+    def builders(self, d):
+        """The identities that are a topic's builders (used.builders), as the store has them
+        now, read once."""
+        if d not in self._builders:
+            self._builders[d] = {pubkey for pubkey, _ in used.builders(self.c, d)}
+        return self._builders[d]
 
     def began(self, d):
         """The date of a topic's oldest version, None when it has none: from the index of its
@@ -579,17 +596,18 @@ def release(led, upto):
 
 
 def refund(led, proof):
-    """A proof paid: each open trial of its topic that has a refund left and has not paid its
-    identity pays it its amount, in the order the trials were put; one whose last refund is
-    paid is done."""
+    """A proof paid: the oldest open trial of its topic that has a refund left, has not paid its
+    identity and whose least payment it meets (the same asset, at least the amount) pays it its
+    amount; one whose last refund is paid is done."""
     open_ = led.trials.get(proof.topic, {})
-    for id, t in list(open_.items()):
-        if proof.identity not in t.paid:
+    for id, t in open_.items():
+        if proof.identity not in t.paid and proof.asset == t.asset and proof.amount >= t.least:
             t.paid[proof.identity] = None
             t.left -= 1
             led.balance[proof.identity] += t.n
             if not t.left:
                 del open_[id]
+            break
     if proof.topic in led.trials and not open_:
         del led.trials[proof.topic]
 
@@ -798,16 +816,23 @@ def apply(led, w, e, day):
         if not d or not reports or reports > p.trial_reports:
             return f"a trial names its topic by a d tag and its refunds, from 1 to" \
                    f" {p.trial_reports}, by a reports tag, a whole number"
+        least = next((t for t in e["tags"] if t[:1] == ["least"]), [])
+        if len(least) != 3 or not isinstance(least[1], str) or not used.ASSET.fullmatch(
+                least[1]) or not (floor := nostr.whole(least[2], used.AMOUNT)):
+            return "a trial names the least payment that earns a refund by a least tag: an asset" \
+                   " and an amount above zero"
         if (began := w.began(d)) is None or began > t:
             return f"no topic {d!r} yet"
         if n * reports < p.trial_least:
             return f"a trial holds at least {decimal(p.trial_least)} VOUCH"
-        if len(led.trials.get(d, ())) >= p.trials:
-            return f"a topic holds at most {p.trials} open trials"
+        builder, builders = who in w.builders(d), w.builders(d)
+        if sum((t.by in builders) == builder for t in led.trials.get(d, {}).values()) >= p.trials:
+            return f"a topic holds at most {p.trials} open trials" + (
+                " of its builders' own" if builder else " but its builders'")
         if why := short(f"a trial of {reports} refunds", n * reports, led.balance[who]):
             return why
         led.balance[who] -= n * reports
-        led.trials[d][e["id"]] = Trial(e["id"], who, d, n, reports, t)
+        led.trials[d][e["id"]] = Trial(e["id"], who, d, n, reports, t, least[1], floor)
     elif kind == END:
         d = nostr.tag(e, "d") or ""
         trial = led.trials.get(d, {}).get(nostr.tag(e, "e"))

@@ -3,8 +3,9 @@ used for, what happened and under what conditions, and where the product was pai
 chain one i tag naming the transaction as NIP-73 does. The relay proves it against the addresses
 the topic's builders name, off the write path as a domain is asked (nip05.py, relay.Relay.proofs):
 one report at a time, as it is kept, its result a row (db.py, used), and keeps the counts a
-reader sees: the identities reporting use, with a payment proven, and of those the ones that
-proved use of another builder's product too. A chain is read over JSON-RPC as chain.py reads it,
+reader sees: the identities reporting use, with a payment proven (what was paid, an asset and an
+amount, kept with the proof), with a call alone proven, and of the paid the ones that proved use of
+another builder's product too. A chain is read over JSON-RPC as chain.py reads it,
 its reads bounded as nip05's are."""
 import http.client
 import json
@@ -28,6 +29,9 @@ ADDRESSES = 16  # addresses read of a builder's version, the first in its tags' 
 BUILDERS = 8  # builders' versions read of a topic, the first kept
 TX = re.compile(r"ethereum:([0-9]{1,18}):tx:(0x[0-9a-f]{64})")  # NIP-73's, its hash lowercase
 ADDRESS = re.compile(r"ethereum:([0-9]{1,18}):address:(0x[0-9a-f]{40})")
+ASSET = re.compile(r"ethereum:([0-9]{1,18}):(coin|address:(0x[0-9a-f]{40}))")  # what a payment is
+# in: a chain's own coin, or an ERC-20 as an address of its chain
+AMOUNT = 78  # digits of an amount in an asset's smallest unit: a uint256's
 TRANSFER = "0x" + keccak(text="Transfer(address,address,uint256)").hex()  # ERC-20's log
 
 
@@ -42,13 +46,22 @@ def parse(e):
     return None, None
 
 
+def asset(chain, token=None):
+    """What a payment is in, as a trial's least and a proof name it: the chain's own coin, or
+    the ERC-20 token at that address of the chain."""
+    return f"ethereum:{chain}:" + (f"address:{token}" if token else "coin")
+
+
 def paid(tags):
-    """[(chain id, address)] a version's tags name as where it is paid, by i tags of NIP-73's
-    form, the first ADDRESSES of them."""
+    """[(chain id, address, the token that pays it or None)] a version's tags name as where it
+    is paid, by i tags of NIP-73's form, the first ADDRESSES of them. A third element names the
+    token, an address of the same chain in the same form; one that does not leaves the address
+    paid in the chain's coin alone."""
     found = []
     for t in tags:
         if len(t) > 1 and t[0] == "i" and (a := ADDRESS.fullmatch(t[1])):
-            found.append((int(a[1]), a[2]))
+            token = ADDRESS.fullmatch(t[2]) if len(t) > 2 and isinstance(t[2], str) else None
+            found.append((int(a[1]), a[2], token[2] if token and token[1] == a[1] else None))
             if len(found) == ADDRESSES:
                 break
     return found
@@ -78,13 +91,13 @@ def builders(c, d):
 
 
 def payees(c, d, chain):
-    """{address: the builder's pubkey} a payment on a chain may go to for a topic's use: the
-    first builder naming one."""
+    """{address: (the builder's pubkey, {the tokens that pay it})} a payment on a chain may go to
+    for a topic's use: the first builder naming one, with the tokens it names for it."""
     out = {}
     for pubkey, named in builders(c, d):
-        for on, address in named:
-            if on == chain:
-                out.setdefault(address, pubkey)
+        for on, address, token in named:
+            if on == chain and out.setdefault(address, (pubkey, set()))[0] == pubkey and token:
+                out[address][1].add(token)
     return out
 
 
@@ -123,12 +136,15 @@ def rpc(url, method, *params, timeout=TIMEOUT):
 
 
 def prove(url, chain, tx, pubkey, payees, deep=0):
-    """The builder (its pubkey, of payees) a transaction proves the reporter's use of, None when
-    it proves none: the node at url is the chain's, the transaction succeeded, and either its
-    sender is the reporter's address and its recipient one of payees', or its receipt holds an
-    ERC-20 Transfer log (three topics) from the reporter's address to one of them. Raises where
-    nothing is known yet: the RPC not answering (OSError, ValueError, RuntimeError), or the
-    transaction fewer than deep blocks behind the head."""
+    """(the builder, what was paid) a transaction proves the reporter's use of, None when it
+    proves none: the node at url is the chain's, the transaction succeeded, and either its sender
+    is the reporter's address and its recipient one of payees' (a call), or its receipt holds an
+    ERC-20 Transfer log (three topics) from the reporter's address to one of them, emitted by a
+    token payees names for it. What was paid is (asset, amount): the chain's coin and the
+    transaction's value where it is above zero, else the first such token and the sum of its logs;
+    (None, 0) for a call that paid nothing. Raises where nothing is known yet: the RPC not
+    answering (OSError, ValueError, RuntimeError), or the transaction fewer than deep blocks
+    behind the head."""
     if int(rpc(url, "eth_chainId"), 16) != chain:
         raise RuntimeError(f"{url} is not chain {chain}'s RPC")
     if not (receipt := rpc(url, "eth_getTransactionReceipt", tx)) or int(receipt["status"], 16) != 1:
@@ -137,16 +153,25 @@ def prove(url, chain, tx, pubkey, payees, deep=0):
         raise RuntimeError(f"{tx} is not {deep} blocks deep yet")
     me = addresses(pubkey)
     sent = rpc(url, "eth_getTransactionByHash", tx) or {}
-    if (sent.get("from") or "").lower() in me and (to := (sent.get("to") or "").lower()) in payees:
-        return payees[to]
+    to = (sent.get("to") or "").lower()
+    called = (sent.get("from") or "").lower() in me and to in payees
+    if called and (value := int(sent.get("value") or "0x0", 16)):
+        return payees[to][0], (asset(chain), value)
+    sums = {}  # (token, payee) -> what its logs from the reporter to the payee sum to
     for log in receipt["logs"]:
         topics = log.get("topics") or []
         if len(topics) == 3 and topics[0] == TRANSFER and all(
                 int(t, 16) < 2 ** 160 for t in topics[1:]):
             payer, payee = ("0x" + t[-40:].lower() for t in topics[1:])
-            if payer in me and payee in payees:
-                return payees[payee]
-    return None
+            token = (log.get("address") or "").lower()
+            if payer in me and payee in payees and token in payees[payee][1]:
+                sums[token, payee] = sums.get((token, payee), 0) + int(log.get("data") or "0x0", 16)
+    for (token, payee), amount in sums.items():
+        if amount:
+            return payees[payee][0], (asset(chain, token), amount)
+    if called:
+        return payees[to][0], (None, 0)
+    return (payees[next(iter(sums))[1]][0], (None, 0)) if sums else None
 
 
 def kept(c, e, topic):
@@ -169,40 +194,55 @@ def hidden(c, ids):
 
 def settle(c, topic, pubkey, cascade=False):
     """An identity's row of a topic made again of its reports in view (reporters), the topic's
-    counts (uses) moved by what changed: it reports use; one of them is proven; and it is
-    crossed, being proven there and having proved use of a builder other than every one it
-    paid for this topic, on any topic. With cascade its other topics' rows are made again too,
-    where that last can have changed: a proof came or went."""
-    rows = c.execute("select u.proof, u.builder from used u join events e on e.id = u.report"
-                     " where u.topic = ? and u.pubkey = ? and e.hidden_by is null",
+    counts (uses) moved by what changed: it reports use; one of them is proven; one of them
+    proves a payment (an amount above zero), the rest a call alone; and it is crossed, being paid
+    there and having proved a payment to a builder other than every one it paid for this topic,
+    on any topic. With cascade its other topics' rows are made again too, where that last can
+    have changed: a proof came or went."""
+    rows = c.execute("select u.proof, u.builder, u.amount from used u join events e on e.id ="
+                     " u.report where u.topic = ? and u.pubkey = ? and e.hidden_by is null",
                      (topic, pubkey)).fetchall()
-    paid_to = {r["builder"] for r in rows if r["proof"] == 1}
-    now = (int(bool(rows)), int(bool(paid_to)), int(bool(paid_to) and bool(c.execute(
-        "select 1 from used u join events e on e.id = u.report where u.pubkey = ? and"
-        " u.proof = 1 and e.hidden_by is null and u.builder not in (%s) limit 1"
-        % ",".join("?" * len(paid_to)), (pubkey, *paid_to)).fetchone())))
-    was = c.execute("select proven, crossed from reporters where topic = ? and pubkey = ?",
+    paid_to = {r["builder"] for r in rows if r["proof"] == 1 and r["amount"] != "0"}
+    now = (int(bool(rows)), int(any(r["proof"] == 1 for r in rows)), int(bool(paid_to)),
+           int(bool(paid_to) and bool(c.execute(
+               "select 1 from used u join events e on e.id = u.report where u.pubkey = ? and"
+               " u.proof = 1 and u.amount != '0' and e.hidden_by is null and u.builder not in (%s)"
+               " limit 1" % ",".join("?" * len(paid_to)), (pubkey, *paid_to)).fetchone())))
+    was = c.execute("select proven, paid, crossed from reporters where topic = ? and pubkey = ?",
                     (topic, pubkey)).fetchone()
-    before = (1, *was) if was else (0, 0, 0)
+    before = (1, *was) if was else (0, 0, 0, 0)
     if now != before:
         c.execute("delete from reporters where topic = ? and pubkey = ?", (topic, pubkey))
         if now[0]:
-            c.execute("insert into reporters values (?, ?, ?, ?)", (topic, pubkey, *now[1:]))
-        c.execute("insert into uses values (?, 0, 0, 0) on conflict (d) do nothing", (topic,))
-        c.execute("update uses set reporting = reporting + ?, proven = proven + ?, crossed ="
-                  " crossed + ? where d = ?", (*(a - b for a, b in zip(now, before)), topic))
+            c.execute("insert into reporters (topic, pubkey, proven, paid, crossed) values"
+                      " (?, ?, ?, ?, ?)", (topic, pubkey, *now[1:]))
+        c.execute("insert into uses (d, reporting, proven, paid, crossed) values (?, 0, 0, 0, 0)"
+                  " on conflict (d) do nothing", (topic,))
+        c.execute("update uses set reporting = reporting + ?, proven = proven + ?, paid = paid +"
+                  " ?, crossed = crossed + ? where d = ?",
+                  (*(a - b for a, b in zip(now, before)), topic))
     if cascade:
         for (other,) in c.execute("select topic from reporters where pubkey = ? and topic != ?"
-                                  " and proven = 1", (pubkey, topic)).fetchall():
+                                  " and paid = 1", (pubkey, topic)).fetchall():
             settle(c, other, pubkey)
 
 
 def counts(c, d):
     """A topic's use counts as its row keeps them (settle): the identities reporting use, how
-    many of them with a payment proven, and how many of those proved use of another builder's
-    product too."""
-    row = c.execute("select reporting, proven, crossed from uses where d = ?", (d,)).fetchone()
-    return dict(zip(("reporting", "proven", "crossed"), row or (0, 0, 0)))
+    many of them with a proof (proven), how many of those with a payment (paid), the rest a
+    call alone, and how many of the paid proved use of another builder's product too."""
+    row = c.execute("select reporting, proven, paid, crossed from uses where d = ?",
+                    (d,)).fetchone()
+    return dict(zip(("reporting", "proven", "paid", "crossed"), row or (0, 0, 0, 0)))
+
+
+def resettle(c):
+    """Every identity's row of each topic, and each topic's counts, made again of the reports
+    (db.init), where a store from before kept no payment with a proof."""
+    c.execute("delete from reporters")
+    c.execute("delete from uses")
+    for row in c.execute("select distinct topic, pubkey from used").fetchall():
+        settle(c, *row)
 
 
 def due(c, now, chains):
@@ -232,28 +272,33 @@ def waiting(c, chains):
         " in (%s) limit 1" % ",".join("?" * len(chains)), tuple(chains)).fetchone())
 
 
-def keep(c, report, proof, builder, now):
-    """What a chain said of a report, at now: proof 1 and the builder paid, 0, or None where it
-    could not say (tried once more, asked again RETRY after). A transaction a report proved
-    already proves no other: a second that holds is not proven. The topic's counts follow."""
+def keep(c, report, proof, builder, now, paid=(None, 0)):
+    """What a chain said of a report, at now: proof 1, the builder and what was paid (an asset,
+    an amount: prove), 0, or None where it could not say (tried once more, asked again RETRY
+    after). A transaction a report proved already proves no other: a second that holds is not
+    proven. The topic's counts follow."""
     row = c.execute("select topic, pubkey, chain, tx from used where report = ?",
                     (report,)).fetchone()
     if proof and c.execute("select 1 from used where chain = ? and tx = ? and proof = 1",
                            (row["chain"], row["tx"])).fetchone():
         proof, builder = 0, None
-    c.execute("update used set proof = ?, builder = ?, checked = ?, tries = tries + 1 where"
-              " report = ?", (proof, builder if proof else None, int(now), report))
+    asset, amount = paid if proof else (None, 0)
+    c.execute("update used set proof = ?, builder = ?, asset = ?, amount = ?, checked = ?,"
+              " tries = tries + 1 where report = ?",
+              (proof, builder if proof else None, asset, str(amount), int(now), report))
     if proof:  # a fact the ledger reads, at the time kept and never before a proof kept before
-        c.execute("insert into proved (report, topic, pubkey, at) values (?, ?, ?, max(?,"
-                  " coalesce((select max(at) from proved), 0)))",
-                  (report, row["topic"], row["pubkey"], int(now)))
+        c.execute("insert into proved (report, topic, pubkey, asset, amount, at) values (?, ?, ?,"
+                  " ?, ?, max(?, coalesce((select max(at) from proved), 0)))",
+                  (report, row["topic"], row["pubkey"], asset, str(amount), int(now)))
     settle(c, row["topic"], row["pubkey"], bool(proof))
 
 
 def state(c, id):
     """Where a use report stands (the proof call): its topic, reporter, the chain and transaction
     it names (None for a claim), proof, proven or not, or waiting to be asked, claim when it names
-    no transaction; the builder it proved use of, when it was last asked and how many times; None
+    no transaction; the builder it proved use of, what was paid (the asset, None for a call alone,
+    and the amount in its smallest unit, as a number text), when it was last asked and how many
+    times; None
     when it is no use report kept."""
     row = c.execute("select * from used where report = ?", (id,)).fetchone()
     if row is None:
@@ -261,8 +306,8 @@ def state(c, id):
     proof = "claim" if row["tx"] is None else "waiting" if row["proof"] is None else (
         "proven" if row["proof"] else "not")
     return {"report": id, "topic": row["topic"], "identity": row["pubkey"], "chain": row["chain"],
-            "tx": row["tx"], "proof": proof, "builder": row["builder"],
-            "checked": row["checked"], "tries": row["tries"]}
+            "tx": row["tx"], "proof": proof, "builder": row["builder"], "asset": row["asset"],
+            "amount": row["amount"], "checked": row["checked"], "tries": row["tries"]}
 
 
 def reuse(c):
@@ -280,7 +325,8 @@ def reuse(c):
 def reprove(c):
     """The rows of the use reports proved, made of the reports' own where a store from before
     them has none (db.init), in the order they were asked."""
-    for row in c.execute("select report, topic, pubkey, checked from used where proof = 1 order"
-                         " by checked, rowid").fetchall():
-        c.execute("insert or ignore into proved (report, topic, pubkey, at) values (?, ?, ?, max(?,"
-                  " coalesce((select max(at) from proved), 0)))", tuple(row))
+    for row in c.execute("select report, topic, pubkey, asset, amount, checked from used where"
+                         " proof = 1 order by checked, rowid").fetchall():
+        c.execute("insert or ignore into proved (report, topic, pubkey, asset, amount, at) values"
+                  " (?, ?, ?, ?, ?, max(?, coalesce((select max(at) from proved), 0)))",
+                  tuple(row))

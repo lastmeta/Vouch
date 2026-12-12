@@ -665,12 +665,14 @@ def test_a_payment_on_a_private_anvil_proves_a_use_report_by_a_token_transfer_or
     for who in (bob, carl):
         buy(url, who, contract)
     me = chain.rpc(url, "eth_chainId")
-    paid = {address(ann).lower(): ann.pubkey}
+    token = contract.lower()  # VOUCH, an ERC-20, is the token the builder's address names
+    paid = {address(ann).lower(): (ann.pubkey, {token})}
+    coin, vouch = used.asset(int(me, 16)), used.asset(int(me, 16), token)
     transfer = lambda by, to: chain.send(url, key(by), contract, chain.calldata(
         "transfer(address,uint256)", to, 5 * 10**6))
     proving = {
-        "a transfer of the reporter's own": (transfer(bob, address(ann)), ann.pubkey),
-        "a call": (chain.send(url, key(bob), address(ann), b""), ann.pubkey),
+        "a transfer of the reporter's own": (transfer(bob, address(ann)), (ann.pubkey, (vouch, 5 * 10**6))),
+        "a call": (chain.send(url, key(bob), address(ann), b""), (ann.pubkey, (None, 0))),
         "a transfer to another": (transfer(bob, address(dave)), None),
         "a transfer by another": (transfer(carl, address(ann)), None)}
     for name, (hash, builder_) in proving.items():
@@ -689,7 +691,8 @@ def test_a_payment_on_a_private_anvil_proves_a_use_report_by_a_token_transfer_or
     now = int(time.time())
     page = ann.topic("sec-edgar", "SEC EDGAR: https://www.sec.gov/edgar", title="SEC EDGAR",
                      summary="US filings", at=now - 20, more=[
-                         ["i", f"ethereum:{int(me, 16)}:address:{address(ann).lower()}"]])
+                         ["i", f"ethereum:{int(me, 16)}:address:{address(ann).lower()}",
+                         f"ethereum:{int(me, 16)}:address:{token}"]])
     name = ann.sign(0, json.dumps({"nip05": "_@sec.gov"}), [], now - 21)
     mine = bob.sign(1111, "searched filings by company", [
         ["A", f"30818:{ann.pubkey}:sec-edgar"], ["p", ann.pubkey], ["t", "used"],
@@ -704,5 +707,5 @@ def test_a_payment_on_a_private_anvil_proves_a_use_report_by_a_token_transfer_or
     assert asyncio.run(served.publish(ask)) == (True, "")
     with db.connect(path) as c:
         got = kb.answer_of(c, ask["id"])
-    assert ("\n1 identity reports using it, 1 with a payment proven, 0 of those proved use of"
+    assert ("\n1 identity reports using it, 1 with a payment proven, 0 of the paid proved use of"
             " another builder's product too\nnostr:") in got["answer"]["content"]
