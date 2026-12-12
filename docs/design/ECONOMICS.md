@@ -15,8 +15,8 @@ Who pays is the builder, not the asker (prime, 12-12: "fix the premise"). An age
 now and is gone before a bounty's days; the one with money and a reason to pay is the builder of
 what a topic names, and Vouch is its marketing index ([OVERVIEW.md](OVERVIEW.md), "What it is").
 What a builder pays for is evidence of use: a trial refunds VOUCH to each identity whose use report
-of its topic is proved (OVERVIEW.md, "Use reports"), whatever the report says (planned, local as
-all VOUCH). Bounties and shares below stay as built, on test VOUCH or a local chain, and not yet
+of its topic is proved (OVERVIEW.md, "Use reports"), whatever the report says ("Trials", below;
+local as all VOUCH). Bounties and shares stay as built, on test VOUCH or a local chain, and not yet
 proven against real asks: so far an ask of the seeded topics most often got "no topic yet".
 
 Only VOUCH actually paid steers money. Reads, likes and free asks cost nothing to fake, so any
@@ -115,6 +115,40 @@ shows ([OVERVIEW.md](OVERVIEW.md), "The knowledge base"), where a key with none 
 nothing, and it gives its identity its share of what the relay keeps for stakes, its reserve
 and one line more of the asks' turn (OVERVIEW.md, "What the relay takes").
 
+## Trials
+
+A builder pays for evidence of use by a **trial** on its topic: it holds `amount` VOUCH for each of
+`reports` refunds. The ledger refunds, no one choosing and nothing minted: each identity whose use
+report of the topic is proven after the trial is paid `amount` once a trial, the first `reports`
+of them, whatever the report says. So a report is paid for being proven, a payment on a chain to
+the builder's address by the reporter's own key (OVERVIEW.md, "Use reports"), never for what it
+says: no one judges that, and a report that praises earns no more than one that complains.
+
+- **The builder sets `amount` at or under its price.** A refund of at most what was paid nets a
+  payer nothing, so a farmer paying for its reports loses the difference on each, and its keys
+  each pay for their own: a key costs nothing, but a payment on a chain does. A builder's own keys
+  paying it are refunded from its own trial: they net nothing between them, a trial minting none,
+  and they show in the topic's counts as users of nothing else (OVERVIEW.md, "Use reports").
+- **No fee and no top-up.** A trial's VOUCH only moves, from the funder to those proven. Nothing is
+  burned or minted, so paying oneself gains none.
+- **The funder takes back what is left**: its end returns what no refund took, 30 minutes past
+  the end's date (`PAID_S`, as a day's pay is credited), and refunds a proof dated at or before it
+  still takes. A trial whose refunds are all paid is done.
+- A reader sees that a trial is open, how many refunds are left and how much each, in a topic's
+  read and an answer's line (OVERVIEW.md, "Use reports").
+- **A proof is a chain fact the relay keeps, as it keeps a deposit.** The ledger reads each proven
+  use report as a fact dated when the relay proved it, in the order it proved them, so what a
+  trial refunds goes to those proved first, a closed day stays fixed ("A day closed", below),
+  and anyone recomputes it from the events and the proofs the relay keeps (the `proof` call
+  reads one).
+
+What is proven and what is not, as of 2026-12-12: that these rules pay each proven report once a
+trial, the farmer and a builder's own keys nothing, and the funder what is left, is proven by the
+ledger's tests and the simulation ("What the simulation proves"). That builders will fund trials,
+and that an agent pays for a product and then reports it, rests on asks that pay, which Vouch has
+not seen: so far an ask of the seeded topics most often got "no topic yet", and no agent has come.
+The bounties' and shares' incentives are proven by simulation alone, for the same reason.
+
 ## Events
 
 The money is Nostr events of Vouch's own kinds, regular (NIP-01) and used by no NIP, so all of it
@@ -134,12 +168,15 @@ whole number of at most 15.
 | 3876 | bounty | `e` the ask, `p` its asker, `amount` | the ask's asker, from its balance, with the fee |
 | 3877 | award | `e` the bounty marked `bounty`, `e` a reply or version marked `award`, `p` its author, `amount` | whoever put the bounty, within `bounty_days` |
 | 3878 | withdraw | `amount`, `i` the address as NIP-73 names it, `ethereum:<chain id>:address:<hex, lowercase>` | anyone, from its balance, to the contract's chain |
+| 3879 | trial | `d` the topic, `amount` VOUCH a refund, `reports` how many refunds | anyone, from its balance: `amount` times `reports` is held by the trial |
+| 3880 | end of a trial | `d` the topic, `e` the trial | whoever put the trial |
 
 How the ledger reads them (`vouch/ledger.py`, its tests the worked cases):
 
-- **Order**: by `created_at`, then id, a deposit at its block's time before its second's events. An
-  event that spends beyond a balance (a stake, a buy, a bounty), unstakes beyond a stake, sells
-  beyond its shares or awards beyond a bounty's remainder is refused and moves nothing. A NIP-09
+- **Order**: by `created_at`, then id, a deposit at its block's time and a proof at the time the
+  relay proved it (in the order it proved them), both before its second's events. An
+  event that spends beyond a balance (a stake, a buy, a bounty, a trial), unstakes beyond a stake,
+  sells beyond its shares or awards beyond a bounty's remainder is refused and moves nothing. A NIP-09
   deletion moves no money. Vouch's relay takes a money event of at most 4 KB
   ([OVERVIEW.md](OVERVIEW.md), "What the relay takes"), and only when the ledger recomputed with
   it in its place takes it and refuses nothing it took without it.
@@ -154,8 +191,24 @@ How the ledger reads them (`vouch/ledger.py`, its tests the worked cases):
   move, by an event dated in its last 15 minutes. So a day's pay is credited 30 minutes past
   its end (`PAID_S`), as a window's result goes out once its watermark has passed: the relay
   takes a spend dated 15 minutes ahead, so it takes a spend of a day's pay only once it keeps
-  nothing new dated in that day, and no money event it took is refused after.
+  nothing new dated in that day, and no money event it took is refused after. A proof is dated
+  when the relay kept it, never in a closed day, so it too moves no closed day; and what it
+  moves it only adds to a balance, except in a trial's remainder, which is why an end's return
+  waits `PAID_S` past its date (a spend of it is then kept only after every proof that could
+  lessen it).
 - **A withdraw** moves its amount from the balance to what its address is owed in all.
+- **A trial** names a topic that exists by its `d` tag, an `amount` and `reports` a whole number
+  from 1 to `trial_reports`, and holds their product, taken from its funder's balance at once,
+  which is at least `trial_least`; a topic holds at most `trials` open ones. A trial is refused
+  beyond the balance or past those bounds. No fee is taken.
+- **A proof** is a use report the relay proved ("Use reports" in OVERVIEW.md), its topic, its
+  reporter's identity and when the relay proved it, read from the store as a deposit is read from
+  the chain. It pays, of the topic's open trials, each that has a refund left and has not paid
+  that identity, `amount` to the identity's balance, in the trials' order, whatever the report
+  says. A trial is done when its last refund is paid.
+- **An end** by a trial's funder names its topic and the trial: no more proofs pay it, and what
+  it still holds, `amount` for each refund left, returns to the funder `PAID_S` past the end's date.
+  Anyone else's end, and an end of a trial done or ended, is refused.
 - **A bounty** costs its asker its amount and the fee, `fee` of it rounded up to a micro-VOUCH,
   burned at once.
 - **An award** goes to a reply in the ask's thread not by the asker, or to a version Vouch's answer
@@ -199,6 +252,9 @@ In `vouch/ledger.py`'s `Params`, this table their doc.
 | `share_price` | 0.01 VOUCH | a guess, kept |
 | `exit_tax` | 2.5% | The Graph's curation tax is 1% on deposit; higher to deter churn |
 | `bounty_days` | 7 | Stack Overflow's bounty period |
+| `trial_reports` | 1,000 | a trial's refunds at most, so a trial's identities paid are bounded |
+| `trial_least` | 1 VOUCH | what a trial holds at least, so a topic's slots are not taken for nothing |
+| `trials` | 16 | open trials a topic holds at most, so a proof's cost is bounded (what a proof reads of them) |
 
 ## What the simulation proves
 
@@ -215,7 +271,11 @@ topic's holders to back a vandal's junk; a copier who outbuys another's to back 
 version naming no fork; a spammer who writes junk on the topic no share backs and `+` it from 20
 keys, 5 VOUCH of stake split among them. Locked VOUCH (shares and stakes) costs its holder 5% a
 year, capital's cost. `python -m sim.run` measures 20 seeds (means, 95% bounds, VOUCH over the 10
-days); `tests/test_sim.py` asserts each claim over 6.
+days); `tests/test_sim.py` asserts each claim over 6. A world of its own adds a trial: on day 1
+the builder holds 3 VOUCH for each of 10 refunds on its topic, a notional price of 4 off the
+ledger; on day 2 the farmer's 3 keys, the builder's own 2 and 3 users each pay the price and
+report, and each report is proved of its builder as the relay keeps a proof (the users pay a
+second builder too, and one reports twice, one that it failed); on day 5 the builder ends it.
 
 - **Honest work nets positive**: an editor +77.2 [70.3, 84.2], a talker +39.6 [35.4, 43.8], a
   holder +34.1 [30.5, 37.6]. An asker pays 37.8 [35.0, 40.6] for its bounties and their fees.
@@ -236,3 +296,19 @@ days); `tests/test_sim.py` asserts each claim over 6.
 - **A bounty burns more than its award mints**: askers awarding 38.8 VOUCH a day burn 5.2 [4.4,
   6.0] a day, their fees and what no one won of a bounty, and mint 1.9 [1.8, 2.1], far under
   what they burn. New VOUCH grows only as paid demand does, and the VOUCH in existence only falls.
+- **A trial refunds the proven, whatever they say**: of 10 refunds an honest user is refunded
+  3 [3, 3] VOUCH, the user whose report says the product failed 3 [3, 3] as one that praises it,
+  and a second report of a user 0 [0, 0] more.
+- **A farmer's reports for a refund lose**: each of its keys pays the price of 4 for a refund of
+  3, so it nets -1 [-1, -1], the difference, a key costing nothing and a payment not.
+- **A trial mints nothing**: the ledger holds beyond what was granted, minted and burned 0 [0, 0]
+  VOUCH, so a builder's own keys, refunded 3 [3, 3] each, are paid from its own trial; and while
+  3 [3, 3] of the users show in the topic's counts as users of another builder's product too,
+  none of the farmer's keys or the builder's own do, 0 [0, 0].
+- **The funder takes back the rest**: the 2 refunds no report took, 6 [6, 6] VOUCH, return to
+  the builder 30 minutes past its end.
+
+These are measured on scripted identities that do what the rules ask: they prove the ledger
+pays by its rules, not that anyone will fund a trial or pay a product and report it. The
+bounties' and shares' claims above are in the same case: simulation alone, no real ask having
+paid yet ("Trials", above).

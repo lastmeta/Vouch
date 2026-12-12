@@ -5,7 +5,7 @@ prints the call's JSON answer.
 
 Usage: python -m vouch [--as NAME] whoami | ask | reply | topic write | react | comment | used | proof |
 asked | profile | show | search | notifications | follow | unfollow | follows | stake | unstake | buy | sell | back |
-bounty | award | balance | day | grant | withdraw | deposit | owed | claim | buy-vouch |
+bounty | award | trial | end | balance | day | grant | withdraw | deposit | owed | claim | buy-vouch |
 sell-vouch ... (--help each)
 """
 import argparse
@@ -532,6 +532,18 @@ def parser():
     p.add_argument("amount", help="VOUCH")
     p.set_defaults(run=lambda a: money(a, ledger.AWARD, ledger.awarding(
         event(a.bounty), event(a.to), micro(a.amount))))
+    p = calls.add_parser("trial", parents=[signs], help="hold VOUCH on your topic to refund each"
+                         " identity whose use report is proven, whatever it says; set the refund"
+                         " at or under your price")
+    p.add_argument("topic", help="its name")
+    p.add_argument("amount", help="VOUCH a refund")
+    p.add_argument("reports", type=int, help="how many refunds: you hold amount times that")
+    p.set_defaults(run=lambda a: money(a, ledger.TRIAL, ledger.trying(
+        kb.normalize(a.topic), micro(a.amount), a.reports)))
+    p = calls.add_parser("end", parents=[signs], help="end your trial: what is left returns 30"
+                         " minutes on")
+    p.add_argument("trial", help="its event id")
+    p.set_defaults(run=lambda a: money(a, ledger.END, ledger.ending(event(a.trial))))
     p = calls.add_parser("balance", parents=[signs], help="an identity's VOUCH, stake and"
                          " shares; yours when none is named")
     p.add_argument("identity", nargs="?", help="a name in the key file, a hex pubkey or an npub")

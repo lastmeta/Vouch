@@ -60,3 +60,30 @@ def test_a_stake_split_over_many_keys_shows_no_junk_where_no_share_backs(measure
     """On the topic no share backs, the spammer's keys, its stake split among them, + its junk
     each day against the editors' + on the best version: it is shown on no day."""
     assert measured["spam_shown"] == (0, 0, 0)
+
+
+def test_a_trial_refunds_an_honest_reporter_whatever_its_report_says_once(measured):
+    """Builders fund a trial of 3 VOUCH a refund against a notional price of 4, users pay it and
+    report, each report proved as the store keeps a proof: the first reports proven are refunded,
+    one that says the product failed as one that praises it, and a second report of an identity
+    not at all."""
+    assert measured["trial_user_refund"][0] == 3
+    assert measured["trial_failed_refund"][0] == 3
+    assert measured["trial_second_refund"] == (0, 0, 0)
+
+
+def test_a_farmer_paying_for_its_keys_reports_nets_a_loss_and_a_trial_mints_nothing(measured):
+    """A refund under the price nets its payer the difference as a loss, whoever the payer is. A
+    builder's own keys are refunded from its own trial, VOUCH the ledger holds as before
+    (nothing minted, so paying oneself gains none), and none of its keys, nor the farmer's, shows
+    as a user of another builder's product, as an honest user does (OVERVIEW.md, "Use
+    reports")."""
+    assert measured["trial_sybil_net"][2] < 0
+    assert measured["trial_own_refund"][0] == 3
+    assert measured["trial_leak"] == (0, 0, 0)
+    assert measured["trial_crossed_users"][0] == 3
+    assert measured["trial_crossed_paid_alone"] == (0, 0, 0)
+
+
+def test_the_funder_takes_back_what_no_refund_took(measured):
+    assert measured["trial_returned"][0] == 6

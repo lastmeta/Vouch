@@ -243,6 +243,10 @@ def keep(c, report, proof, builder, now):
         proof, builder = 0, None
     c.execute("update used set proof = ?, builder = ?, checked = ?, tries = tries + 1 where"
               " report = ?", (proof, builder if proof else None, int(now), report))
+    if proof:  # a fact the ledger reads, at the time kept and never before a proof kept before
+        c.execute("insert into proved (report, topic, pubkey, at) values (?, ?, ?, max(?,"
+                  " coalesce((select max(at) from proved), 0)))",
+                  (report, row["topic"], row["pubkey"], int(now)))
     settle(c, row["topic"], row["pubkey"], bool(proof))
 
 
@@ -271,3 +275,12 @@ def reuse(c):
              "tags": json.loads(row["tags"])}
         if not c.execute("select 1 from used where report = ?", (row["id"],)).fetchone():
             kept(c, e, row["topic"])
+
+
+def reprove(c):
+    """The rows of the use reports proved, made of the reports' own where a store from before
+    them has none (db.init), in the order they were asked."""
+    for row in c.execute("select report, topic, pubkey, checked from used where proof = 1 order"
+                         " by checked, rowid").fetchall():
+        c.execute("insert or ignore into proved (report, topic, pubkey, at) values (?, ?, ?, max(?,"
+                  " coalesce((select max(at) from proved), 0)))", tuple(row))

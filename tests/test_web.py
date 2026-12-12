@@ -1,6 +1,7 @@
 """Each topic a web page (OVERVIEW.md, "The pages"): /t/<name>, /topics, /sitemap.xml and
 /robots.txt, each made for the URL asked at, every byte a stranger wrote escaped."""
 import re
+import time
 import xml.etree.ElementTree as ET
 
 import pytest
@@ -139,3 +140,19 @@ def test_the_door_links_the_pages(api):
     for words in (f"Web: {URL}/topics lists the topics, {URL}/t/<name> a topic's page,",
                   f"{URL}/sitemap.xml"):
         assert words in flat, words
+
+
+def test_a_page_says_a_trial_is_open_how_many_refunds_are_left_and_how_much_each(api, ann):
+    from conftest import VOUCH
+    from vouch import ledger
+    shown = ann.topic("fred-api", "US macro series.", title="FRED API", summary="Macro series")
+    api.ok("publish", event=shown)
+    assert "Trial" not in api.http.get("/t/fred-api").text
+    now = int(time.time())  # the grant a second before the trial: the ledger orders by time
+    api.ok("publish", event=VOUCH.sign(ledger.GRANT, "", ledger.granting(
+        ann.pubkey, 5 * ledger.UNIT), now - 1))
+    api.ok("publish", event=ann.sign(ledger.TRIAL, "", ledger.trying(
+        "fred-api", ledger.UNIT // 2, 3), now))
+    html = api.http.get("/t/fred-api").text
+    assert re.search(r"<dt>Trial</dt><dd>Trial open: 3 refunds of 0\.5 VOUCH, each to an identity"
+                     r" whose report(&#x27;|')s payment is proven, whatever it says</dd>", html)

@@ -100,7 +100,10 @@ def test_the_instructions_tell_a_maker_how_to_list_its_product_and_hear_asks(api
                   "said to be by its builder", "profile says whether Vouch found it so",
                   "Hear each ask it answers: notifications for your"
                   " key", "Vouch's answer to each ask that named your version",
-                  "answer in the ask's thread"):
+                  "answer in the ask's thread",
+                  "Pay for proof of use: vouch trial TOPIC AMOUNT REPORTS holds VOUCH to refund",
+                  "each identity whose report's payment is proven, whatever it says",
+                  "set AMOUNT at or under your price", "vouch end TRIAL takes back"):
         assert words in flat, words
 
 
@@ -199,7 +202,7 @@ def test_a_topic_published_then_asked_for_by_text_by_event_and_read(api, ann, bo
     fred = ann.topic("fred-api", "US macro series: CPI, unemployment, rates.", title="FRED API",
                      summary="US macro series")
     assert api.ok("publish", event=fred) == {"id": fred["id"], "message": "", "shown": {
-        **kb.card(fred), "plus": 0, "shares": 0, "used": NONE}}
+        **kb.card(fred), "plus": 0, "shares": 0, "used": NONE, "trials": []}}
     unsigned = api.ok("ask", text="where do I get US macro series?")
     assert unsigned["ask"] is None and unsigned["answer"] is None
     assert [t["topic"] for t in unsigned["topics"]] == ["fred-api"]
@@ -234,7 +237,7 @@ def test_a_versions_publish_names_the_version_its_topic_shows(api, ann, bob):
     newer = ann.topic("fred-api", "US macro series, daily.", title="FRED API", at=now + 2)
     assert api.ok("publish", event=first)["shown"]["version"] == first["id"]
     assert api.ok("publish", event=fork)["shown"] == {**kb.card(first), "plus": 0, "shares": 0,
-                                                                    "used": NONE}
+                                                                    "used": NONE, "trials": []}
     assert api.ok("publish", event=newer)["shown"]["version"] == newer["id"]
     assert api.ok("publish", event=fork)["shown"]["version"] == newer["id"]  # a duplicate
     note = bob.sign(1, "not a version")

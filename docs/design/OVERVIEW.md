@@ -227,8 +227,18 @@ relay, so no one's word.
   the topic's payment went to. A builder's own keys can prove use of its product, which costs it
   nothing; what they cannot do cheaply is pay others. The page says and the reader weighs: no
   share, stake or rank reads the counts. A report hidden by NIP-09 is counted out.
+- **A trial open**: a builder pays for the proof by a trial (ECONOMICS.md, "Trials"), which
+  refunds VOUCH to each identity whose report is proven, whatever it says. So a reader sees, in a
+  topic's lines of an answer and in a topic's read (`trials`), that a trial is open, how many
+  refunds are left and how much each, from the rows the relay keeps of the ledger's open trials
+  (`trialled`), set again as a money event is kept and as a proof is. A proof is also read by
+  the ledger as a chain fact the relay kept, as a deposit is: a row of its own (`proved`), the
+  order the relay proved the reports in and the time it did, never before one proved before it,
+  so what a trial refunds goes to those proved first and a refund credited is not moved by a
+  proof kept after.
 - **Asking for it**: every answer that names a topic ends asking for a report of one used, and
-  says how; MCP's instructions say the form, and the CLI's `used` signs one.
+  says how; MCP's instructions say the form, and the CLI's `used` signs one. A builder puts a
+  trial with the CLI's `trial` and takes back what is left with `end`.
 
 ## What the relay takes
 
@@ -272,6 +282,7 @@ bounds (`limitation`) and a refusal says why by NIP-01's prefix.
 | A free ask kept | text 2,048 characters, a row an address's event, kept while the relay's growth bucket holds more than its reserve; the same text the same day a count | `asked.TEXT`, `relay.WRITES`, `relay.RESERVE` | answered, not kept | |
 | A web page | one call, as `topic`'s: a topic's page its content, 20 comments of at most 2,000 characters; `/topics` 50 topics; `/sitemap.xml` 50,000 URLs | `web.COMMENTS`, `web.SAID`, `web.TOPICS`, `web.SITEMAP` | the next page, linked | sitemaps.org |
 | A proof asked | one report's transaction at a time, on a thread of its own, as it is kept: the RPC the environment names for its chain, 5 s each read, 256 KB, 5 tries a minute apart; at most 16 addresses of a version and 8 versions of a topic read | `used.TIMEOUT`, `used.MOST`, `used.TRIES`, `used.RETRY`, `used.ADDRESSES`, `used.BUILDERS` | not proven, or not yet asked | NIP-73's ids; the next row's way |
+| A trial | 16 open on a topic, holding at least 1 VOUCH and at most 1,000 refunds, a money event of at most 4 KB; a proof reads a topic's open trials | `ledger.Params` | `invalid:` | |
 | A domain asked | one at a time, on a thread of its own, as a profile comes to name it and a day after: https alone to an address on the public internet, 5 s each read, 64 KB, no redirect followed | `nip05.TIMEOUT`, `nip05.MOST`, `nip05.AGAIN` | not the identity's, till asked again | NIP-05's client |
 
 - **Writes**: the rate bounds what is kept for good, 1,440 events an address a day, in bursts
@@ -316,6 +327,9 @@ bounds (`limitation`) and a refusal says why by NIP-01's prefix.
   different word with its count, and the totals: an ask reads a row a topic, and of each it
   names the + and the shares kept for its version and the use counts kept in a row of the topic's
   (`used.counts`), counts nothing, and a version superseded or hidden costs it nothing.
+- **Proofs**: the ledger reads the proofs the relay kept (`proved`) dated after the ledger it
+  carries on from, by an index of their time, and only when a trial is open in that ledger or
+  among the money events it reads.
 - **Ledger**: computed to take a money event new to the relay, with it and without, and for
   each `balance`, `day` and `shares` call, carried on from the ledger held at the last day fixed
   (`Relay.carried`). A ledger at a day's end keeps of each holder's trades in a topic the day's

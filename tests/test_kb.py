@@ -720,9 +720,9 @@ def test_a_store_from_before_an_addresss_hidden_date_was_a_row_has_the_rows_fill
 
 class Held:
     """What a store is told of a ledger (store.back): who has a stake, a VOUCH each or as much
-    as a test says, and the shares behind each version, here as a test says them."""
+    as a test says, and the shares behind each version, here as a test says them; no trial open."""
     def __init__(self, staked, shares):
-        self.backs = shares
+        self.backs, self.trials = shares, {}
         self.staked = staked if isinstance(staked, dict) else dict.fromkeys(staked, ledger.UNIT)
 
     def backing(self, d):

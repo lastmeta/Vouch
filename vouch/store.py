@@ -550,6 +550,27 @@ def back(c, led):
             " null", (who, REACTION)).fetchall()]))
     for d in topics:
         show(c, d)
+    trials(c, led)
+
+
+def trials(c, led):
+    """The open trials as a ledger has them (ledger.Ledger.trials), kept in place of the store's:
+    what a topic's read and an answer say of them (trialled)."""
+    now = {t.id: (t.topic, t.by, t.n, t.left) for open_ in led.trials.values()
+           for t in open_.values()}
+    was = {r["id"]: tuple(r[k] for k in ("d", "funder", "amount", "left"))
+           for r in c.execute("select * from trialled")}
+    c.executemany("delete from trialled where id = ?", [(id,) for id in was.keys() - now.keys()])
+    c.executemany("insert or replace into trialled values (?, ?, ?, ?, ?)",
+                  [(id, *t) for id, t in now.items() if was.get(id) != t])
+
+
+def trialled(c, d):
+    """A topic's open trials as the store keeps them (trials): [{"each": micro-VOUCH a refund,
+    "left": the refunds left, "by": the funder}], the most each first, then the first set."""
+    return [{"each": r["amount"], "left": r["left"], "by": r["funder"]}
+            for r in c.execute("select * from trialled where d = ? order by amount desc,"
+                               " rowid", (d,))]
 
 
 def event(row):

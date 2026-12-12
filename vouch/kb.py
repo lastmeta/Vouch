@@ -87,7 +87,13 @@ def behind(c, v, score=None):
     d = nostr.tag(v, "d") or ""
     return {**card(v, score), "plus": ledger.as_vouch(plus),
             "shares": store.backed(c, d).get(v["id"], 0), "used": used.counts(c, d),
-            **by(c, v["pubkey"], site)}
+            "trials": trials(c, d), **by(c, v["pubkey"], site)}
+
+
+def trials(c, d):
+    """A topic's open trials (store.trialled) as a call shows them: [{"each": VOUCH a refund,
+    "left": the refunds left, "by": the funder}], the most each first."""
+    return [{**t, "each": ledger.as_vouch(t["each"])} for t in store.trialled(c, d)]
 
 
 def by(c, pubkey, site):
@@ -166,7 +172,7 @@ def answer_text(topics):
              " best match first:"]
     for n, t in enumerate(topics, 1):
         lines.append(f"\n{n}. {t['title']}: {t['summary']}\n{by_text(t)}{behind_text(t)}"
-                     f"\n{used_text(t)}\nnostr:{t['naddr']}")
+                     f"\n{used_text(t)}{trial_text(t)}\nnostr:{t['naddr']}")
     return "\n".join(lines) + ASK_REPORT
 
 
@@ -197,6 +203,18 @@ def used_text(t):
     return (f"{n} {'identity reports' if n == 1 else 'identities report'} using it,"
             f" {paid} with a payment proven"
             + (f", {crossed} of those proved use of another builder's product too" if paid else ""))
+
+
+def trial_text(t):
+    """A line that says the topic's open trials (trials): how many refunds are left and how much
+    each, and who is refunded; nothing when none is open."""
+    if not (open_ := t.get("trials")):
+        return ""
+    parts = ", ".join(
+        f"{o['left']} refund{'s' * (o['left'] != 1)} of"
+        f" {ledger.decimal(round(o['each'] * ledger.UNIT))} VOUCH" for o in open_)
+    return (f"\nTrial open: {parts}, each to an identity whose report's payment is proven,"
+            " whatever it says")
 
 
 def answer(c, ask, secret, now=None, topics=None):
@@ -271,7 +289,7 @@ def topic(c, name, cursor="", most=math.inf):
                           "defer": nostr.marked(head, "defer"), **by(c, pubkey, site)}
                          for v, pubkey, head, site in lines],
             "versions_count": count, "authors": authors, "used": used.counts(c, d),
-            "comments": comments,
+            "trials": trials(c, d), "comments": comments,
             **({"next": f"{lines_at}:{comments_at}"} if more_lines or more_comments else {})}
 
 

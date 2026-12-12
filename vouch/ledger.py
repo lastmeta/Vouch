@@ -1,11 +1,11 @@
 """The incentive ledger (ECONOMICS.md): VOUCH deposited in Vouch.sol (or, with no chain, test VOUCH
 granted by Vouch's key), stakes, shares in topics on a linear bonding curve, the version each
 shareholder backs, bounties on asks with their fee burned, each day's awards paid with their top-up
-of new VOUCH to the replies' authors and the versions' editors, talkers and holders, and what each
-address is owed out. A pure function of a store's events (of which it reads the money and what
-that names: World; Vouch's answers name by id the versions an award may go to) and the contract's
-deposits, so anyone can recompute it. Amounts are whole micro-VOUCH (UNIT a VOUCH), so every sum
-is exact."""
+of new VOUCH to the replies' authors and the versions' editors, talkers and holders, trials that
+refund each use report the relay proved, and what each address is owed out. A pure function of a
+store's events (of which it reads the money and what that names: World; Vouch's answers name by id
+the versions an award may go to), the use reports the relay proved and the contract's deposits, so
+anyone can recompute it. Amounts are whole micro-VOUCH (UNIT a VOUCH), so every sum is exact."""
 import math
 import re
 import time
@@ -21,9 +21,10 @@ DAY = 86400
 UNIT = 10**6  # micro-VOUCH a VOUCH
 
 # Vouch's own event kinds: regular (NIP-01), unused by any NIP; ECONOMICS.md's "Events" their tags
-GRANT, STAKE, UNSTAKE, BUY, SELL, BACK, BOUNTY, AWARD, WITHDRAW = range(3870, 3879)
+GRANT, STAKE, UNSTAKE, BUY, SELL, BACK, BOUNTY, AWARD, WITHDRAW, TRIAL, END = range(3870, 3881)
 KINDS = {GRANT: "grant", STAKE: "stake", UNSTAKE: "unstake", BUY: "buy", SELL: "sell",
-         BACK: "back", BOUNTY: "bounty", AWARD: "award", WITHDRAW: "withdraw"}
+         BACK: "back", BOUNTY: "bounty", AWARD: "award", WITHDRAW: "withdraw", TRIAL: "trial",
+         END: "end"}
 TIMELY_S = nostr.FUTURE_S  # the relay takes an event new to it dated at most this far from now,
 # behind as ahead (late): the ledger at a time reads nothing dated after it, so this long
 # past that time it is the same whenever it is computed (ECONOMICS.md, "A day closed")
@@ -49,6 +50,10 @@ class Params:
     share_price: int = UNIT // 100  # the nth share costs n * share_price
     exit_tax: Fraction = Fraction(1, 40)  # of a sale, kept in the curve
     bounty_days: int = 7
+    trial_reports: int = 1000  # refunds a trial holds at most
+    trial_least: int = UNIT  # what a trial holds at least, so a topic's places are not taken for
+    # nothing
+    trials: int = 16  # a topic's open trials at most, what a proof reads of them
 
     def __post_init__(self):
         assert self.to_editors + self.to_talkers + self.to_holders == 1
@@ -104,6 +109,14 @@ def offering(ask, n):  # BOUNTY
 def awarding(bounty, to, n):  # AWARD: to, a reply to the ask or a version its answer named
     return [["e", bounty["id"], "", "bounty"], ["e", to["id"], "", "award"], ["p", to["pubkey"]],
             ["amount", decimal(n)]]
+
+
+def trying(d, n, reports):  # TRIAL: n VOUCH a refund, reports of them, on topic d
+    return [["d", d], ["amount", decimal(n)], ["reports", str(reports)]]
+
+
+def ending(trial):  # END: a trial, by its funder
+    return [["d", nostr.tag(trial, "d") or ""], ["e", trial["id"]]]
 
 
 def withdrawing(chain, address, n):  # WITHDRAW: n owed to address on the chain of that id
@@ -170,6 +183,30 @@ class Award:
     n: int
 
 
+@dataclass(frozen=True)
+class Proof:
+    """A use report the relay proved (used.py), the nth it did: its topic and reporter, at the
+    time it kept the proof, as a Deposit is a chain fact at its block's time."""
+    seq: int
+    report: str
+    topic: str
+    identity: str
+    at: int
+
+
+@dataclass
+class Trial:
+    """VOUCH a builder holds for refunds (ECONOMICS.md, "Trials"): n each, left of them, and the
+    identities already paid."""
+    id: str
+    by: str
+    topic: str
+    n: int
+    left: int
+    at: int
+    paid: dict = field(default_factory=dict)  # identity -> None, in the order paid
+
+
 @dataclass
 class Ledger:
     """Everyone's VOUCH as the events and deposits left it at `until`: balances, stakes, shares (and
@@ -188,6 +225,8 @@ class Ledger:
     backs: dict = field(default_factory=lambda: defaultdict(dict))  # topic -> identity -> version
     reserve: dict = field(default_factory=lambda: defaultdict(int))  # VOUCH in each curve
     bounties: dict = field(default_factory=dict)
+    trials: dict = field(default_factory=lambda: defaultdict(dict))  # topic -> id -> open Trial
+    returns: list = field(default_factory=list)  # (when, identity, VOUCH) a trial's end returns
     earned: dict = field(default_factory=lambda: defaultdict(int))
     days: list = field(default_factory=list)
     refused: dict = field(default_factory=dict)  # event id -> why
@@ -239,6 +278,10 @@ class Ledger:
                 for d, held in self.history.items()}),
             backs=defaultdict(dict, {d: dict(backs) for d, backs in self.backs.items()}),
             bounties={id: replace(b) for id, b in self.bounties.items()},
+            trials=defaultdict(dict, {d: {id: replace(t, paid=dict(t.paid))
+                                          for id, t in open_.items()}
+                                      for d, open_ in self.trials.items()}),
+            returns=list(self.returns),
             days=[*self.days[:-1], dict(self.days[-1])], refused=dict(self.refused))
 
     def carries(self, vouch, params, chain, now):
@@ -264,11 +307,22 @@ class World:
     "What the relay takes"). An event counts hidden or not: a deletion request moves no
     money."""
     def __init__(self, c, since=None):
-        self.c = c
+        self.c, self.since, self._proofs = c, since, None
         self.money = [store.event(r) for r in c.execute(
             f"select * from events where kind in ({','.join('?' * len(KINDS))}) and"
             " created_at > ?", (*KINDS, since.until if since else -1))]
         self._read, self._words, self._weighed, self._firsts, self._starts = {}, {}, {}, {}, {}
+
+    def proofs(self):
+        """The use reports the relay proved, dated after since (when given), in the order it
+        proved them (the store's `proved`, db.py, by an index of their time). Read once, when
+        a trial is open or among the money events (compute)."""
+        if self._proofs is None:
+            self._proofs = [Proof(r["seq"], r["report"], r["topic"], r["pubkey"], r["at"])
+                            for r in self.c.execute(
+                "select seq, report, topic, pubkey, at from proved where at > ? order by at, seq",
+                (self.since.until if self.since else -1,))]
+        return self._proofs
 
     def _whole(self, id, *kinds):
         """An event of one of these kinds by its id, read once; None when none is kept, one of
@@ -479,8 +533,11 @@ def compute(w, vouch, until, params=PARAMS, chain=None, since=None):
     what is kept is dated after it); whether since may be is its caller's to ask of it
     (Ledger.carries)."""
     led = since.carried(until, chain) if since else Ledger(params, vouch, until, chain)
-    moves = [(e["created_at"], 2, e["id"], e) for e in w.money] + [
+    moves = [(e["created_at"], 3, e["id"], e) for e in w.money] + [
         (m.at, 1, i, m) for i, m in enumerate(chain.deposits if chain else ())]
+    if led.trials or any(e["kind"] == TRIAL for e in w.money):  # a proof moves nothing till a
+        # trial is put
+        moves += [(p.at, 2, p.seq, p) for p in w.proofs()]
     if since:
         moves = [m for m in moves if m[0] > since.until]
     first = day_of(since.until) + 1 if since else min(
@@ -495,19 +552,46 @@ def compute(w, vouch, until, params=PARAMS, chain=None, since=None):
         end = min((d + 1) * DAY, until + 1)
         day = Day(d, led.burned)
         while pending and pending[0] < end:
+            release(led, pending[0])
             if (m := pending[3]) is None:
                 pay(led, led.days[-1])
             elif isinstance(m, Deposit):
                 led.balance[m.identity] += m.n
                 led.deposited += m.n
+            elif isinstance(m, Proof):
+                refund(led, m)
             elif why := apply(led, w, m, day):
                 led.refused[m["id"]] = why
             pending = next(moves, None)
+        release(led, end - 1)
         expire(led, end)
         led.days.append(close(led, w, day, ended := end == (d + 1) * DAY))
         if ended:
             prune(led, d * DAY)
     return led
+
+
+def release(led, upto):
+    """What trials' ends returned to their funders, due at or before upto, credited."""
+    while led.returns and led.returns[0][0] <= upto:
+        _, who, n = led.returns.pop(0)
+        led.balance[who] += n
+
+
+def refund(led, proof):
+    """A proof paid: each open trial of its topic that has a refund left and has not paid its
+    identity pays it its amount, in the order the trials were put; one whose last refund is
+    paid is done."""
+    open_ = led.trials.get(proof.topic, {})
+    for id, t in list(open_.items()):
+        if proof.identity not in t.paid:
+            t.paid[proof.identity] = None
+            t.left -= 1
+            led.balance[proof.identity] += t.n
+            if not t.left:
+                del open_[id]
+    if proof.topic in led.trials and not open_:
+        del led.trials[proof.topic]
 
 
 def prune(led, start):
@@ -633,7 +717,7 @@ def short(what, n, have, of="the balance"):
 def apply(led, w, e, day):
     """A money event applied to the ledger at its time; why not, when it is refused."""
     p, who, t, kind = led.params, e["pubkey"], e["created_at"], e["kind"]
-    if kind in (GRANT, STAKE, UNSTAKE, BOUNTY, WITHDRAW):
+    if kind in (GRANT, STAKE, UNSTAKE, BOUNTY, WITHDRAW, TRIAL):
         if (n := amount(nostr.tag(e, "amount"))) is None or n <= 0:
             return "amount is a positive number of VOUCH, at most 6 decimal places"
     if kind == GRANT:
@@ -709,6 +793,31 @@ def apply(led, w, e, day):
                    " e tag marked award"
         b.left -= n
         day.awards.append(Award(t, to, n))
+    elif kind == TRIAL:
+        d, reports = nostr.tag(e, "d"), nostr.whole(nostr.tag(e, "reports"), 15)
+        if not d or not reports or reports > p.trial_reports:
+            return f"a trial names its topic by a d tag and its refunds, from 1 to" \
+                   f" {p.trial_reports}, by a reports tag, a whole number"
+        if (began := w.began(d)) is None or began > t:
+            return f"no topic {d!r} yet"
+        if n * reports < p.trial_least:
+            return f"a trial holds at least {decimal(p.trial_least)} VOUCH"
+        if len(led.trials.get(d, ())) >= p.trials:
+            return f"a topic holds at most {p.trials} open trials"
+        if why := short(f"a trial of {reports} refunds", n * reports, led.balance[who]):
+            return why
+        led.balance[who] -= n * reports
+        led.trials[d][e["id"]] = Trial(e["id"], who, d, n, reports, t)
+    elif kind == END:
+        d = nostr.tag(e, "d") or ""
+        trial = led.trials.get(d, {}).get(nostr.tag(e, "e"))
+        if not trial or trial.by != who:
+            return "an end names an open trial by its d and e tags, and is its funder's"
+        del led.trials[d][trial.id]
+        if not led.trials[d]:
+            del led.trials[d]
+        if trial.left:
+            led.returns.append((t + PAID_S, who, trial.n * trial.left))
     elif kind == WITHDRAW:
         if not led.chain:
             return NO_CHAIN

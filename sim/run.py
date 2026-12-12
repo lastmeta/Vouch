@@ -2,7 +2,10 @@
 values): the honest roles' nets and what askers paid, what the farmer's free asks earned it and
 what cycling VOUCH through its own bounties netted it, what a builder's words earn once others
 edit, what backing junk costs its holder and a copy its copier against backing the best version
-(the same seed), and on how many days a stake split over keys showed junk where no share backs.
+(the same seed), on how many days a stake split over keys showed junk where no share backs, and,
+in a world of its own, a builder's trial: what it refunds an honest reporter whatever the report
+says and a second report of one identity, what the farmer's keys net, that it mints nothing,
+who shows as a user of another builder's product, and what the funder takes back.
 
 Run: `nice .venv/bin/python -m sim.run [seeds]` (20 by default; a world takes about two seconds)."""
 import statistics
@@ -60,6 +63,50 @@ def builder(result):
 
 
 
+def conserved(result):
+    """VOUCH the ledger holds beyond what was granted and minted less burned, in balances, stakes,
+    curves, open bounties and trials and what an end has yet to return: none, as nothing is
+    minted or lost but by the rules of a bounty and its award."""
+    led = result["ledger"]
+    held = (sum(led.balance.values()) + sum(led.staked.values()) + sum(led.reserve.values())
+            + sum(b.left for b in led.bounties.values())
+            + sum(t.n * t.left for open_ in led.trials.values() for t in open_.values())
+            + sum(n for _, _, n in led.returns) + sum(led.owed.values()))
+    return (held - sum(b.granted for b in result["world"].bots) - led.minted + led.burned) / UNIT
+
+
+def trial(n, params=PARAMS):
+    """One seed's world with the builder's trial: the VOUCH refunded to a user whatever its
+    report says, to one whose report says it failed, and to a second report of a user; what
+    the farmer's keys net; a builder's own keys' refund; VOUCH the ledger holds beyond what
+    it should; how many users, and how many of the farmer's and builder's keys, the topic's
+    counts show as users of another builder's product too; and what the funder took back."""
+    got = run(Setup(n, params=params, trial=True))
+    w, led = got["world"], got["ledger"]
+    u = [led.balance[b.pubkey] / UNIT for b in w.users]
+    with w.c as c:
+        crossed = {b.name: c.execute("select crossed from reporters where topic = ? and pubkey = ?",
+                                     (w.product, b.pubkey)).fetchone()[0]
+                   for b in (*w.users, *w.sybils, *w.owns)}
+    return {"trial_user_refund": u[2], "trial_failed_refund": u[1],
+            "trial_second_refund": u[0] - u[2],
+            "trial_sybil_net": statistics.fmean(got["net"][b.name]["net"] for b in w.sybils) / UNIT,
+            "trial_own_refund": statistics.fmean(led.balance[b.pubkey] for b in w.owns) / UNIT,
+            "trial_leak": conserved(got),
+            "trial_crossed_users": sum(crossed[b.name] for b in w.users),
+            "trial_crossed_paid_alone": sum(crossed[b.name] for b in (*w.sybils, *w.owns)),
+            "trial_returned": returned(w)}
+
+
+def returned(w):
+    """What the funder's balance gained as its trial's end's return came, 30 minutes past the
+    end's date (PAID_S)."""
+    at = w.ended["created_at"] + ledger.PAID_S
+    before, after = (ledger.state(w.c, w.vouch.pubkey, until).balance[w.builder.pubkey]
+                     for until in (at - 1, at))
+    return (after - before) / UNIT
+
+
 def seed(n, params=PARAMS):
     """One seed's measures, from its world with the junk holder backing junk and the copier its
     copy, the same world with the one or the other backing the best version, and the world
@@ -68,6 +115,7 @@ def seed(n, params=PARAMS):
     good = run(Setup(n, params=params, junk="good"))
     copied = run(Setup(n, params=params, copier="good"))
     cycled = run(Setup(n, params=params, junk="", copier="", cycle=CYCLE))
+    tried = trial(n, params)
     led, days, w = junk["ledger"], junk["world"].setup.days, junk["world"]
     return {"editors": role(junk, "editor"), "talkers": role(junk, "talker"),
             "holders": role(junk, "holder"), "askers": role(junk, "asker"),
@@ -84,7 +132,7 @@ def seed(n, params=PARAMS):
             "copy_vs_good": (junk["net"]["copier"]["net"] - copied["net"]["copier"]["net"]) / UNIT,
             "copy_pay": sum(t["editors"].get(w.copier.pubkey, 0) for s in led.days
                             for t in s["topics"]) / UNIT,
-            "spam_shown": w.spam_days}
+            "spam_shown": w.spam_days, **tried}
 
 
 def measure(seeds, params=PARAMS):

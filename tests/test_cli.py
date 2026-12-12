@@ -381,3 +381,29 @@ def test_a_use_report_tags_by_p_the_author_shown_and_each_builders_version(
     monkeypatch.setenv("VOUCH_AS", "dave")
     assert cli.main(["used", "fred-api", "it worked"]) == 0
     assert [t[1] for t in sent[0]["tags"] if t[0] == "p"] == [ann.pubkey, bob.pubkey]
+
+
+def test_a_builder_puts_a_trial_on_its_topic_and_takes_back_what_is_left(run, keyfile,
+                                                                         monkeypatch):
+    """The CLI's trial holds VOUCH a refund for as many reports of a topic as proven, the topic's
+    read says it is open, and end names the trial and ends it; errors say why."""
+    monkeypatch.setattr(keys, "KEYS", keyfile)
+    keyfile.write_text(f"VOUCH_KEY_VOUCH={VOUCH.secret}\n")
+    assert run("--as", "ann", "topic", "write", "FRED API", "--text", "US macro series")[0] == 0
+    assert run("--as", "vouch", "grant", "ann", "10")[0] == 0
+    time.sleep(1)
+    code, put = run("--as", "ann", "trial", "FRED API", "2", "3")
+    assert code == 0 and put["balance"]["balance"] == 4
+    code, read = run("show", "fred-api")
+    ann = run("--as", "ann", "whoami")[1]["pubkey"]
+    time.sleep(1)  # an event dated a second on: the ledger orders by time, then id
+    assert read["trials"] == [{"each": 2, "left": 3, "by": ann}]
+    assert run("--as", "ann", "trial", "FRED API", "2.5", "3") == (
+        1, "invalid: a trial of 3 refunds, 7.5 VOUCH, is more than the balance, 4")
+    assert run("--as", "ann", "trial", "nothing", "1", "1") == (1, "invalid: no topic 'nothing' yet")
+    assert run("--as", "bob", "end", put["id"]) == (
+        1, "invalid: an end names an open trial by its d and e tags, and is its funder's")
+    time.sleep(1)
+    code, ended = run("--as", "ann", "end", put["id"])
+    assert code == 0 and run("show", "fred-api")[1]["trials"] == []
+    assert run("--as", "ann", "end", "0" * 64)[0] == 1

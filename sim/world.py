@@ -16,18 +16,24 @@ own topic with promotion in it and backs that; a junk holder who outbuys a topic
 backs a vandal's junk version (or, as its counterfactual, the best one); a copier who outbuys
 another topic's holders and backs a copy of its version naming no fork (or the best one); a
 spammer who writes junk on the topic no share backs and + it from many keys, a stake split among
-them."""
+them. Given `trial`, the builder holds VOUCH for refunds on its topic, and the farmer's keys, its
+own keys and users pay its price (notional, off the ledger) and report, each report proved as the
+relay keeps a proof."""
 import hashlib
 import random
 import sqlite3
 from dataclasses import dataclass
 
-from vouch import db, kb, ledger, nostr, store
-from vouch.ledger import AWARD, BACK, BOUNTY, BUY, DAY, GRANT, PARAMS, SELL, STAKE, UNIT
+from vouch import db, kb, ledger, nostr, store, used
+from vouch.ledger import (AWARD, BACK, BOUNTY, BUY, DAY, END, GRANT, PARAMS, SELL, STAKE, TRIAL,
+                          UNIT)
 
 T0 = 1_700_006_400  # a UTC midnight: day 0
 RATE = 0.05  # capital's cost a year: what locked VOUCH forgoes
 GOOD = 0.75  # the least quality (facts over words) of a version an asker pays for
+PRICE = 4 * UNIT  # what a user of the builder's product pays it, notional: off the ledger
+REFUND = 3 * UNIT  # what the builder's trial refunds a proven report, under the price
+REFUNDS = 10  # the refunds it holds
 
 
 @dataclass
@@ -50,6 +56,8 @@ class Setup:
     stake: int = 10 * UNIT  # what each editor stakes, weighing its + where no share backs
     spam: int = 20  # the spammer's keys; 0, no spammer
     spam_stake: int = 5 * UNIT  # the spammer's stake, split among its keys
+    trial: bool = False  # the builder puts a trial on its topic: users, the farmer's keys and the
+    # builder's own keys pay its price, report and are proved, as the store keeps a proof
     params: ledger.Params = PARAMS
 
 
@@ -65,9 +73,11 @@ class Bot:
         self.basis = {}  # topic -> what its shares held cost
         self.locked_days = 0  # sum over days of VOUCH locked at each day's end
         self.interests = {}
+        self.held = 0  # VOUCH a trial holds of its funder's
+        self.spent = self.received = 0  # notional payments for a product, off the ledger
 
     def locked(self):
-        return sum(self.basis.values()) + self.stake
+        return sum(self.basis.values()) + self.stake + self.held
 
 
 @dataclass
@@ -122,6 +132,12 @@ class World:
         self.vandal = self.bot("vandal", "vandal") if setup.junk else None
         self.copier = self.bot("copier", "copier") if setup.copier else None
         self.spammers = [self.bot(f"spam{i}", "spammer") for i in range(setup.spam)]
+        if setup.trial:  # the trial's identities, made last: no other's key or draw moves
+            self.maker = self.bot("maker", "maker")  # a builder of another topic
+            self.users = [self.bot(f"user{i}", "user") for i in range(3)]
+            self.sybils = [self.bot(f"sybil{i}", "sybil") for i in range(3)]  # the farmer's keys
+            self.owns = [self.bot(f"own{i}", "own") for i in range(2)]  # the builder's keys
+            self.txs, self.trial = 0, None
         self.junk_version = self.copied = self.spam_version = None
         self.spam_days = 0  # days the topic no share backs showed the spammer's junk
         self.awarded = []  # (day, version, VOUCH) each award to a version
@@ -254,6 +270,8 @@ class World:
             replies = self.talk(day, asks)
             self.t = T0 + day * DAY + 60000
             self.award(day, asks, replies)
+            if s.trial:
+                self.trials(day)
             if day == s.days - 1:
                 self.t = T0 + day * DAY + 80000
                 order = [*self.holders, *filter(None, [self.junker, self.copier, self.farmer,
@@ -297,6 +315,46 @@ class World:
         for h in self.holders:
             for d in h.interests:
                 self.buy(h, d, s.hold)
+
+    def trials(self, day):
+        """Day 1: the builder holds REFUND for each of REFUNDS reports of its topic. Day 2: the
+        farmer's keys, the builder's own, then the users each pay the builder PRICE and report,
+        each report proved of its builder; the users also pay the maker, and one reports twice.
+        Day 5: the builder ends the trial."""
+        self.t = T0 + day * DAY + 62000
+        if day == 1:
+            self.grant(self.builder, REFUND * REFUNDS)
+            self.builder.held = REFUND * REFUNDS
+            self.trial = self.sign(self.builder, TRIAL,
+                                   tags=ledger.trying(self.product, REFUND, REFUNDS))
+        elif day == 2:
+            for who in (*self.sybils, *self.owns):
+                self.use(who, self.product, self.builder, "paid and called it")
+            for who, said in zip(self.users, ("worked", "it failed under load", "worked")):
+                self.use(who, self.product, self.builder, said)
+                self.use(who, self.topics[2], self.maker, "worked")
+            self.use(self.users[0], self.product, self.builder, "again, worked")
+            self.builder.held = REFUND * (REFUNDS - len(self.sybils) - len(self.owns)
+                                          - len(self.users))
+        elif day == 5:
+            self.ended = self.sign(self.builder, END, tags=ledger.ending(self.trial))
+            self.builder.held = 0
+
+    def use(self, who, d, builder, says):
+        """who pays a builder PRICE (notional) and reports its use of topic d: a comment tagged
+        used naming a transaction, which the relay proves, so its row is kept proved of the
+        builder."""
+        self.txs += 1
+        version = self.versions[d][0].event
+        at, by = nostr.address(version), version["pubkey"]
+        e = self.sign(who, kb.COMMENT, says, [
+            ["A", at], ["K", "30818"], ["P", by], ["a", at], ["e", version["id"], "", by],
+            ["k", "30818"], ["p", by], ["t", "used"],
+            ["i", f"ethereum:31337:tx:0x{self.txs:064x}"]])
+        used.keep(self.c, e["id"], 1, builder.pubkey, self.t)
+        who.spent += PRICE
+        builder.received += PRICE
+        return e
 
     def vandalize(self):
         """Day 1: a vandal writes junk on the first topic; the junk holder buys more of its
@@ -419,7 +477,8 @@ class World:
             have = led.balance[b.pubkey] + led.staked[b.pubkey]
             cost = b.locked_days * RATE / 365
             net[b.name] = {"role": b.role, "earned": led.earned[b.pubkey],
-                           "net": have - b.granted - cost, "capital": cost}
+                           "net": have - b.granted - cost - b.spent + b.received,
+                           "capital": cost}
         out["net"] = net
         return out
 

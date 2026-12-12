@@ -12,8 +12,8 @@ from dataclasses import asdict, replace
 import pytest
 
 from vouch import db, kb, ledger, nostr, relay, store
-from vouch.ledger import (AWARD, BACK, BOUNTY, BUY, DAY, GRANT, PARAMS, SELL, STAKE, UNIT, UNSTAKE,
-                          WITHDRAW, Params)
+from vouch.ledger import (AWARD, BACK, BOUNTY, BUY, DAY, END, GRANT, PARAMS, SELL, STAKE, TRIAL,
+                          UNIT, UNSTAKE, WITHDRAW, Params)
 from conftest import VOUCH, Who, stored
 
 T = 1_700_006_400  # a UTC midnight: day 0 of these tests
@@ -1033,3 +1033,199 @@ def test_a_money_events_number_is_ascii_digits_alone(ann):
     assert led.refused == {e["id"]: "a d tag names the topic, a shares tag how many, a whole"
                            " number of at most 15 digits" for e in events}
     assert led.shares["fred"][ann.pubkey] == 3
+
+
+# Trials (ECONOMICS.md, "Trials"): a proof is a use report the relay proved, its row of the store
+def trial(who, d, n, reports, at):
+    return who.sign(TRIAL, "", ledger.trying(d, n, reports), at)
+
+
+def ended(who, t, at):
+    return who.sign(END, "", ledger.ending(t), at)
+
+
+def kept_proofs(c, *proofs):
+    """The store's use reports proven, each (who, topic, when the relay proved it), in the order
+    it proved them (db.py, proved)."""
+    for i, (who, d, at) in enumerate(proofs):
+        c.execute("insert into proved (report, topic, pubkey, at) values (?, ?, ?, ?)",
+                  (f"{len(c.execute('select * from proved').fetchall()) + 1:064x}", d, who.pubkey,
+                   at))
+    return c
+
+
+def tried(events, proofs=(), until=T + DAY - 1, chain=None):
+    """The ledger of events and the proofs the relay kept."""
+    return ledger.state(kept_proofs(stored(events), *proofs), VOUCH.pubkey, until, PARAMS, chain)
+
+
+def test_a_trial_holds_its_refunds_from_its_funders_balance_and_takes_no_fee(ann):
+    v = ann.topic("fred", "a b c", at=T)
+    t = trial(ann, "fred", 2 * UNIT, 3, T + 5)
+    led = tried([v, grant(ann, 10 * UNIT), t])
+    assert not led.refused and led.balance[ann.pubkey] == 4 * UNIT
+    assert led.burned == led.minted == 0
+    (open_,) = led.trials["fred"].values()
+    assert (open_.by, open_.n, open_.left) == (ann.pubkey, 2 * UNIT, 3)
+
+
+def test_a_trial_is_refused_beyond_its_balance_or_its_bounds(ann, bob):
+    v = ann.topic("fred", "a b c", at=T)
+    most = PARAMS.trial_reports
+    bad = {"a trial of no topic": trial(ann, "nothing", UNIT, 1, T + 1),
+           "beyond its balance": trial(ann, "fred", 6 * UNIT, 2, T + 2),
+           "no refunds": ann.sign(TRIAL, "", [["d", "fred"], ["amount", "1"], ["reports", "0"]],
+                                  T + 3),
+           "too many refunds": trial(ann, "fred", 1, most + 1, T + 4),
+           "not whole": ann.sign(TRIAL, "", [["d", "fred"], ["amount", "1"], ["reports", "1.5"]],
+                                 T + 5),
+           "no amount": ann.sign(TRIAL, "", [["d", "fred"], ["reports", "1"]], T + 6),
+           "holding under the least": trial(ann, "fred", PARAMS.trial_least // 2, 1, T + 7)}
+    led = tried([v, grant(ann, 10 * UNIT), *bad.values()])
+    assert set(led.refused) == {e["id"] for e in bad.values()}
+    assert led.refused[bad["beyond its balance"]["id"]].startswith("a trial of 2 refunds")
+    assert led.balance[ann.pubkey] == 10 * UNIT and not led.trials
+    held = trial(ann, "fred", PARAMS.trial_least, 1, T + 8)  # exactly the least
+    assert not tried([v, grant(ann, 10 * UNIT), held]).refused
+
+
+def test_a_topic_holds_at_most_16_open_trials(ann):
+    v = ann.topic("fred", "a b c", at=T)
+    trials = [trial(ann, "fred", UNIT, 1, T + 10 + i) for i in range(PARAMS.trials + 1)]
+    led = tried([v, grant(ann, 100 * UNIT), *trials])
+    assert list(led.refused) == [trials[-1]["id"]] and len(led.trials["fred"]) == PARAMS.trials
+    first = ended(ann, trials[0], T + 100)  # one ended, another may be put
+    again = trial(ann, "fred", UNIT, 1, T + 101)
+    led = tried([v, grant(ann, 100 * UNIT), *trials[:-1], first, again])
+    assert not led.refused
+
+
+def test_a_proof_refunds_its_reporter_once_a_trial_whatever_the_report_says(ann, bob, carl, dave):
+    """The first `reports` identities proven after the trial, each once: a second proof of an
+    identity and a proof once the refunds are paid refund nothing; nothing is minted or
+    burned."""
+    v = ann.topic("fred", "a b c", at=T)
+    t = trial(ann, "fred", 2 * UNIT, 2, T + 5)
+    led = tried([v, grant(ann, 4 * UNIT), t],
+                [(bob, "fred", T + 10), (bob, "fred", T + 11), (carl, "fred", T + 12),
+                 (dave, "fred", T + 13)])
+    assert not led.refused
+    assert led.balance[bob.pubkey] == led.balance[carl.pubkey] == 2 * UNIT
+    assert led.balance[dave.pubkey] == 0 and led.balance[ann.pubkey] == 0
+    assert not led.trials  # done
+    assert led.minted == led.burned == 0 and led.earned == {}
+    assert sum(led.balance.values()) == 4 * UNIT  # what the funder was granted
+
+
+def test_a_proof_pays_a_trial_only_once_it_is_dated_after_it(ann, bob):
+    v = ann.topic("fred", "a b c", at=T)
+    other = ann.topic("barney", "x y z", at=T)
+    t = trial(ann, "fred", UNIT, 1, T + 20)
+    led = tried([v, other, grant(ann, UNIT), t],
+                [(bob, "fred", T + 19), (bob, "barney", T + 30)])
+    assert led.balance[bob.pubkey] == 0  # before the trial, and on another topic
+    led = tried([v, grant(ann, UNIT), t], [(bob, "fred", T + 20)])  # its second, its events after
+    assert led.balance[bob.pubkey] == 0
+    led = tried([v, grant(ann, UNIT), t], [(bob, "fred", T + 21)])
+    assert led.balance[bob.pubkey] == UNIT
+
+
+def test_each_open_trial_of_a_topic_refunds_a_proof_once(ann, bob, carl):
+    v = ann.topic("fred", "a b c", at=T)
+    one, two = trial(ann, "fred", UNIT, 1, T + 5), trial(bob, "fred", 3 * UNIT, 2, T + 6)
+    led = tried([v, grant(ann, UNIT), grant(bob, 6 * UNIT), one, two],
+                [(carl, "fred", T + 10), (carl, "fred", T + 11)])
+    assert not led.refused and led.balance[carl.pubkey] == 4 * UNIT
+    assert [t.left for t in led.trials["fred"].values()] == [1]  # one done, two has a refund left
+
+
+def test_an_end_returns_what_is_left_past_the_ends_date_and_refunds_a_proof_dated_before_it(
+        ann, bob, carl):
+    v = ann.topic("fred", "a b c", at=T)
+    t = trial(ann, "fred", 2 * UNIT, 5, T + 5)
+    e = ended(ann, t, T + 100)
+    base = [v, grant(ann, 10 * UNIT), t, e]
+    proofs = [(bob, "fred", T + 50), (carl, "fred", T + 100), (carl, "fred", T + 101)]
+    for until, back in ((T + 100 + ledger.PAID_S - 1, 0), (T + 100 + ledger.PAID_S, 6 * UNIT)):
+        led = tried(base, proofs, until)
+        assert not led.refused and led.balance[ann.pubkey] == back
+        assert led.balance[bob.pubkey] == 2 * UNIT
+        assert not led.trials
+    led = tried(base, [(bob, "fred", T + 50), (carl, "fred", T + 101)], T + DAY - 1)
+    assert led.balance[carl.pubkey] == 0  # the proof of a trial ended
+    assert led.balance[ann.pubkey] == 8 * UNIT  # 10 less the 2 refunded to bob
+
+
+def test_an_end_is_refused_by_all_but_its_funder_and_of_a_trial_done_or_ended(ann, bob, carl):
+    v = ann.topic("fred", "a b c", at=T)
+    t = trial(ann, "fred", UNIT, 1, T + 5)
+    wrong = [ended(bob, t, T + 10), bob.sign(END, "", [["d", "fred"], ["e", "0" * 64]], T + 11),
+             ann.sign(END, "", [["d", "barney"], ["e", t["id"]]], T + 12),
+             ann.sign(END, "", [["e", t["id"]]], T + 13)]
+    done = ended(ann, t, T + 60)
+    led = tried([v, grant(ann, UNIT), t, *wrong, done], [(carl, "fred", T + 50)])
+    assert set(led.refused) == {e["id"] for e in (*wrong, done)}
+    twice = trial(ann, "fred", UNIT, 2, T + 70)
+    led = tried([v, grant(ann, 5 * UNIT), twice, (e := ended(ann, twice, T + 80)),
+                 (again := ended(ann, twice, T + 81))])
+    assert led.refused == {again["id"]: led.refused[again["id"]]} and e["id"] not in led.refused
+
+
+def test_a_remainder_is_spent_only_once_every_proof_that_could_lessen_it_is_kept(ann, bob):
+    """The relay keeps a proof dated when it kept it, and takes an event dated up to 15 minutes
+    ahead (ECONOMICS.md, "A day closed"): a proof that refunds is dated at or before an end's
+    date, so it is kept by the clock's reaching that date, and the remainder returns 30 minutes
+    past it, when the relay first takes a spend of it, 15 minutes later still."""
+    v = ann.topic("fred", "a b c", at=T)
+    t = trial(ann, "fred", 2 * UNIT, 5, T + 5)
+    now = T + 1000
+    e = ended(ann, t, now + nostr.FUTURE_S)  # dated as far ahead as the relay takes
+    c = stored([v, grant(ann, 10 * UNIT), t])
+    assert store.accept(c, e)[0]
+    first = None
+    for clock in range(now, now + 3600, 60):
+        spend = stake(ann, 10 * UNIT, clock + nostr.FUTURE_S)  # all of what the funder holds
+        if not ledger.refusal(c, spend, VOUCH.pubkey, clock)[0]:
+            first = clock
+            break
+    assert first is not None and first > e["created_at"]
+    kept_proofs(c, (bob, "fred", e["created_at"]))  # the last a proof dated at the end can be
+    led = ledger.state(c, VOUCH.pubkey, first + ledger.TIMELY_S)
+    assert not led.refused and led.balance[ann.pubkey] == 8 * UNIT
+    assert led.balance[bob.pubkey] == 2 * UNIT
+
+
+def test_a_closed_day_is_the_same_whenever_it_is_computed_with_trials_and_proofs(ann, bob, carl):
+    """ECONOMICS.md, "A day closed": the proofs the relay keeps are read as a deposit is, so
+    the ledger at a day's last second carried on is the ledger from the first, and a proof kept
+    after it is dated after it."""
+    v = ann.topic("fred", "a b c", at=T)
+    t = trial(ann, "fred", UNIT, 3, T + 5)
+    events = [v, grant(ann, 10 * UNIT), t, ended(ann, t, day(2, 100))]
+    proofs = [(bob, "fred", T + 10), (carl, "fred", day(1, 50))]
+    c = kept_proofs(stored(events), *proofs)
+    for n in range(1, 5):
+        since = ledger.state(c, VOUCH.pubkey, day(n) - 1)
+        for until in (day(n) - 1, day(n), day(n) + ledger.PAID_S, day(5) - 1):
+            assert whole(ledger.state(c, VOUCH.pubkey, until, PARAMS, None, since)) == whole(
+                ledger.state(c, VOUCH.pubkey, until)), (n, until)
+    last = ledger.state(c, VOUCH.pubkey, day(5))
+    assert not last.refused and last.balance == {
+        ann.pubkey: 8 * UNIT, bob.pubkey: UNIT, carl.pubkey: UNIT} and not last.returns
+    since = ledger.state(c, VOUCH.pubkey, day(1) - 1)  # it reads the proofs dated after it alone
+    assert [p.identity for p in ledger.World(c, since).proofs()] == [carl.pubkey]
+    assert [p.identity for p in ledger.World(c).proofs()] == [bob.pubkey, carl.pubkey]
+    twice = [ledger.state(c, VOUCH.pubkey, day(3, 7)) for _ in range(2)]
+    assert whole(twice[0]) == whole(twice[1])
+
+
+def test_proofs_are_read_only_where_a_trial_is_among_the_money_events(monkeypatch, ann, bob):
+    v = ann.topic("fred", "a b c", at=T)
+    read = []
+    proofs = ledger.World.proofs
+    monkeypatch.setattr(ledger.World, "proofs", lambda self: read.append(1) or proofs(self))
+    c = kept_proofs(stored([v, grant(ann, 2 * UNIT)]), (bob, "fred", T + 10))
+    ledger.state(c, VOUCH.pubkey, T + DAY - 1)
+    assert not read
+    assert store.accept(c, trial(ann, "fred", UNIT, 1, T + 5))[0]
+    assert ledger.state(c, VOUCH.pubkey, T + DAY - 1).balance[bob.pubkey] == UNIT and read

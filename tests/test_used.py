@@ -13,7 +13,7 @@ from eth_account import Account
 from starlette.testclient import TestClient
 
 from conftest import VOUCH, Who
-from vouch import db, kb, nostr, relay, server, store, used
+from vouch import db, kb, ledger, nostr, relay, server, store, used
 
 EDGAR = "SEC EDGAR's filings: <https://www.sec.gov/search-filings> and https://efts.sec.gov/x."
 CHAIN = 31337
@@ -438,3 +438,87 @@ def test_a_report_reaches_the_author_of_the_version_as_a_comment_does(c, ann, bo
         assert store.accept(c, e)[0]
     events, _, _ = store.notified(c, ann.pubkey, 0, "", 10**6)
     assert [e["id"] for e in events] == [mine["id"]]
+
+
+def vouch_to(who, n, at):
+    """test VOUCH granted by Vouch's key, as a money event."""
+    return VOUCH.sign(ledger.GRANT, "", ledger.granting(who.pubkey, n * ledger.UNIT), at)
+
+
+def test_a_trial_refunds_each_report_proven_once_whatever_it_says_and_the_funder_takes_back_the_rest(
+        tmp_path, node, ann, bob, carl, dave, erin):
+    """ECONOMICS.md, "Trials", on a relay that proves reports: the proof the relay keeps is read
+    by its ledger, a trial refunds the first `reports` identities proven after it once each,
+    a claim or a second report of an identity nothing, and an end returns what is left. A topic's
+    read and an answer's line say a trial is open, how many refunds are left and how much each,
+    from the trial put to the last refund paid."""
+    w = World(tmp_path, node, ann)
+    now = w.now
+    put = ledger.trying("sec-edgar", 2 * ledger.UNIT, 2)
+    trial = ann.sign(ledger.TRIAL, "", put, now - 8)
+    assert asyncio.run(w.relay.publish(trial))[0] is False  # no VOUCH yet
+    w.put(vouch_to(ann, 10, now - 9), trial)
+    for n, who in enumerate((bob, carl, dave, erin), 1):
+        node.mine(tx(n), eth(who), eth(ann))
+    node.mine(tx(5), eth(bob), eth(ann))
+    w.put(report(bob, w.edgar, "terrible, it failed", hash=tx(1), at=now - 7),
+          report(carl, w.edgar, "no payment", at=now - 6),
+          report(bob, w.edgar, "again", hash=tx(5), at=now - 5),
+          report(dave, w.edgar, "worked", hash=tx(3), at=now - 4),
+          report(erin, w.edgar, "worked", hash=tx(4), at=now - 3))
+
+    def balance(who):
+        with db.connect(w.relay.path) as c:
+            return w.relay.held(c).balance[who.pubkey] // ledger.UNIT
+
+    def shown():
+        with db.connect(w.relay.path) as c:
+            read, line = kb.topic(c, "sec-edgar")["trials"], kb.showing(c, "sec-edgar")[1]
+            return read, line["trials"], kb.answer_text([line])
+
+    assert shown()[0] == [{"each": 2, "left": 2, "by": ann.pubkey}]
+    assert "\nTrial open: 2 refunds of 2 VOUCH, each to an identity whose report's payment is" \
+        " proven, whatever it says\nnostr:" in shown()[2]
+    w.relay._prove(now)  # bob's, the first kept
+    assert balance(bob) == 2 and balance(ann) == 6
+    assert shown()[0] == [{"each": 2, "left": 1, "by": ann.pubkey}]
+    assert "Trial open: 1 refund of 2 VOUCH," in shown()[2]
+    w.relay._prove(now)  # bob's second: proven, no refund
+    w.relay._prove(now)  # dave's
+    assert (balance(bob), balance(carl), balance(dave), balance(ann)) == (2, 0, 2, 6)
+    assert shown()[0] == [] and "Trial open" not in shown()[2]  # done
+    w.relay._prove(now)  # erin's: the refunds are paid
+    assert (balance(erin), w.counts()["proven"]) == (0, 3)
+    second = ann.sign(ledger.TRIAL, "", ledger.trying("sec-edgar", ledger.UNIT, 4), now + 1)
+    w.put(second)
+    assert shown()[0] == [{"each": 1, "left": 4, "by": ann.pubkey}]
+    theirs = bob.sign(ledger.END, "", ledger.ending(second), now + 2)
+    assert asyncio.run(w.relay.publish(theirs))[0] is False  # not the funder's
+    w.put(ann.sign(ledger.END, "", ledger.ending(second), now + 2))
+    assert shown()[0] == []
+    with db.connect(w.relay.path) as c:  # what the second held returns 30 minutes past its end
+        for until, back in ((now + 3, 2), (now + 2 + ledger.PAID_S - 1, 2),
+                            (now + 2 + ledger.PAID_S, 6)):
+            assert ledger.state(c, w.relay.pubkey, until).balance[ann.pubkey] // ledger.UNIT == back
+
+
+def test_a_proof_is_kept_in_the_order_proved_and_dated_never_before_one_proved_before_it(
+        tmp_path, node, ann, bob, carl):
+    """The ledger reads a proof as a chain fact kept at a time (db.py, proved): what a trial
+    refunds goes to those proved first, whatever the reports' ids, so a refund once credited is
+    not moved by a proof kept after; a clock set back dates no proof before another."""
+    w = World(tmp_path, node, ann)
+    for n, who in enumerate((bob, carl), 1):
+        node.mine(tx(n), eth(who), eth(ann))
+    w.put(report(carl, w.edgar, hash=tx(2), at=w.now - 5), report(bob, w.edgar, hash=tx(1),
+                                                                 at=w.now - 4))
+    assert w.relay._prove(w.now) == 0 and w.relay._prove(w.now - 100) == 0
+    with db.connect(w.relay.path) as c:
+        rows = [tuple(r) for r in c.execute("select seq, pubkey, at from proved order by seq")]
+        assert rows == [(1, carl.pubkey, w.now), (2, bob.pubkey, w.now)]
+        c.execute("drop table proved")
+    db.init(w.relay.path)  # a store from before: made again, in the order asked
+    with db.connect(w.relay.path) as c:
+        again = [tuple(r) for r in c.execute("select seq, pubkey, at from proved order by seq")]
+    assert [r[0] for r in again] == [1, 2] and {r[1] for r in again} == {bob.pubkey, carl.pubkey}
+    assert [r[2] for r in again] == sorted(r[2] for r in again)

@@ -561,6 +561,8 @@ class Relay:
             if not isinstance(due, dict):
                 return due
             payees = used.payees(c, due["topic"], due["chain"])
+            trials = bool(c.execute("select 1 from trialled where d = ?",
+                                    (due["topic"],)).fetchone())
         proof = builder = None
         if payees:
             try:
@@ -571,8 +573,12 @@ class Relay:
                 pass
         else:
             proof = 0  # no builder's version names an address: a claim
+        on = self.onchain() if proof and trials else None  # read before the store is written
         with self.write() as c:
             used.keep(c, due["report"], proof, builder, now)
+            if on is not None:  # the proof may refund: the ledger's open trials, kept again
+                store.back(c, ledger.state(c, self.pubkey, int(time.time()) + ledger.TIMELY_S,
+                                           *on, self.carried(on, c)))
         return 0
 
     def _accept(self, e, ask=False):

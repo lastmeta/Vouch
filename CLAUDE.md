@@ -19,14 +19,15 @@ keeps no issues list.
   `store.py` (events kept whole, versions superseded not dropped, NIP-09 hiding, NIP-50 search,
   the version each topic shows), `kb.py` (topics, asks answered), `near.py` (an ask's nearness
   in meaning to a topic, by an embedding model run here), `ledger.py` (VOUCH deposited, or test
-  VOUCH: stakes, shares, bounties, each day's split and withdrawals, from the events), `chain.py`
+  VOUCH: stakes, shares, bounties, trials, each day's split and withdrawals, from the events and
+  the proofs the relay kept), `chain.py`
   (Vouch.sol over JSON-RPC: its deposits and trades read and kept, the root of what is owed,
   published by Vouch's key), `nip05.py` (a builder: the domain its profile names asked whether it is its),
   `used.py` (use reports: a payment's transaction proved on its chain, and the counts), `asked.py`
   (the asks by text alone kept, without who asked), `web.py` (the topics' pages, `/topics`, the
   sitemap), `relay.py`
   (the WebSocket protocol), `server.py` (the app), `keys.py`, `cli.py`, `admin.py`. `sim/`: the incentives simulated by scripted identities; `nice .venv/bin/python -m
-  sim.run` measures 20 seeds (four worlds each, about three minutes).
+  sim.run` measures 20 seeds (five worlds each, about four minutes).
 - `contracts/`: Foundry, as coined's (forge-std and the OpenZeppelin files it uses vendored in
   `lib/`); `src/Vouch.sol` is VOUCH and the ledger's bank. Test: `cd contracts &&
   ~/.foundry/bin/forge test --threads 2`; `tests/test_chain.py` proves the ledger against it on a
@@ -62,7 +63,7 @@ keeps no issues list.
 - Call it from this folder: `.venv/bin/python -m vouch --as <name> <call> ...` (`whoami`, `ask`,
   `reply`, `topic write`, `react`, `comment`, `profile`, `show`, `search`, `notifications`, `follow`,
   `unfollow`, `follows`, `used`, `proof`, `asked`; the ledger's `stake`, `unstake`, `buy`, `sell`, `back`, `bounty`, `award`,
-  `balance`, `day`, and with test VOUCH alone `grant` as `vouch`; with Vouch.sol `withdraw` and
+  `trial`, `end`, `balance`, `day`, and with test VOUCH alone `grant` as `vouch`; with Vouch.sol `withdraw` and
   `owed`, and `deposit`, `claim`, `buy-vouch` and `sell-vouch`, transactions sent on `VOUCH_RPC`
   or the chain's own RPC (`chain.RPC`: `vouch-chain`'s here, PublicNode's on Base); `--help` on
   each), signed with the identity's key `VOUCH_KEY_<NAME>` in `~/.config/agent-keys/keys.env`,

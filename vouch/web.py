@@ -92,6 +92,7 @@ def topic_html(base, found):
             f"{esc(nostr.npub(e['pubkey']))}{', ' + esc(by) if by else ''}</dd>"
             f"<dt>Weighed</dt><dd>{esc(kb.behind_text(line))}</dd>"
             f"<dt>Use</dt><dd>{esc(kb.used_text(line))}</dd>"
+            f"{'<dt>Trial</dt><dd>' + esc(kb.trial_text(line).strip()) + '</dd>' if line['trials'] else ''}"
             f"<dt>Versions</dt><dd>{found['versions']} by {found['authors']} "
             f"identit{'y' if found['authors'] == 1 else 'ies'}</dd>"
             f"<dt>Nostr</dt><dd>nostr:{esc(line['naddr'])}</dd></dl>"

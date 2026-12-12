@@ -161,6 +161,14 @@ create index if not exists used_who on used (topic, pubkey);
 create index if not exists used_waiting on used (checked) where proof is null and tx is not null;
 create unique index if not exists used_spent on used (chain, tx) where proof = 1;
 create index if not exists used_proven on used (pubkey, builder) where proof = 1;
+create table if not exists proved (     -- each use report proved, in the order the relay proved
+    seq integer primary key,            -- them, and when: a chain fact the ledger reads as it
+    report text not null unique,        -- reads a deposit (used.py, ledger.Proof)
+    topic text not null,
+    pubkey text not null,
+    at integer not null                 -- never before one proved before it
+);
+create index if not exists proved_at on proved (at);
 create table if not exists reporters (  -- each identity reporting use of a topic, in view: with a
     topic text not null,                -- payment proven, and crossed (used.settle)
     pubkey text not null,
@@ -175,6 +183,14 @@ create table if not exists uses (       -- each topic's counts of them, so an as
     proven integer not null,
     crossed integer not null
 ) without rowid;
+create table if not exists trialled (  -- each open trial of the ledger, as the relay last set them
+    id text primary key,                -- (store.back): a topic's read and an answer say them
+    d text not null,                    -- the topic
+    funder text not null,
+    amount integer not null,            -- micro-VOUCH a refund
+    left integer not null               -- refunds left
+);
+create index if not exists trialled_d on trialled (d);
 create table if not exists answered (   -- each ask and Vouch's answer to it, which names the
     ask text primary key references events(id),  -- versions an award may go to (ledger.py)
     answer text not null references events(id)
@@ -287,14 +303,14 @@ def init(path: Path):
     their index, and the index of their sentences, are made of the versions kept where they do
     not hold them (store.reshow, store.resentence), and the domains profiles name of the
     profiles, and the dates addresses are hidden to of the deletion requests, and the use
-    reports' rows of the comments, where none were kept (nip05.reclaim, store.rehide,
-    used.reuse)."""
+    reports' rows of the comments, where none were kept, and the order they were proved in (nip05.reclaim,
+    store.rehide, used.reuse, used.reprove)."""
     path.parent.mkdir(parents=True, exist_ok=True)
     with connect(path) as c:
         c.execute("pragma journal_mode = wal")
         store.upgrade(c)
         had = {name for (name,) in c.execute(
-            "select name from sqlite_master where name in ('nip05', 'hidden', 'trades', 'used')")}
+            "select name from sqlite_master where name in ('nip05', 'hidden', 'trades', 'used', 'proved')")}
         c.executescript(SCHEMA)
         store.reshow(c)
         store.resentence(c)
@@ -304,5 +320,7 @@ def init(path: Path):
             store.rehide(c)
         if "used" not in had:
             used.reuse(c)
+        if "proved" not in had:
+            used.reprove(c)
         if "trades" not in had:  # each contract's logs read again, its trades with them
             c.execute("delete from chain_read")
