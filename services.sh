@@ -13,7 +13,7 @@
 cd "$(dirname "$0")" || exit 1
 # Vouch.sol, which the ledger reads (chain.configured), its chain's RPC and the block it was
 # deployed in; none named, the ledger's VOUCH is test VOUCH
-contract=0x5fbdb2315678afecb367f032d93f642f64180aa3 rpc=http://127.0.0.1:8547 start=1
+contract=0x9fe46736679d2d9a65f0992f2272de9f3c7fa6e0 rpc=http://127.0.0.1:8547 start=1142
 on="VOUCH_CONTRACT=$contract VOUCH_RPC=$rpc VOUCH_START_BLOCK=$start"
 up() { tmux has-session -t "=$1" 2>/dev/null || { tmux new-session -d -s "$1" -c "$PWD" "$2" && echo "$1: started"; }; }
 backup=".venv/bin/python -m vouch.admin backup"
