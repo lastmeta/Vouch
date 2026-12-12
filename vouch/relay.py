@@ -333,8 +333,8 @@ class Relay:
 
     async def checks(self):
         """Each domain a profile names asked whether it is the identity's (_check), at once
-        and AGAIN after, one at a time on a thread of its own, never in an ask's turn: woken
-        by the write that leaves one waiting, or at the time the next is due, never polling."""
+        and AGAIN after, one at a time on a thread of its own: woken by the write that leaves
+        one waiting, or at the time the next is due, never polling."""
         while True:
             self.unchecked.clear()
             while (wait := await anyio.to_thread.run_sync(
