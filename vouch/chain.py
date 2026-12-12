@@ -10,7 +10,6 @@ import sys
 import threading
 import time
 import urllib.request
-from dataclasses import replace
 
 from eth_abi import decode, encode
 from eth_account import Account
@@ -76,8 +75,8 @@ def send(url, key, to, data):
 
 
 class Reader:
-    """Vouch.sol as the ledger takes it, read as its chain grows: PARAMS with the contract's supply
-    (emission, cap, reserve), its chain's id and first day, read once, and every deposit so far.
+    """Vouch.sol as the ledger takes it, read as its chain grows: PARAMS, its chain's id and
+    address, read once, and every deposit so far.
     Its Deposited logs are read from start, the block it was deployed in, to CONFIRMATIONS behind
     the head (none on LOCAL), LOG_WINDOW blocks a call, each window kept in the store (deposits,
     chain_read), so a read, a restart's too, takes new blocks only; a read within fresh_s of the
@@ -88,7 +87,7 @@ class Reader:
                  fresh_s=FRESH_S):
         self.url, self.contract, self.start = url, contract.lower(), start
         self.confirmations, self.window, self.fresh_s = confirmations, window, fresh_s
-        self.params = self.id = self.first = None
+        self.id = None
         self.deposits, self.read_to = (), None
         self.read_at = float("-inf")
         self.lock = threading.Lock()
@@ -97,14 +96,11 @@ class Reader:
         """(params, ledger.Chain) for the ledger, the deposits of the store at path brought up to
         date first."""
         with self.lock:
-            if self.params is None:
-                emission, cap, reserve, self.first = (
-                    call(self.url, self.contract, f"{name}()")[0]
-                    for name in ("emission", "cap", "reserve", "firstDay"))
+            if self.id is None:
                 self.id = int(rpc(self.url, "eth_chainId"), 16)
                 if self.confirmations is None:
                     self.confirmations = 0 if self.id == LOCAL else CONFIRMATIONS
-                self.params = replace(ledger.PARAMS, emission=emission, cap=cap, reserve=reserve)
+                self.params = ledger.PARAMS
                 self._kept(path)
             if time.monotonic() - self.read_at >= self.fresh_s:
                 try:
@@ -114,7 +110,7 @@ class Reader:
                     # what was read stands
                     print(f"vouch.chain: reading {self.contract}'s deposits: {e}", file=sys.stderr,
                           flush=True)
-            return self.params, ledger.Chain(self.id, self.first, self.deposits)
+            return self.params, ledger.Chain(self.id, self.contract, self.deposits)
 
     def _kept(self, path):
         """The block the store says is read to, then its deposits to that block alone: one

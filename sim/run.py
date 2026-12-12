@@ -100,8 +100,8 @@ def measure(seeds, params=PARAMS):
 def main(argv=None):
     n = int((argv or sys.argv[1:] or [20])[0])
     p = PARAMS
-    print(f"{n} seeds; fee {float(p.fee):.0%} burned, top-up {float(p.top_up):.0%}, emission"
-          f" {p.emission / UNIT:g} a day at most; the farmer cycles {CYCLE / UNIT:g} a day;"
+    print(f"{n} seeds; fee {float(p.fee):.0%} burned, top-up {float(p.top_up):.0%};"
+          f" the farmer cycles {CYCLE / UNIT:g} a day;"
           f" capital at {RATE:.0%} a year; mean [95% bounds], VOUCH over a world's days")
     for k, v in measure(range(n)).items():
         print(f"  {k}: {v}" if k == "builder_promo_awards" else

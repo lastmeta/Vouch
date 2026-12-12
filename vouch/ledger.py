@@ -41,11 +41,8 @@ LEVELS = 10  # of patience diff, a fork's words matched to its parent's (kept): 
 @dataclass(frozen=True)
 class Params:
     """ECONOMICS.md's "Parameters" table is their doc and says where each value came from."""
-    emission: int = 1000 * UNIT  # the most a day mints, test VOUCH till the contract sets it
-    cap: int | None = None  # the most ever minted, the reserve with it; None, no cap
-    reserve: int = 0  # minted at deploy, outside the emission
     fee: Fraction = Fraction(1, 10)  # of a bounty, paid on top of it and burned
-    top_up: Fraction = Fraction(1, 20)  # new VOUCH a VOUCH awarded, within the emission
+    top_up: Fraction = Fraction(1, 20)  # new VOUCH a VOUCH awarded, under the fee
     to_editors: Fraction = Fraction(1, 2)  # of a topic's share; also what no talker or holder takes
     to_talkers: Fraction = Fraction(1, 5)
     to_holders: Fraction = Fraction(3, 10)
@@ -148,10 +145,10 @@ class Deposit:
 
 @dataclass(frozen=True)
 class Chain:
-    """Vouch.sol as the ledger reads it (vouch/chain.py): its chain's id, its first UTC day, which
-    is the ledger's, and its deposits in the chain's order."""
+    """Vouch.sol as the ledger reads it (vouch/chain.py): its chain's id, its address, and its
+    deposits in the chain's order."""
     id: int
-    first_day: int
+    contract: str
     deposits: tuple = ()
 
 
@@ -177,9 +174,9 @@ class Award:
 class Ledger:
     """Everyone's VOUCH as the events and deposits left it at `until`: balances, stakes, shares (and
     each holder's history of them, a day's at each day's end: prune) and backs, open bounties,
-    what each earned, what each address is owed out, VOUCH deposited, minted and burned and the
-    emission not yet minted, and each day's split (final once paid; the last one, `until`'s day,
-    so far). Vouch.sol's publish takes its totals."""
+    what each earned, what each address is owed out, VOUCH deposited, minted and burned, and each
+    day's split (final once paid; the last one, `until`'s day, so far). Vouch.sol's publish takes
+    its totals."""
     params: Params
     vouch: str  # Vouch's key, the one that grants test VOUCH
     until: int = 0
@@ -195,16 +192,9 @@ class Ledger:
     days: list = field(default_factory=list)
     refused: dict = field(default_factory=dict)  # event id -> why
     owed: dict = field(default_factory=lambda: defaultdict(int))  # address -> withdrawn to it
-    allowance: int = 0  # the emission so far not minted
     deposited: int = 0
     minted: int = 0
     burned: int = 0
-
-    def mintable(self):
-        """New VOUCH the emission allows now, as Vouch.sol's mintable(): within the cap."""
-        p = self.params
-        return self.allowance if p.cap is None else min(self.allowance,
-                                                        p.cap - p.reserve - self.minted)
 
     def supply(self, d):
         return sum(self.shares[d].values())
@@ -261,7 +251,7 @@ class Ledger:
         mine, had = self.chain, len(self.chain.deposits) if self.chain else 0
         return bool(self.days) and (self.vouch, self.params) == (vouch, params) \
             and (self.until + 1) % DAY == 0 and self.until <= day_end(now) \
-            and (mine and (mine.id, mine.first_day)) == (chain and (chain.id, chain.first_day)) \
+            and (mine and (mine.id, mine.contract)) == (chain and (chain.id, chain.contract)) \
             and not (chain and len(chain.deposits) > had
                      and chain.deposits[had].at <= self.until)
 
@@ -493,7 +483,7 @@ def compute(w, vouch, until, params=PARAMS, chain=None, since=None):
         (m.at, 1, i, m) for i, m in enumerate(chain.deposits if chain else ())]
     if since:
         moves = [m for m in moves if m[0] > since.until]
-    first = day_of(since.until) + 1 if since else chain.first_day if chain else min(
+    first = day_of(since.until) + 1 if since else min(
         (day_of(m[0]) for m in moves), default=None)
     if first is None or first * DAY > until:
         return led
@@ -503,7 +493,6 @@ def compute(w, vouch, until, params=PARAMS, chain=None, since=None):
     pending = next(moves, None)
     for d in range(first, day_of(until) + 1):
         end = min((d + 1) * DAY, until + 1)
-        led.allowance += params.emission
         day = Day(d, led.burned)
         while pending and pending[0] < end:
             if (m := pending[3]) is None:
@@ -562,9 +551,9 @@ def close(led, w, day, ended):
     the bank, and the split is paid PAID_S on (pay)."""
     p = led.params
     awarded = sum(a.n for a in day.awards)
-    rate = min(p.top_up, Fraction(led.mintable(), awarded)) if awarded else 0
+    rate = p.top_up if awarded else 0
     split = {"day": day.d, "date": date(day.d), "final": False, "awarded": awarded, "minted": 0,
-             "burned": led.burned - day.burned_before, "allowance": led.mintable(),
+             "burned": led.burned - day.burned_before,
              "topics": [], "replies": defaultdict(int), "paid": 0}
     topics = {}
     for a in day.awards:
@@ -585,7 +574,6 @@ def close(led, w, day, ended):
     split["paid"] = sum(n for part in parts(split) for n in part.values())
     if ended:
         led.minted += split["minted"]
-        led.allowance -= split["minted"]
     return split
 
 
@@ -739,7 +727,7 @@ def shown_split(split):
     """A day's split as JSON shows it: amounts in VOUCH."""
     v = as_vouch
     return {"date": split["date"], "final": split["final"],
-            **{k: v(split[k]) for k in ("awarded", "minted", "burned", "allowance", "paid")},
+            **{k: v(split[k]) for k in ("awarded", "minted", "burned", "paid")},
             "replies": {who: v(n) for who, n in split["replies"].items()},
             "topics": [{"topic": t["topic"], "awarded": v(t["awarded"]), "paid": v(t["paid"]),
                         **{r: {who: v(n) for who, n in t[r].items()} for r in ROLES}}

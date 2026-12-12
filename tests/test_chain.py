@@ -23,7 +23,7 @@ from conftest import VOUCH, Served, Who, stored
 
 FOUNDRY = Path.home() / ".foundry/bin"
 CONTRACTS = Path(__file__).resolve().parent.parent / "contracts"
-T = 1_700_006_400  # a UTC midnight: the contract's first day
+T = 1_700_006_400  # a UTC midnight: the anvil's start
 D0, D1 = T // DAY, T + DAY
 
 # @openzeppelin/merkle-tree's own root and proofs, as Satori's central/tests/test_base_merkle.py
@@ -103,14 +103,27 @@ def at(url, t):
     chain.rpc(url, "evm_setNextBlockTimestamp", t)
 
 
-def deploy(url, by, **supply):
-    """Vouch.sol deployed by contracts/script/Deploy.s.sol, its address."""
-    env = {f"VOUCH_{k.upper()}": str(v) for k, v in supply.items()}
+def deploy(url, by, **env):
+    """Vouch.sol deployed by contracts/script/Deploy.s.sol, with a TestUSDC deployed first when
+    no asset is named: its address."""
+    env = {f"VOUCH_{k.upper()}": str(v) for k, v in env.items()}
     out = subprocess.run(
         [FOUNDRY / "forge", "script", "script/Deploy.s.sol", "--rpc-url", url, "--broadcast",
          "--private-key", key(by)], cwd=CONTRACTS, capture_output=True, text=True, check=True,
         env={**os.environ, **env})
     return re.search(r"Vouch deployed at: (0x[0-9a-fA-F]{40})", out.stdout)[1]
+
+
+def buy(url, by, contract, usd=100, identity=bytes(32)):
+    """by's wallet given usd of TestUSDC, which buys VOUCH for it (on a fresh contract $100 buys
+    1,000 VOUCH), to the wallet, or into the bank for the identity."""
+    asset = chain.call(url, contract, "asset()", returns=("address",))[0]
+    chain.send(url, key(by), asset, chain.calldata("mint(address,uint256)", address(by),
+                                                   usd * 10**6))
+    chain.send(url, key(by), asset, chain.calldata("approve(address,uint256)", contract,
+                                                   usd * 10**6))
+    chain.send(url, key(by), contract, chain.calldata("buy(bytes32,uint256,uint256)", identity,
+                                                      usd * 10**6, 0))
 
 
 def balance(url, contract, of):
@@ -138,8 +151,8 @@ def test_deposits_are_read_from_the_start_block_in_windows_and_kept_so_a_read_ta
     url, depositor, path = anvil, Who("depositor"), store(tmp_path)
     chain.rpc(url, "anvil_setBalance", address(depositor), hex(10**18))
     chain.rpc(url, "anvil_mine", hex(5))  # blocks before the deploy, never read
-    contract = deploy(url, depositor, emission=UNIT, cap=10**6 * UNIT, reserve=1000 * UNIT,
-                      reserve_to=address(depositor), publisher=address(VOUCH))
+    contract = deploy(url, depositor, publisher=address(VOUCH))
+    buy(url, depositor, contract)
     start = head(url)
     put(url, depositor, contract, ann, 1)
     chain.rpc(url, "anvil_mine", hex(4))
@@ -172,8 +185,8 @@ def test_the_relay_reading_a_contract_refuses_a_grant_and_takes_a_withdraw_withi
     url, depositor, now = anvil, Who("depositor"), int(time.time())
     chain.rpc(url, "anvil_setBalance", address(depositor), hex(10**18))
     at(url, now - 60)  # the relay's clock is this box's
-    contract = deploy(url, depositor, emission=UNIT, cap=10**6 * UNIT, reserve=1000 * UNIT,
-                      reserve_to=address(depositor), publisher=address(VOUCH))
+    contract = deploy(url, depositor, publisher=address(VOUCH))
+    buy(url, depositor, contract)
     start = head(url)
     at(url, now - 30)
     put(url, depositor, contract, ann, 50 * UNIT)
@@ -213,15 +226,14 @@ def test_the_ledger_on_the_chain_credits_deposits_publishes_its_root_and_pays_cl
     for who in (depositor, VOUCH):  # gas
         chain.rpc(url, "anvil_setBalance", address(who), hex(10**18))
     at(url, T + 1000)
-    contract = deploy(url, depositor, emission=1000 * UNIT, cap=10**6 * UNIT,
-                      reserve=1000 * UNIT, reserve_to=address(depositor),
-                      publisher=address(VOUCH))
+    contract = deploy(url, depositor, publisher=address(VOUCH))
+    buy(url, depositor, contract)
     for who, n, t in ((ann, 120, T + 2000), (bob, 5, T + 2001)):
         at(url, t)
         put(url, depositor, contract, who, n * UNIT)
     params, on = chain.Reader(url, contract, confirmations=0).read(store(tmp_path))
-    assert (params.emission, params.cap, params.reserve) == (1000 * UNIT, 10**6 * UNIT, 1000 * UNIT)
-    assert (on.id, on.first_day) == (31337, D0) and on.deposits == (
+    assert params == ledger.PARAMS
+    assert (on.id, on.contract) == (31337, contract.lower()) and on.deposits == (
         ledger.Deposit(ann.pubkey, 120 * UNIT, T + 2000),
         ledger.Deposit(bob.pubkey, 5 * UNIT, T + 2001))
 
@@ -252,14 +264,26 @@ def test_the_ledger_on_the_chain_credits_deposits_publishes_its_root_and_pays_cl
                    chain.calldata(claim, address(bob), 100 * UNIT, proofs[address(bob).lower()]))
 
 
+def test_a_buy_with_an_identity_is_read_as_a_deposit_for_it(anvil, tmp_path, ann):
+    url, buyer = anvil, Who("buyer")
+    chain.rpc(url, "anvil_setBalance", address(buyer), hex(10**18))
+    contract = deploy(url, buyer, publisher=address(VOUCH))
+    start = head(url)
+    buy(url, buyer, contract, 25, bytes.fromhex(ann.pubkey))  # $25 buys 500 VOUCH, to ann's bank
+    _, on = chain.Reader(url, contract, start, confirmations=0).read(store(tmp_path))
+    assert [(d.identity, d.n) for d in on.deposits] == [(ann.pubkey, 500 * UNIT)]
+    assert balance(url, contract, address(buyer)) == 0
+    assert balance(url, contract, contract) == 500 * UNIT
+
+
 def test_two_readers_of_one_store_each_read_every_deposit_once(anvil, tmp_path, ann, bob):
     """The relay's Reader and the publisher's, two processes on one store: what one read ahead
     the other reads again without a clash, and the store keeps each deposit once and the furthest
     block read."""
     url, depositor, path = anvil, Who("depositor"), store(tmp_path)
     chain.rpc(url, "anvil_setBalance", address(depositor), hex(10**18))
-    contract = deploy(url, depositor, emission=UNIT, cap=10**6 * UNIT, reserve=1000 * UNIT,
-                      reserve_to=address(depositor), publisher=address(VOUCH))
+    contract = deploy(url, depositor, publisher=address(VOUCH))
+    buy(url, depositor, contract)
     start = head(url)
     put(url, depositor, contract, ann, 1)
     relays = chain.Reader(url, contract, start, confirmations=0, fresh_s=0)
@@ -303,9 +327,8 @@ def history(anvil, tmp_path, ann, bob):
     for who in (depositor, VOUCH, ann, bob, Who("carl")):  # gas
         chain.rpc(url, "anvil_setBalance", address(who), hex(10**18))
     at(url, day + 100)
-    contract = deploy(url, depositor, emission=1000 * UNIT, cap=10**6 * UNIT,
-                      reserve=1000 * UNIT, reserve_to=address(depositor),
-                      publisher=address(VOUCH))
+    contract = deploy(url, depositor, publisher=address(VOUCH))
+    buy(url, depositor, contract)
     start = head(url)
     at(url, day + 200)
     put(url, depositor, contract, ann, 120 * UNIT)

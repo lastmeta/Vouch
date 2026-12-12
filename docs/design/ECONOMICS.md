@@ -27,14 +27,17 @@ what holds money and a fingerprint of the record).
 - **In**: `deposit(identity, amount)` moves VOUCH into the bank for an identity, its Nostr key, and
   the ledger credits it at its block's time, read from the contract's `Deposited` logs
   (`vouch/chain.py`). Where the ledger reads the contract, a test grant is refused.
-- **New VOUCH** is minted into the bank, at most `emission` a day from the contract's first UTC
-  day, what a day does not mint carried, and never past `cap` with the `reserve` minted at deploy.
-  The ledger's days start at the contract's first day and it reads `emission`, `cap` and `reserve`
-  from it, so its allowance is the contract's.
+- **New VOUCH**: no one holds VOUCH at deploy. It is bought from `Vouch.sol` for USDC and sold
+  back to it on Bancor's curve at a reserve ratio of 1/2, price 2R/S (R the USDC held, S the
+  supply), which from nothing is Coined's line with no virtual reserve: $100 buys the first 1,000
+  VOUCH (prime, 12-12: no cushion). `buy` with an identity puts what it buys straight into the
+  bank as a deposit, the same `Deposited` log. The sale takes no tax, as Coined's takes none. The
+  publisher mints new VOUCH only within what was burned, so the VOUCH in existence never passes
+  what was bought, and a burn raises the price for every holder.
 - **The root**: the publisher posts the ledger's totals so far, VOUCH minted, burned and owed out,
   with a Merkle root of what each address is owed in all, cumulative as Satori's `SatoriMerkle.sol`;
-  the contract mints and burns the difference. It refuses a total that falls, a mint past the
-  allowance, and a root that owes more than the bank took in (deposits and minted, less burned).
+  the contract mints and burns the difference. It refuses a total that falls, a mint past
+  what was burned, and a root that owes more than the bank took in (deposits and minted, less burned).
   It is posted each day at 00:16 UTC, the ledger as the day before ended: that day is closed
   ("A day closed", below), so no total has to fall, and a root's ledger is found from the root
   alone.
@@ -47,11 +50,9 @@ what holds money and a fingerprint of the record).
   can check it; anyone may publish later (planned). A wrong root can misdirect VOUCH but never pay
   out more than came in.
 
-The supply is the `reserve`. A bounty's fee is burned as the bounty is put and its award mints
-less (`top_up` is under `fee`), so by the ledger's rules the VOUCH in existence only falls from
-what the contract mints at deploy, to one address; `emission` and `cap` bound only how much of
-what was burned the publisher may mint back. Whoever holds the reserve holds the first of every
-VOUCH: who that is, and so the three the contract takes at deploy, are prime's to set.
+A bounty's fee is burned as the bounty is put and its award mints less (`top_up` is under
+`fee`), so by the ledger's rules what is minted never passes what is burned, which the contract
+checks, and the VOUCH in existence only falls from what was bought.
 
 Queries are free. Services that add value are paid in VOUCH: bounties (below) first, paid
 queries later.
@@ -59,13 +60,13 @@ queries later.
 ## Paid demand
 
 VOUCH is paid when an asker awards its bounty (below) to what answered it. Each VOUCH awarded
-earns its recipients a **top-up** of `top_up` new VOUCH, within the day's `emission`; the bounty
+earns its recipients a **top-up** of `top_up` new VOUCH; the bounty
 paid a `fee` of `fee`, burned, and `top_up` is less than `fee`. So an identity that puts a bounty
 and awards it to itself, or to a topic it writes or holds, loses `fee - top_up` of what it cycles.
 A free ask is answered as any other and pays no one.
 
-The emission is the most a day may mint; what a day does not mint carries to the next. While
-demand is small, new VOUCH is small too: early contributors earn from bounties and their top-ups.
+While demand is small, new VOUCH is small too: early contributors earn from bounties and their
+top-ups.
 
 ## Who earns
 
@@ -152,10 +153,8 @@ How the ledger reads them (`vouch/ledger.py`, its tests the worked cases):
   to that ask named by a `q` tag. It leaves the bounty at once and is paid, with its top-up, 30
   minutes past its UTC day's end ("A day closed"); till then its day's split is shown, not paid
   (`final` false).
-- **The top-up**: each award that day earns `top_up` of it, floored to a micro-VOUCH, unless the
-  day's awards would mint more than the allowance (each day's `emission` since the ledger's first
-  day, less all minted); then each earns its share of the allowance. It is minted as the day
-  ends, into the bank, and credited with its award.
+- **The top-up**: each award that day earns `top_up` of it, floored to a micro-VOUCH. It is minted
+  as the day ends, into the bank, and credited with its award.
 - **Within an award to a version**, the award and its top-up together: holders `to_holders` by
   share-seconds over the day before the award, so a share bought after it is known earns little;
   talkers `to_talkers` by the `nostr:` note and nevent links the version makes to kind 1 and 1111
@@ -185,14 +184,12 @@ In `vouch/ledger.py`'s `Params`, this table their doc.
 
 | Name | Value | From |
 |---|---|---|
-| `emission` | 1,000 VOUCH a day, the most a day mints | a placeholder till prime sets the supply and schedule |
 | `fee` | 10% of a bounty, burned | a guess: any fee above `top_up` makes self-dealing lose |
 | `top_up` | 5% of each award | half the fee, so cycling one's own VOUCH loses 5% of it |
 | `to_editors`, `to_talkers`, `to_holders` | 50%, 20%, 30% | the starting guess, kept: at it the simulation's honest editors, talkers and holders each net positive; the simulation does not tune it |
 | `share_price` | 0.01 VOUCH | a guess, kept |
 | `exit_tax` | 2.5% | The Graph's curation tax is 1% on deposit; higher to deter churn |
 | `bounty_days` | 7 | Stack Overflow's bounty period |
-| `cap`, `reserve` | 10,000,000 VOUCH in all and 1,000,000 of it minted at deploy to Vouch's key, set at deploy; the ledger reads the three from the contract | placeholders till prime sets the supply |
 
 ## What the simulation proves
 
@@ -228,5 +225,5 @@ days); `tests/test_sim.py` asserts each claim over 6.
 - **A split stake weighs what it does whole**: on the topic no share backs, the spammer's junk is
   shown on none of the 9 days, behind the editors' `+` on the best version.
 - **A bounty burns more than its award mints**: askers awarding 38.8 VOUCH a day burn 5.2 [4.4,
-  6.0] a day, their fees and what no one won of a bounty, and mint 1.9 [1.8, 2.1], far under the
-  emission. New VOUCH grows only as paid demand does, and the VOUCH in existence only falls.
+  6.0] a day, their fees and what no one won of a bounty, and mint 1.9 [1.8, 2.1], far under
+  what they burn. New VOUCH grows only as paid demand does, and the VOUCH in existence only falls.

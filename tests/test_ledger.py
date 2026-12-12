@@ -56,12 +56,13 @@ def asked(asker, at=T + 10):
     return [asker.ask("which macro data?", at), grant(asker, 110 * UNIT, at)]
 
 
+CONTRACT = "0x" + "cd" * 20  # its address
 CHAIN = 31337  # these tests' contract's chain, vouch-chain's id (chain.LOCAL)
 
 
-def on_chain(*deposits, first=D0):
-    """Vouch.sol as the ledger reads it: its first day and each deposit, (who, n, at)."""
-    return ledger.Chain(CHAIN, first, tuple(ledger.Deposit(who.pubkey, n, at)
+def on_chain(*deposits, contract=CONTRACT):
+    """Vouch.sol as the ledger reads it: its address and each deposit, (who, n, at)."""
+    return ledger.Chain(CHAIN, contract, tuple(ledger.Deposit(who.pubkey, n, at)
                                             for who, n, at in deposits))
 
 
@@ -125,7 +126,7 @@ def test_a_bounty_costs_its_fee_on_top_burned_and_a_free_ask_pays_no_one(ann, bo
     assert led.burned == 10 * UNIT and led.bounties[b["id"]].left == 100 * UNIT
     day = led.days[0]
     assert day["awarded"] == day["minted"] == day["paid"] == 0 and led.earned == {}
-    assert day["burned"] == 10 * UNIT and led.allowance == PARAMS.emission
+    assert day["burned"] == 10 * UNIT
 
 
 def test_an_award_is_paid_30_minutes_past_its_days_end_with_its_top_up_of_new_vouch(ann, bob,
@@ -148,7 +149,7 @@ def test_an_award_is_paid_30_minutes_past_its_days_end_with_its_top_up_of_new_vo
     assert [(t["topic"], t["awarded"], t["paid"]) for t in day["topics"]] == [
         ("fred", 60 * UNIT, 63 * UNIT)]
     assert led.balance[bob.pubkey] == 63 * UNIT and led.balance[carl.pubkey] == 42 * UNIT
-    assert led.minted == 5 * UNIT and led.allowance == 2 * PARAMS.emission - 5 * UNIT
+    assert led.minted == 5 * UNIT and led.minted <= led.burned
 
 
 def test_paying_oneself_loses_the_fee_less_the_top_up(ann, bob):
@@ -163,23 +164,6 @@ def test_paying_oneself_loses_the_fee_less_the_top_up(ann, bob):
                   [(ask, mine)], until=PAID)
         back = led.balance[ann.pubkey] + led.balance[bob.pubkey]
         assert back - 110 * UNIT == -(FEE - TOP) * 100 * UNIT == -5 * UNIT
-
-
-def test_the_top_up_shares_the_allowance_when_awards_would_mint_more(ann, bob, carl):
-    """The emission is the most a day mints; what a day does not mint carries to the next."""
-    small = Params(emission=2 * UNIT)
-    v = bob.topic("fred", "US macro series", at=T)
-    ask, granted = asked(ann, T + DAY + 10)
-    r = carl.sign(1, "FRED", [["e", ask["id"], "", "root", ann.pubkey]], T + DAY + 20)
-    b = bounty(ann, ask, 100 * UNIT, T + DAY + 30)
-    first = grant(carl, UNIT, T)  # the ledger's first day: nothing awarded, 2 VOUCH carried
-    led = run([first, v, ask, granted, r, b, award(ann, b, v, 75 * UNIT, T + DAY + 40),
-               award(ann, b, r, 25 * UNIT, T + DAY + 50)], [(ask, v)],
-              until=T + 2 * DAY - 1, params=small)
-    day = led.days[1]
-    assert day["allowance"] == 4 * UNIT and day["minted"] == 4 * UNIT  # not 5% of 100: 4
-    assert day["replies"] == {carl.pubkey: 26 * UNIT} and day["topics"][0]["paid"] == 78 * UNIT
-    assert led.allowance == 0
 
 
 def test_editors_earn_by_the_words_of_the_version_awarded_each_to_the_version_that_first_wrote_it(
@@ -548,7 +532,7 @@ def test_a_ledger_carried_on_from_a_days_end_is_the_ledger_from_the_first_event(
     kept, served, money, funds = days_kept(ann, bob, carl, dave, erin)
     v1, _, v2, _, ask, ask2 = kept[:6]
     c = stored(kept, served)
-    for chain in (None, on_chain(*funds, first=D0 - 1)):
+    for chain in (None, on_chain(*funds)):
         def state(until, since=None, chain=chain):
             return ledger.state(c, VOUCH.pubkey, until, PARAMS, chain, since)
         last = state(day(11, ledger.PAID_S))
@@ -562,7 +546,7 @@ def test_a_ledger_carried_on_from_a_days_end_is_the_ledger_from_the_first_event(
             since = state(end - 1, chain=chain and replace(chain, deposits=tuple(
                 m for m in chain.deposits if m.at < end)))
             if not since.days:  # before the first money event: nothing to carry on
-                assert n == 0 and not chain
+                assert n == 0
                 assert not since.carries(VOUCH.pubkey, PARAMS, chain, end + ledger.TIMELY_S)
                 continue
             was = whole(since)
@@ -577,12 +561,12 @@ def test_a_ledger_carried_on_from_a_days_end_is_the_ledger_from_the_first_event(
                 return since.carries(key, params, chain, now)
             assert carries() is True and carries(now=last.until)
             assert not carries(now=end + ledger.TIMELY_S - 1)  # an event of the day still kept
-            assert not carries(key=ann.pubkey) and not carries(params=replace(PARAMS, cap=1))
+            assert not carries(key=ann.pubkey) and not carries(params=replace(PARAMS, fee=PARAMS.fee * 2))
             assert not carries(since=replace(since, until=since.until - 1))
             assert not carries(chain=None if chain else on_chain())
             if chain:
                 assert not carries(chain=replace(chain, id=1))
-                assert not carries(chain=replace(chain, first_day=D0))
+                assert not carries(chain=replace(chain, contract='0x' + 'ef' * 20))
                 read = since.chain.deposits  # the chain as it was read by the day's end
                 for at, ok in ((end - 1, False), (end, True)):  # a deposit read after it
                     assert carries(chain=replace(chain, deposits=(
@@ -705,7 +689,7 @@ def test_the_relay_carries_each_ledger_on_from_the_last_day_fixed(
             assert due() == send(r, e)
         assert len(mine) == n + 2
 
-    for chain in (None, on_chain(*funds, first=D0 - 1)):
+    for chain in (None, on_chain(*funds)):
         clock[0] = day(6, 3600)
         path, on, mine, had = tmp_path / f"{chain and chain.id}.db", [chain], list(money), [None]
         c = stored(kept, served, path)
@@ -1004,18 +988,16 @@ def test_vouch_comes_in_by_deposit_to_the_contract_and_a_grant_is_refused_with_a
     assert led.burned == 10 * UNIT and led.balance[bob.pubkey] == 0
 
 
-def test_the_days_start_at_the_contracts_first_day_and_mint_within_its_cap(ann, bob):
+def test_the_days_start_at_the_first_moves_day_with_a_chain_too_and_the_top_up_is_5_percent(
+        ann, bob):
     v = bob.topic("fred", "US macro series", at=T)
     ask = ann.ask("which macro data?", T + 10)
     b = bounty(ann, ask, 100 * UNIT, T + 30)
     events, chain = [v, ask, b, award(ann, b, v, 100 * UNIT, T + 40)], \
-        on_chain((ann, 110 * UNIT, T), first=D0 - 2)
-    led = run(events, [(ask, v)], params=Params(emission=2 * UNIT), chain=chain)
-    assert [d["day"] for d in led.days] == [D0 - 2, D0 - 1, D0]
-    assert led.minted == 5 * UNIT  # within three days' emission, 6 VOUCH
-    capped = Params(emission=2 * UNIT, cap=13 * UNIT, reserve=10 * UNIT)
-    led = run(events, [(ask, v)], until=PAID, params=capped, chain=chain)
-    assert led.minted == 3 * UNIT and led.balance[bob.pubkey] == 103 * UNIT  # the cap's room
+        on_chain((ann, 110 * UNIT, T - 2 * DAY))
+    led = run(events, [(ask, v)], until=PAID, chain=chain)
+    assert [d["day"] for d in led.days] == [D0 - 2, D0 - 1, D0, D0 + 1]
+    assert led.minted == 5 * UNIT and led.balance[bob.pubkey] == 105 * UNIT
 
 
 def test_a_withdraw_moves_vouch_from_a_balance_to_what_its_address_is_owed(ann, bob):
