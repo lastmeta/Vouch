@@ -272,10 +272,14 @@ def tokenized(c, title, content):
     c.execute("insert into temp.one (rowid, title, content) values (1, ?, ?)", (title, content))
 
 
-def stems(c, text):
-    """The distinct stems FTS5's porter tokenizer makes of a text, as the indexes hold words."""
-    tokenized(c, "", text)
-    return [term for (term,) in c.execute("select term from temp.one_terms")]
+def stemmed(c, words):
+    """Each of words (words's) to the stem FTS5's porter tokenizer makes of it, as the indexes
+    hold words, in one read of the text they make: words and FTS5's unicode61 split a text
+    alike, so its nth token is the nth word."""
+    tokenized(c, "", " ".join(words))
+    c.execute("create virtual table if not exists temp.one_at"
+              " using fts5vocab(temp, one, instance)")
+    return {words[at]: term for term, at in c.execute("select term, offset from temp.one_at")}
 
 
 def index(c, version):

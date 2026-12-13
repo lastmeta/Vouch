@@ -17,11 +17,21 @@ DATA = json.loads((Path(__file__).parent / "data" / "asks.json").read_text())
 ON = [(ask, set(topics)) for ask, topics in DATA["asks"] if topics]
 OFF = [ask for ask, topics in DATA["asks"] if not topics]
 CONCEPTS = [(ask, set(topics)) for ask, topics in DATA["concepts"]]
+REGISTRY = json.loads((Path(__file__).parent / "data" / "registry.json").read_text())
 
 
 @pytest.fixture
 def topics(c):
     for e in DATA["topics"]:
+        ok, why, _ = store.accept(c, e)
+        assert ok, why
+    return c
+
+
+@pytest.fixture
+def registry(c):
+    """The live registry's 47 topics of 2026-12-13 (tests/data/registry.json)."""
+    for e in REGISTRY["topics"]:
         ok, why, _ = store.accept(c, e)
         assert ok, why
     return c
@@ -62,6 +72,31 @@ def test_the_answer_says_to_judge_by_summaries_and_ask_again_in_other_words(topi
     assert "share your words" in said and "judge by their summaries" in said
     assert "ask again in other words if none fits" in said
     assert "ask again in other words" in kb.answer_text([]).lower()
+
+
+def test_each_topic_named_says_the_asks_words_it_lacks_so_a_miss_reads_as_one(registry):
+    """The live miss of 12-13: its common words (ai, home, look, like) name four topics, none
+    holding previews or renovation. As Google's results say "Missing:", each card and its line
+    in the answer say the ask's words, as asked, that its topic lacks, so no find is dropped
+    and a miss reads as one (prime 12-12 16:14: "It's a registry first and foremost")."""
+    found = kb.match(registry, "AI that previews what a home renovation will look like")
+    assert [t["topic"] for t in found] == ["lit-coaching", "elevenlabs-api", "imf-portwatch",
+                                           "tk-homes"]
+    assert all({"previews", "renovation"} <= set(t["missing"]) for t in found)
+    assert found[0]["missing"] == ["previews", "renovation"]  # in the ask's order, as asked
+    assert found[3]["missing"] == ["ai", "previews", "renovation", "like"]
+    said = kb.answer_text(found)
+    assert said.count("\nMissing: ") == 4
+    assert f"\nMissing: {', '.join(found[3]['missing'])}\n" in said
+    found = kb.match(registry, "SEC filings full text search")
+    assert found[0]["missing"] == [] and "Missing:" not in kb.answer_text(found)
+    found = kb.match(registry, "Federal Reserve economic data series by API, with vintage history:"
+                     " GDP, unemployment, inflation, rates, money supply, housing, wages, retail"
+                     " sales, industrial production")  # its first MISSING said, and how many more
+    assert found[0]["topic"] == "fred" and found[0]["missed"] == 11
+    assert len(found[0]["missing"]) == kb.MISSING
+    assert "\nMissing: vintage, history, gdp, " in kb.answer_text(found)
+    assert ", industrial and 1 more\n" in kb.answer_text(found)
 
 
 def test_no_model_is_in_the_relay():

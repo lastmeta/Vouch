@@ -24,6 +24,7 @@ K1, B = 1.2, 0.75  # BM25's textbook defaults, Lucene's
 FIELDS = {"title": 5.0, "content": 1.0}  # BM25F: a word in a topic's name, title or summary counts
 # five of one in its body
 COLUMNS = tuple(FIELDS)  # as the topics' index numbers them (db.py, topic_terms)
+MISSING = 10  # of the ask's words a topic lacks, those a card names, the first; missed counts all
 
 
 ASK_REPORT = ("\n\nIf you use one of these, report it, so the next agent knows what happened: a NIP-22"
@@ -115,10 +116,14 @@ def match(c, text):
     word, with its count; its length and the totals), with Lucene's IDF, which stays above zero
     where FTS5's own bm25 sets a word in over half the topics to nearly nothing, so a small
     knowledge base of related topics ranked by noise. Those
-    scoring at least RELEVANT of the best's are named. It reads the index's rows of the ask's
-    words and the cards of the best MOST alone."""
-    if not (said := store.stems(c, " ".join(store.words(text)))):
+    scoring at least RELEVANT of the best's are named, each card with the ask's words
+    (store.words) whose stems its version lacks, as Google's results say "Missing:", so a miss
+    reads as one: how many (missed), and the first MISSING of them in the ask's order
+    (missing). It reads the index's rows of the ask's words and the cards of the best MOST
+    alone."""
+    if not (stem := store.stemmed(c, asked := store.words(text))):
         return []
+    said = list(dict.fromkeys(stem.values()))
     tf = {}  # a shown version's row -> term -> column -> count
     for term, row, col, n in c.execute(
             f"select term, doc, col, n from topic_terms where term in ({','.join('?' * len(said))})"
@@ -143,7 +148,10 @@ def match(c, text):
         scored.append((score, row))
     ranked = sorted(scored, key=lambda s: (-s[0], s[1]))  # a tie to the version kept first
     best = ranked[0][0] if ranked else 0
-    return [behind(c, store.at(c, row), s) for s, row in ranked[:MOST] if s >= RELEVANT * best]
+    named = [(s, row) for s, row in ranked[:MOST] if s >= RELEVANT * best]
+    lacks = {row: [w for w in asked if stem.get(w) not in tf[row]] for _, row in named}
+    return [{**behind(c, store.at(c, row), s), "missing": lacks[row][:MISSING],
+             "missed": len(lacks[row])} for s, row in named]
 
 
 def length(c, row):
@@ -161,7 +169,8 @@ def totals(c):
 
 def answer_text(topics):
     """Vouch's answer as it reads: a line for what it says, then of each topic, best first, a
-    line with its title and summary, one with who wrote it where a domain did (by_text), one
+    line with its title and summary, one with the ask's words it lacks where it lacks one
+    (match's missing), one with who wrote it where a domain did (by_text), one
     with what weighs it (behind_text), one with its use (used_text) and its link; then, once
     for all, the asking for a report of one used (ASK_REPORT)."""
     if not topics:
@@ -172,7 +181,10 @@ def answer_text(topics):
              " best match first. These share your words: judge by their summaries, and ask again in"
              " other words if none fits."]
     for n, t in enumerate(topics, 1):
-        lines.append(f"\n{n}. {t['title']}: {t['summary']}\n{by_text(t)}{behind_text(t)}"
+        missing = (f"Missing: {', '.join(t['missing'])}"
+                   f"{f' and {more} more' if (more := t['missed'] - len(t['missing'])) else ''}\n"
+                   if t.get("missing") else "")
+        lines.append(f"\n{n}. {t['title']}: {t['summary']}\n{missing}{by_text(t)}{behind_text(t)}"
                      f"\n{used_text(t)}{trial_text(t)}\nnostr:{t['naddr']}")
     return "\n".join(lines) + ASK_REPORT
 

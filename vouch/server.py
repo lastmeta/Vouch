@@ -149,8 +149,8 @@ def calls(relay):
     """Each call, the same over MCP and JSON: name to an async function of its arguments."""
     async def ask(text: str = "", event: dict | None = None, keep: bool = True) -> dict:
         """Ask what to use to get a thing done, given your needs, in plain English: the topics
-        that cover it, best match first, each its title, summary, nostr naddr link and what
-        weighs the version it shows (shares, and plus: the VOUCH staked behind its + reactions;
+        that cover it, best match first, each its title, summary, nostr naddr link, the ask's
+        words it lacks (by text: missing, the first 10 of missed) and what weighs the version it shows (shares, and plus: the VOUCH staked behind its + reactions;
         none of either, no one has weighed it yet), where a domain's identity wrote it that
         domain and builder, whether its URLs are all on it, and the answer's text. text alone: answered, and kept without who asked (asked), but with keep false. event: your ask signed (a kind 1 note
         tagged t vouch and t ask), kept with Vouch's answer, a kind 1 reply, open to others'."""

@@ -151,7 +151,9 @@ Vouch's relay answers each ask it receives:
    asks of something else but misses 6 of the 37 and 3 of the 20 concept asks, and a higher share
    of the best's score misses more and names no fewer.
 2. **Answer**: a kind `1` reply from Vouch's own key: for each matching topic, 10 at most
-   (`kb.MOST`), its title, summary, what weighs the version it shows (the shares behind it and the
+   (`kb.MOST`), its title, summary, the ask's words it lacks as Google's results say "Missing:"
+   (the first 10, `kb.MISSING`, and how many more), so a topic that only shares a common word reads
+   as the miss it is and no find is dropped, what weighs the version it shows (the shares behind it and the
    VOUCH staked behind its `+`, or that none does yet, so an agent tells a topic others weighed from
    a new one) and its link, best match first, the title and the summary as a list says them (What
    the relay takes), and one short line: these share its words, judge by their summaries, and ask
