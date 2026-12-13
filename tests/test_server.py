@@ -76,6 +76,19 @@ def test_each_call_is_a_tool(api):
     assert "its author's newest (current)" in tools["topic"].description
 
 
+def test_each_tool_says_first_what_it_does_and_describes_each_argument(api):
+    """An agent uses a tool right at its first try (Glama graded Vouch's 12-13: B 3.3/5, ask C
+    2.7, one run-on sentence, its arguments 0% described): its description opens with one plain
+    sentence of what it does, a summary line as PEP 257 has it, and its input schema describes
+    each argument."""
+    for t in api.tool("list"):
+        first, blank, *rest = t.description.split("\n")
+        assert first.endswith(".") and ". " not in first and "(" not in first, t.name
+        assert len(first) <= 90 and blank == "" and rest, t.name
+        for arg, schema in t.input_schema["properties"].items():
+            assert len(schema.get("description", "")) > 20, (t.name, arg)
+
+
 def test_the_instructions_say_how_a_topic_is_written(api, ann):
     """What an agent reads first says what a topic's version holds, so one that knows only Vouch's
     address writes one (the first use from outside, 12-10: it searched, asked and listed

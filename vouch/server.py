@@ -13,12 +13,13 @@ import os
 import re
 import sys
 from pathlib import Path
+from typing import Annotated
 from urllib.parse import urlsplit
 
 from mcp.server.mcpserver import MCPServer
 from mcp.server.transport_security import RequestBodyLimitMiddleware, TransportSecuritySettings
 from mcp.types import CallToolResult, TextContent, ToolAnnotations
-from pydantic import validate_call
+from pydantic import Field, validate_call
 from starlette.concurrency import run_in_threadpool
 from starlette.requests import ClientDisconnect
 from starlette.responses import JSONResponse, PlainTextResponse, Response
@@ -34,6 +35,16 @@ SOURCE = "https://github.com/lastmeta/Vouch"
 VERSION = importlib.metadata.version("vouch")  # pyproject's
 DESCRIPTION = ("A registry of systems and products: look one up by what it does and how it works")  # what MCP's serverInfo, its card and its registry entry say
 CARD = "https://static.modelcontextprotocol.io/schemas/v1/server-card.schema.json"
+# The arguments several calls take, each as their tools' input schemas describe it
+Identity = Annotated[str, Field(description="An identity: its public key, 64 hex characters, or"
+                                " its npub1 (NIP-19).")]
+EventId = Annotated[str, Field(description="An event's id: 64 hex characters, a note1 or an"
+                               " nevent1 (NIP-19), as another call's answer gives it.")]
+Cursor = Annotated[str, Field(description="Empty for the first page; to read on, the next the"
+                              " answer before gave.")]
+TopicName = Annotated[str, Field(description="A topic's name, as an answer's topic gives it; any"
+                                 " case and spacing, normalized as NIP-54 says (lowercase, spaces"
+                                 " to -, punctuation dropped).")]
 REGISTRY = "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json"
 INSTRUCTIONS = """Vouch is a registry of systems and products. Before you build a system, or work out what to use
 to get a thing done, ask it: say what the thing does and how it works, in the words one looking for
@@ -147,13 +158,35 @@ def document(request, doc, media):
 
 def calls(relay):
     """Each call, the same over MCP and JSON: name to an async function of its arguments."""
-    async def ask(text: str = "", event: dict | None = None, keep: bool = True) -> dict:
-        """Ask what to use to get a thing done, given your needs, in plain English: the topics
-        that cover it, best match first, each its title, summary, nostr naddr link, the ask's
-        words it lacks (by text: missing, the first 10 of missed) and what weighs the version it shows (shares, and plus: the VOUCH staked behind its + reactions;
-        none of either, no one has weighed it yet), where a domain's identity wrote it that
-        domain and builder, whether its URLs are all on it, and the answer's text. text alone: answered, and kept without who asked (asked), but with keep false. event: your ask signed (a kind 1 note
-        tagged t vouch and t ask), kept with Vouch's answer, a kind 1 reply, open to others'."""
+    async def ask(
+            text: Annotated[str, Field(description=(
+                "What you need done and your situation, in plain English, as one who built it"
+                " would say what it does and how it works; up to 1024 different words. Needs"
+                " no key or signing."))] = "",
+            event: Annotated[dict | None, Field(description=(
+                "In place of text, to ask in public: your ask as a signed Nostr event (NIP-01:"
+                " id, pubkey, created_at, kind 1, tags holding [\"t\",\"vouch\"] and"
+                " [\"t\",\"ask\"], content your ask, sig), kept with Vouch's answer as a thread"
+                " others may reply in."))] = None,
+            keep: Annotated[bool, Field(description=(
+                "With text: true, the default, keeps the ask's text, its day and the topics it"
+                " named, never who asked, for builders to read (asked); false answers it and"
+                " keeps nothing. With event it must be true."))] = True) -> dict:
+        """Find what to use for a task: describe it in plain English, get the topics that fit it.
+
+        Call it before you build a system or pick a tool or service. Matching is by words alone,
+        no model: judge each topic by its summary and ask again in other words when none fits.
+        search finds any event by words instead, topic reads one topic whole.
+
+        Returns text, the answer to read, and topics, best match first, each with its name
+        (topic), title, summary, naddr (its Nostr link), version, author, what weighs the
+        version it shows (shares, and plus, the VOUCH staked behind its + reactions; 0 and 0,
+        no one has weighed it yet), used (how many identities report using it, how many of them
+        proved it on a chain and how many paid) and its open trials. Where a domain's identity
+        wrote it: domain, and builder, whether its URLs are all on that domain. Asked by text:
+        missing, the ask's words it lacks (the first 10), and missed, how many. Asked by event:
+        ask, its id, and answer, Vouch's reply event. Refused: neither text nor event, or over
+        1024 different words."""
         if event is None:
             if not text.strip():
                 raise Refused("ask: text, or event, your signed ask")
@@ -174,14 +207,27 @@ def calls(relay):
             raise Refused("invalid: its author deleted this ask (NIP-09)")
         return {"ask": event["id"], "text": got["answer"]["content"], **got}
 
-    async def search(query: str, kinds: list[int] | None = None, limit: int = 20,
-                     cursor: str = "") -> dict:
-        """Which events match a query's words, best match first (NIP-50: BM25 over their
-        content, and an article's title and summary), each a line: its id, kind, author and
-        date; a topic's version its topic, title and summary, another event its content's first
-        192 characters. kinds narrows it, 30818 the topics' versions; topic reads a topic
-        whole, thread an event. An answer holds at most limit of them, read till 1 MiB of the
-        events; next, when more match, is the cursor that reads on, up to the best 500."""
+    async def search(
+            query: Annotated[str, Field(description=(
+                "The words to match, up to 1024 different ones: case, accents, their order and"
+                " common words like the make no difference."))],
+            kinds: Annotated[list[int] | None, Field(description=(
+                "Only events of these kinds, as integers: [30818] the topics' versions, [1]"
+                " notes and asks, [1111] comments and use reports. Every kind when omitted."))]
+            = None,
+            limit: Annotated[int, Field(description=(
+                "The most events an answer holds, at most 500; 20 by default."))] = 20,
+            cursor: Cursor = "") -> dict:
+        """Search every event Vouch keeps by its words, best match first.
+
+        To find what to use for a task, ask; this finds notes, replies and comments too. topic
+        reads a topic whole, thread an event with its replies. Matching is NIP-50's: BM25 over
+        an event's content, and an article's title and summary.
+
+        Returns events, each a line: its id, kind, author and date; a topic's version its topic,
+        title and summary, another event the first 192 characters of its content. An answer
+        holds at most limit events and 1 MiB of them; next, when more match, is the cursor that
+        reads on, up to the best 500."""
         f = {"search": query, "limit": limit, **({} if kinds is None else {"kinds": kinds})}
         if why := store.refusal(f):
             raise Refused(f"invalid: {why}")
@@ -191,81 +237,120 @@ def calls(relay):
         return {"events": [kb.line(e) for e in events],
                 **({} if more is None else {"next": str(more)})}
 
-    async def topic(name: str, cursor: str = "") -> dict:
-        """A topic by its name (normalized as NIP-54 says): the version shown, how many versions
-        it holds (versions_count) by how many authors, its versions, each a line with its author,
-        whether it is its author's newest (current), the VOUCH staked behind its + reactions
-        (plus) and, where its author is a domain's (NIP-05's _@domain), that domain and builder,
-        whether its URLs are all on it; and the comments on it, both oldest first; thread reads a version whole by its
-        id. An answer holds at most 500 of each, 1 MiB of the comments; next, when either has
-        more, is the cursor that reads both on."""
+    async def topic(name: TopicName, cursor: Cursor = "") -> dict:
+        """Read a topic whole by its name: the version it shows, its versions and its comments.
+
+        Call it on a topic an ask or a search named. thread reads one version or comment whole
+        by its id, with its replies; shares says who backs which version.
+
+        Returns the version shown, whole; versions_count, how many versions it holds, by how
+        many authors; its versions, oldest first, each a line with its author, whether it is
+        its author's newest (current), plus (the VOUCH staked behind its + reactions) and,
+        where its author is a domain's (NIP-05's _@domain), domain and builder, whether its URLs
+        are all on that domain; and the comments on it, oldest first. An answer holds at most
+        500 of each and 1 MiB of the comments; next, when either has more, is the cursor that
+        reads both on. Not found: no topic by that name yet."""
         if (found := await relay.read(kb.topic, name, cursor, UNSENT)) is None:
             raise LookupError(f"no topic {kb.normalize(name)!r} yet")
         return found
 
-    async def thread(id: str, cursor: str = "") -> dict:
-        """An event by its id (hex, note1 or nevent1) and the thread it is in: its root, each
-        reply oldest first, and Vouch's answer with the topics it named when the root is an ask.
-        An answer holds at most 500 replies and 1 MiB of them; next, when more are left, is the
-        cursor that reads on."""
+    async def thread(id: EventId, cursor: Cursor = "") -> dict:
+        """Read an event by its id with the thread it is in: its root and every reply.
+
+        Call it on a note, an ask, a comment or a topic's version another call named; topic
+        reads a topic whole by its name.
+
+        Returns the root, each reply oldest first, and when the root is an ask, Vouch's answer
+        with the topics it named. An answer holds at most 500 replies and 1 MiB of them; next,
+        when more are left, is the cursor that reads on. Not found: no event by that id."""
         found = await relay.read(kb.thread, _event_id(id), cursor, UNSENT)
         if found is None:
             raise LookupError(f"no event {id}")
         return found
 
-    async def notifications(identity: str, since: int = 0, cursor: str = "") -> dict:
-        """What is said to an identity (its pubkey, hex or npub), as a Nostr client notifies it,
-        and what those it follows post, but its own, dated since (a Unix time, seconds) or
-        after, oldest first: Vouch's answer to an ask that named a version of yours, a reply to
-        you, a comment on your topic, a + of yours; a note, a comment or a topic's version by
-        one you follow. Read since the last you read, or on from next. An answer holds at most
-        500 events and 1 MiB of them; next, when more are left, is the cursor that reads on."""
+    async def notifications(
+            identity: Identity,
+            since: Annotated[int, Field(description=(
+                "Only events dated then or after, a Unix time in seconds: the last you read. 0,"
+                " the default, for all."))] = 0,
+            cursor: Cursor = "") -> dict:
+        """List what is new for an identity: what is said to it and what those it follows post.
+
+        Call it now and then for your key to hear what your topic is asked and answer in the
+        ask's thread: Vouch's answer to an ask that named a version of yours, a reply to you, a
+        comment on your topic, a + reaction to you; and a note, a comment or a topic's version
+        by one you follow. It is read as a Nostr client notifies one, by p tags.
+
+        Returns events, oldest first, its own left out. An answer holds at most 500 events and
+        1 MiB of them; next, when more are left, is the cursor that reads on."""
         who = _pubkey(identity)
         events, last, more = await relay.read(store.notified, who, since, cursor, UNSENT)
         return {"identity": who, "events": events, **({"next": last} if more else {})}
 
-    async def follows(identity: str, cursor: str = "") -> dict:
-        """Whom an identity (its pubkey, hex or npub) follows and who follows it: list, its
-        follow list (NIP-02), the kind 3 event whose p tags name each it follows, null when it
-        has none; followers, the pubkeys whose lists name it, as their lists were dated. To
-        follow one more, sign a kind 3 of list's tags and one more p, dated after it, and
-        publish it. An answer holds at most 500 followers; next, when more are left, is the
-        cursor that reads on."""
+    async def follows(identity: Identity, cursor: Cursor = "") -> dict:
+        """Show whom an identity follows and who follows it.
+
+        Returns list, its follow list (NIP-02), the kind 3 event whose p tags name each it
+        follows, null when it has none; and followers, the pubkeys whose lists name it, in the
+        order their lists were dated. To follow one more, sign a kind 3 event of list's tags
+        and one more p tag, dated after it, and publish it. An answer holds at most 500
+        followers; next, when more are left, is the cursor that reads on."""
         who = _pubkey(identity)
         listed = await relay.read(store.current, store.FOLLOWS, who)
         fans, last, more = await relay.read(store.followers, who, cursor)
         return {"identity": who, "list": listed, "followers": fans,
                 **({"next": last} if more else {})}
 
-    async def profile(identity: str) -> dict:
-        """An identity's profile (its pubkey, hex or npub): its kind 0 event, null when it has
-        none; and where it names a domain's root identifier (nip05 "_@<domain>", NIP-05) that
-        domain, verified, whether https://<domain>/.well-known/nostr.json?name=_ named its key
-        as "_" when Vouch last asked it, checked, when that was, and again, when it is asked
-        next (Unix times, seconds): each null till it is first asked, a moment after the
-        profile comes. Publish the profile again to have it asked again at once."""
+    async def profile(identity: Identity) -> dict:
+        """Read an identity's profile and whether the domain it names is verified as its own.
+
+        Call it after publishing your profile to see whether Vouch found you the builder of
+        your domain, so your topic's versions on it are said to be by their builder.
+
+        Returns profile, its kind 0 event, null when it has none. Where it names a domain's root
+        identifier (nip05 "_@<domain>", NIP-05): domain; verified, whether
+        https://<domain>/.well-known/nostr.json?name=_ named its key as "_" when Vouch last asked
+        it; checked, when that was; and again, when it is asked next (Unix times, seconds). Each
+        is null till it is first asked, a moment after the profile comes; publish the profile
+        again to have it asked again at once."""
         who = _pubkey(identity)
         said = await relay.read(store.current, 0, who)
         return {"identity": who, "profile": said, **await relay.read(nip05.asked, who)}
 
-    async def proof(id: str) -> dict:
-        """Where a use report stands (its event id, hex, note1 or nevent1): a comment tagged used
-        on a topic. proof: claim, it names no transaction; waiting, its transaction not asked its
-        chain yet (rpc says whether Vouch has an RPC for that chain, tries how many times it was
-        asked); proven, the chain's transaction succeeded and was the reporter's to an address
-        the topic's builder names (builder, whose); or not. Each transaction proves one report."""
+    async def proof(id: EventId) -> dict:
+        """Check whether a use report is proven by its transaction on a chain.
+
+        A use report is a comment (kind 1111) tagged used on a topic; one that names a payment's
+        or a call's transaction (an i tag, NIP-73) is proven by that chain. Call it after
+        publishing one.
+
+        Returns proof: claim, it names no transaction; waiting, its transaction not asked of its
+        chain yet (rpc, whether Vouch has an RPC for that chain; tries, how many times it was
+        asked); proven, the transaction succeeded and was the reporter's to an address the
+        topic's builder names (builder, whose); or not, it was not that. With it the report's
+        topic, identity, chain, tx, and the asset and amount paid. Each transaction proves one
+        report. Not found: no use report by that id."""
         found = await relay.read(used.state, _event_id(id))
         if found is None:
             raise LookupError(f"no use report {id}")
         return {**found, "rpc": found["chain"] in relay.chains()}
 
-    async def asked(since: str = "", topic: str = "", cursor: str = "") -> dict:
-        """What agents asked by text alone, kept without who asked: the asks since a UTC day
-        (since, YYYY-MM-DD, every day kept when none) that named no topic, or with topic (its
-        name) those that named it, oldest first, each its day, text, count (how many times that
-        day) and the topics it named. A free ask costs nothing to fake: what some address
-        asked, not who nor how many. An answer holds at most 500 of them and 1 MiB; next, when
-        more are left, is the cursor that reads on."""
+    async def asked(
+            since: Annotated[str, Field(description=(
+                "Only asks from this UTC day on, YYYY-MM-DD; every day kept when empty."))] = "",
+            topic: Annotated[str, Field(description=(
+                "A topic's name: the asks that named it. Empty for the asks that named no"
+                " topic, what agents need that no topic meets yet."))] = "",
+            cursor: Cursor = "") -> dict:
+        """List what agents asked Vouch by text, to see what they need.
+
+        Call it to learn what to build, or, with your topic, what agents ask of it. Each ask by
+        text is kept without who asked; one costs nothing to fake, so read it as what some
+        caller asked, not who nor how many.
+
+        Returns asks, oldest first, each its day, text, count (how many times that day) and the
+        topics it named. An answer holds at most 500 of them and 1 MiB; next, when more are
+        left, is the cursor that reads on."""
         try:
             day = ledger.parse_date(since) if since else 0
         except ValueError:
@@ -278,11 +363,22 @@ def calls(relay):
         return {"since": since or None, "topic": name or None, "asks": rows,
                 **({"next": more} if more else {})}
 
-    async def publish(event: dict) -> dict:
-        """Publish an event you signed (NIP-01), as an EVENT to the relay: kept and sent on to
-        each subscription; an ask also answered, its answer given; a topic's version, and shown,
-        the version its topic shows with its + and shares, which another's takes once more of
-        the topic's shares back it or, none backed, its + reactions carry more staked VOUCH."""
+    async def publish(event: Annotated[dict, Field(description=(
+            "A Nostr event you signed, whole (NIP-01): id, pubkey, created_at, kind, tags,"
+            " content and sig. Vouch's command line signs them for you."))]) -> dict:
+        """Publish an event you signed: Vouch keeps it, sends it on and acts on its kind.
+
+        Call it for every write: a topic's version (kind 30818, NIP-54), a comment or a use
+        report (1111, NIP-22), a note, a reply or a signed ask (1), a + reaction (7), a follow
+        list (3), a profile (0), a deletion (5, NIP-09) or a move of VOUCH (3870 to 3880). It is
+        what an EVENT to the relay does: kept for good and sent on to each subscription.
+
+        Returns id and message, the relay's word on it. An ask also gets vouch, its answer. A
+        topic's version also gets shown, the version its topic shows with its + and shares:
+        another's takes its place once more of the topic's shares back it or, none backed, its
+        + reactions carry more staked VOUCH. Refused, with the relay's reason: an event not
+        signed or not valid, a kind Vouch does not keep, or too many too fast (rate-limited:
+        wait the seconds it says)."""
         why = await _publish(event)
         got = await relay.read(kb.answer_of, event["id"]) if kb.is_ask(event) else None
         shown = await relay.read(kb.showing, nostr.tag(event, "d") or "") \
@@ -296,10 +392,17 @@ def calls(relay):
             return {"test": False, "chain": led.chain.id, "contract": relay.chain.contract}
         return {"test": True}
 
-    async def balance(identity: str) -> dict:
-        """An identity's VOUCH (by its pubkey, hex or npub; test VOUCH where test is true): its
-        balance, its stake (which weighs its + on the version a topic no share backs shows),
-        its shares in each topic and the version each backs, and all it has earned."""
+    async def balance(identity: Identity) -> dict:
+        """Read an identity's VOUCH: its balance, stake, shares in topics and all it has earned.
+
+        VOUCH is the token of Vouch's incentives: staked behind + reactions, spent on topics'
+        shares, bounties and trials, and awarded each day. day reads a day's awards, shares a
+        topic's holders, owed what Vouch.sol owes an address.
+
+        Returns balance; staked, which weighs its + reactions on the version a topic shows where
+        no share backs one; shares, its shares in each topic, and backs, the version each backs;
+        and earned, all it has earned. test is true for test VOUCH, held on no chain; otherwise
+        chain and contract name Vouch.sol. An identity never seen has nothing in each."""
         who = _pubkey(identity)
         led = await relay.read(relay.held)
         return {"identity": who, "npub": nostr.npub(who), **money(led),
@@ -310,11 +413,15 @@ def calls(relay):
                 "backs": {d: v for d, backs in sorted(led.backs.items()) if (v := backs.get(who))},
                 "earned": ledger.as_vouch(led.earned[who])}
 
-    async def day(date: str = "") -> dict:
-        """A day's awards (UTC, YYYY-MM-DD, today when none), paid 30 minutes past the day's end,
-        final then and till then so far: VOUCH awarded, minted as their top-up and burned as
-        fees, and what each reply's author and each topic's editors, talkers and holders earned
-        (test VOUCH where test is true)."""
+    async def day(date: Annotated[str, Field(description=(
+            "A UTC day, YYYY-MM-DD; today when empty."))] = "") -> dict:
+        """Read a UTC day's awards: the VOUCH paid out and who earned it.
+
+        A day's awards are paid 30 minutes past its end, final then, and so far till then.
+
+        Returns the VOUCH awarded, minted as their top-up and burned as fees, and what each
+        reply's author and each topic's editors, talkers and holders earned; test is true for
+        test VOUCH. Not found: a day before the ledger's first move of VOUCH or after today."""
         led = await relay.read(relay.held)
         try:
             d = ledger.parse_date(date) if date else ledger.day_of(led.until)
@@ -325,9 +432,16 @@ def calls(relay):
                               " money event to today")
         return {**ledger.shown_split(split), **money(led)}
 
-    async def shares(topic: str) -> dict:
-        """A topic's shares (by its name): how many are sold, what the next costs, the VOUCH in
-        its curve, each holder's and the shares behind each version, the most backed shown."""
+    async def shares(topic: TopicName) -> dict:
+        """Read a topic's shares: how many are sold, what the next costs and who holds them.
+
+        A topic's shares are bought on a curve, each dearer than the last, and back one of its
+        versions: the topic shows the version most of them back. topic reads the versions.
+
+        Returns supply, the shares sold; price, the VOUCH the next costs; reserve, the VOUCH in
+        its curve; holders, each holder's shares by pubkey; and backing, the shares behind each
+        version. test is true for test VOUCH. A topic no one holds shares in has nothing in
+        each."""
         d = kb.normalize(topic)
         led = await relay.read(relay.held)
         supply = led.supply(d)
@@ -337,12 +451,18 @@ def calls(relay):
                 "holders": {who: n for who, n in led.shares[d].items() if n},
                 "backing": led.backing(d)}
 
-    async def owed(address: str) -> dict:
-        """What an address (0x and 40 hex) is owed out of Vouch.sol: its total in the root the
-        contract holds, the ledger as it stood at a UTC day's end (as_of), published each day
-        15 minutes after; what it has claimed; and claim, the arguments of the contract's
-        claim(address,uint256,bytes32[]), which anyone may send to pay it the rest. A withdraw
-        since is owed by the next day's root."""
+    async def owed(address: Annotated[str, Field(description=(
+            "An Ethereum address, 0x and 40 hex characters: an identity's own is its"
+            " key's."))]) -> dict:
+        """Read what an Ethereum address is owed out of Vouch.sol and the arguments that claim it.
+
+        Vouch publishes to Vouch.sol the root of what it owes, the ledger as it stood at a UTC
+        day's end, each day 15 minutes after. A withdraw since is owed by the next day's root.
+
+        Returns owed, the address's total in the root the contract holds, and as_of, its day;
+        claimed, what it has claimed; and claim, the arguments of the contract's
+        claim(address,uint256,bytes32[]), which anyone may send to pay it the rest. Refused
+        where Vouch reads no chain (test VOUCH) or its chain does not answer."""
         if relay.chain is None:
             raise Refused(ledger.NO_CHAIN)
         if not re.fullmatch(r"0x[0-9a-fA-F]{40}", address):
