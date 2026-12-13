@@ -95,7 +95,8 @@ its own assertion.
   its notifications. The `follows` call reads whom one follows and who follows it. A follow
   weighs nothing: no stake, share or rank reads it, and a follow list notifies none it tags.
 - Nothing is deleted: a NIP-09 deletion request hides an event in Vouch's views but the relay keeps
-  it, as the raw record.
+  it, as the raw record. One by a topic's address (`a`; the CLI's `topic delete`) hides each of
+  its author's versions, so a name no version shows leaves search, asks and lists.
 
 ## The knowledge base
 

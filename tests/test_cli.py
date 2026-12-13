@@ -7,6 +7,7 @@ import subprocess
 import sys
 import time
 import tomllib
+import urllib.request
 from importlib import metadata
 from pathlib import Path
 
@@ -191,6 +192,42 @@ def test_a_reply_to_a_topic_is_refused_and_errors_say_why(run):
     assert run("--as", "ann", "reply", wrote["id"], "hi") == (
         1, "a reply answers a kind 1 note (an ask, an answer); on a topic, comment")
     assert run("show", "no-such-topic") == (1, "no topic 'no-such-topic' yet")
+
+
+def test_a_topics_author_takes_its_versions_out_and_a_name_none_shows_leaves_search_and_lists(
+        run, vouch):
+    """topic delete NAME: a deletion request by the topic's address (NIP-09, a and k), which
+    hides each version of the signer's, as satori's binance-spot-api written beside namaste's
+    binance-api (12-13). A name no version shows then leaves search, asks and /topics; one
+    another's version shows, shows it. A name not kept, or none of the signer's, is refused
+    before anything is sent."""
+    code, spot = run("--as", "ann", "topic", "write", "Binance Spot API", "--summary",
+                     "Binance spot prices and klines", "--text", "Spot klines by REST.")
+    bobs = run("--as", "bob", "topic", "write", "Binance API", "--summary", "Binance's REST"
+               " API", "--text", "Spot and futures klines by REST.")[1]
+    run("--as", "ann", "topic", "write", "Binance API", "--text", "Ann's: klines weigh 2.")
+    assert run("--as", "carl", "topic", "delete", "binance-spot-api") == (
+        1, "carl holds no version of topic 'binance-spot-api'")
+    assert run("--as", "ann", "topic", "delete", "no-such-topic") == (
+        1, "no topic 'no-such-topic' yet")
+
+    code, deleted = run("--as", "ann", "topic", "delete", "Binance Spot API")
+    assert code == 0 and deleted["topic"] == "binance-spot-api" and deleted["shown"] is None
+    request = run("show", deleted["id"])[1]["event"]
+    ann = keys.identity("ann", keys.secret("ann"))
+    assert request["kind"] == 5 and ["a", f"30818:{ann['pubkey']}:binance-spot-api"] in \
+        request["tags"] and ["k", "30818"] in request["tags"]
+    assert run("show", "binance-spot-api") == (1, "no topic 'binance-spot-api' yet")
+    found = run("search", "klines", "--kind", "30818")[1]["events"]
+    assert spot["id"] not in [e["id"] for e in found]
+    asked = run("--as", "dan", "ask", "Where do I get Binance spot klines?")[1]
+    assert [t["topic"] for t in asked["topics"]] == ["binance-api"]
+    with urllib.request.urlopen(f"{vouch.url}/topics") as r:
+        listed = r.read().decode()
+    assert "/t/binance-api" in listed and "binance-spot-api" not in listed
+
+    code, deleted = run("--as", "ann", "topic", "delete", "binance-api")
+    assert code == 0 and deleted["shown"] == bobs["id"]
 
 
 def test_a_call_rate_limited_waits_out_the_seconds_vouch_names_on_wait(tmp_path, keyfile,

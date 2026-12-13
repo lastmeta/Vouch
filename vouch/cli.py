@@ -3,7 +3,7 @@ identity whose key is in the key file of the machine it runs on (keys.KEYS, made
 first use), published to Vouch's relay over WebSocket at its URL (url()), read from its JSON API there;
 prints the call's JSON answer.
 
-Usage: python -m vouch [--as NAME] [--wait] whoami | ask | reply | topic write | react | comment | used | proof |
+Usage: python -m vouch [--as NAME] [--wait] whoami | ask | reply | topic write | topic delete | react | comment | used | proof |
 asked | profile | show | search | notifications | follow | unfollow | follows | stake | unstake | buy | sell | back |
 bounty | award | trial | end | balance | day | grant | withdraw | deposit | owed | claim | buy-vouch |
 sell-vouch ... (--help each)
@@ -201,6 +201,26 @@ def write(args):
         tags += [["a", nostr.address(was), "", "fork"], ["e", was["id"], "", "fork"]]
     e = sent(secret, kb.WIKI, content, tags)
     return {"id": e["id"], "topic": d, "naddr": nostr.naddr(kb.WIKI, e["pubkey"], d)}
+
+
+def delete(args):
+    """The signer's versions of a topic hidden by a deletion request by its address (NIP-09: a,
+    and k its kind), so a name none shows leaves search, asks and lists; refused before it is
+    sent when the topic is not kept or none of its versions on the first page is the signer's.
+    Its id, and the version the topic shows now, None when none."""
+    who, secret = signer(args)
+    d, me = kb.normalize(args.name), nostr.pubkey(secret)
+    got = post(url(), "topic", {"name": d})
+    if "next" not in got and all(v["author"] != me for v in got["versions"]):
+        raise Error(f"{who} holds no version of topic {d!r}")
+    e = sent(secret, 5, args.reason or "", [["a", f"{kb.WIKI}:{me}:{d}"], ["k", str(kb.WIKI)]])
+    try:
+        shown = post(url(), "topic", {"name": d})["shown"]["version"]
+    except Error as gone:
+        if gone.status != 404:
+            raise
+        shown = None
+    return {"id": e["id"], "topic": d, "shown": shown}
 
 
 def react(args):
@@ -505,6 +525,12 @@ def parser():
                    " pays it; again for more: a use report's payment to it is proved")
     p.add_argument("--fork", metavar="EVENT_ID", help="the version yours is built on")
     p.set_defaults(run=write)
+    p = topic.add_parser("delete", parents=[signs], help="take your versions of a topic out"
+                         " (a NIP-09 deletion request by its address): a name no version shows"
+                         " leaves search, asks and lists; the relay keeps them hidden")
+    p.add_argument("name", help="the topic's name")
+    p.add_argument("--reason", help="why, as the request's content")
+    p.set_defaults(run=delete)
     p = calls.add_parser("react", parents=[signs], help="+ an event: a version of a topic you "
                          "back, an answer that helped")
     p.add_argument("id", help="its event id")

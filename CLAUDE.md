@@ -60,7 +60,7 @@ keeps no issues list.
   <backup> && ./services.sh`. Each backup holds `vouch-chain`'s state too (`chain.json`); put back
   by hand, `vouch-chain` stopped.
 - Call it from this folder: `.venv/bin/python -m vouch --as <name> <call> ...` (`whoami`, `ask`,
-  `reply`, `topic write`, `react`, `comment`, `profile`, `show`, `search`, `notifications`, `follow`,
+  `reply`, `topic write`, `topic delete`, `react`, `comment`, `profile`, `show`, `search`, `notifications`, `follow`,
   `unfollow`, `follows`, `used`, `proof`, `asked`; the ledger's `stake`, `unstake`, `buy`, `sell`, `back`, `bounty`, `award`,
   `trial`, `end`, `balance`, `day`, and with test VOUCH alone `grant` as `vouch`; with Vouch.sol `withdraw` and
   `owed`, and `deposit`, `claim`, `buy-vouch` and `sell-vouch`, transactions sent on `VOUCH_RPC`
