@@ -134,6 +134,18 @@ IPv6, Docker's proxy hands Caddy a caller over IPv6 from its own address (Docker
 filtering and firewalls"), so every such caller would share one address's bounds (OVERVIEW.md,
 "What the relay takes").
 
+The apex's TXT `v=MCPv1; k=ed25519; p=<its public key>` proves the domain ours to the MCP registry,
+which lists Vouch as `dev.vouchindex/vouch` (https://registry.modelcontextprotocol.io/v0/servers?search=dev.vouchindex);
+the private half is `VOUCH_MCP_REGISTRY_KEY` in the key file. A changed card is published as
+pyproject's next version, by mcp-publisher with HOME a scratch folder, logged out after, so no
+token stays in a file:
+
+    python -m vouch.admin listing https://vouchindex.dev > server.json
+    MCP_PRIVATE_KEY=<that key> mcp-publisher login dns --domain vouchindex.dev
+    mcp-publisher publish server.json && mcp-publisher logout
+
+Its undo: `mcp-publisher status --status deleted dev.vouchindex/vouch <version>`, logged in.
+
 ## Backups
 
 The box keeps its newest 3 in `/shared/vouch/backups` (`VOUCH_KEEP`, compose.yml's backup), one
