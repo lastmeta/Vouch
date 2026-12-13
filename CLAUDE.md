@@ -67,7 +67,8 @@ keeps no issues list.
   or the chain's own RPC (`chain.RPC`: `vouch-chain`'s here, PublicNode's on Base); `--help` on
   each), signed with the identity's key `VOUCH_KEY_<NAME>` in `~/.config/agent-keys/keys.env`,
   made there on first use: one secp256k1 key, its Nostr pubkey and its Ethereum address.
-  `VOUCH_AS` names the identity, `VOUCH_URL` another Vouch. The relay proves a use report's
+  `VOUCH_AS` names the identity. It calls production, `https://vouchindex.dev` (`cli.PUBLIC`),
+  unless `VOUCH_URL` names another Vouch: this box's relay is `VOUCH_URL=http://127.0.0.1:8790`. The relay proves a use report's
   transaction on the chain it names by that chain's RPC: `chain.RPC`'s, or `VOUCH_RPC_<chain id>`. Each signed call is an event the relay
   keeps for good: try calls on a throwaway store, `VOUCH_DB=<tmp file> VOUCH_PORT=<free port>
   .venv/bin/python -m vouch.server` and `VOUCH_URL` at it. This box's callers are one address to
@@ -75,6 +76,7 @@ keeps no issues list.
 - Check: `.venv/bin/python -m vouch.admin check` (a REQ over WebSocket answered to its EOSE, a
   backup within a day, and where the relay reads Vouch.sol, its root the ledger at the last day's
   end, asked of the relay's `owed`) prints each problem on a line, nothing when all is well.
-- Production: none yet. Its server's deploy is `deploy/`, as Lit's (`deploy/RUNBOOK.md`): a commit
-  shipped with `deploy/ship.sh`, which ends with `deploy/check-live.sh`.
+- Production: `https://vouchindex.dev`, on Hetzner's `apps` box. Its deploy is `deploy/`, as Lit's
+  (`deploy/RUNBOOK.md`): a commit shipped with `deploy/ship.sh`, which ends with
+  `deploy/check-live.sh`.
 - Test: `.venv/bin/pytest -q`; no test or simulation calls a model, and the relay runs none. OVERVIEW.md says what is built and what is planned.

@@ -421,3 +421,10 @@ def test_a_builder_puts_a_trial_on_its_topic_and_takes_back_what_is_left(run, ke
     code, ended = run("--as", "ann", "end", put["id"])
     assert code == 0 and run("show", "fred-api")[1]["trials"] == []
     assert run("--as", "ann", "end", "0" * 64)[0] == 1
+
+
+def test_the_cli_calls_vouchs_own_server_unless_vouch_url_names_another(monkeypatch):
+    monkeypatch.delenv("VOUCH_URL", raising=False)
+    assert cli.url() == "https://vouchindex.dev"
+    monkeypatch.setenv("VOUCH_URL", "http://127.0.0.1:8790/")
+    assert cli.url() == "http://127.0.0.1:8790"

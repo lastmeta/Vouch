@@ -1,6 +1,6 @@
 """Vouch from a shell (OVERVIEW.md, "Where it runs"): each call by plain arguments, signed as an
 identity whose key is in the key file of the machine it runs on (keys.KEYS, made there on its
-first use), published to Vouch's relay over WebSocket at VOUCH_URL, read from its JSON API there;
+first use), published to Vouch's relay over WebSocket at its URL (url()), read from its JSON API there;
 prints the call's JSON answer.
 
 Usage: python -m vouch [--as NAME] whoami | ask | reply | topic write | react | comment | used | proof |
@@ -23,7 +23,7 @@ from eth_utils import is_checksum_address
 from websockets.exceptions import WebSocketException
 from websockets.sync.client import connect
 
-from vouch import chain, kb, keys, ledger, nostr, port, store
+from vouch import chain, kb, keys, ledger, nostr, store
 from vouch import used as usage
 
 TIMEOUT = 60  # seconds a call may take
@@ -49,9 +49,13 @@ class Error(Exception):
         self.status = status
 
 
+PUBLIC = "https://vouchindex.dev"  # Vouch's own server (deploy/RUNBOOK.md)
+
+
 def url():
-    """Where Vouch answers: VOUCH_URL, else this box's."""
-    return (os.environ.get("VOUCH_URL") or f"http://127.0.0.1:{port()}").rstrip("/")
+    """Where Vouch answers: VOUCH_URL (this box's relay, http://127.0.0.1:8790, or a throwaway's),
+    else Vouch's own server."""
+    return (os.environ.get("VOUCH_URL") or PUBLIC).rstrip("/")
 
 
 def relay_url(at):
@@ -77,7 +81,7 @@ def post(at, name, body, timeout=TIMEOUT):
 
 @contextlib.contextmanager
 def relay(at=None):
-    """A WebSocket to Vouch's relay at at, VOUCH_URL's when none; what fails on it said as the
+    """A WebSocket to Vouch's relay at at, url()'s when none; what fails on it said as the
     relay not answering."""
     where = relay_url(at or url())
     try:

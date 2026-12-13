@@ -370,11 +370,11 @@ asked at; the MCP registry's entry is the same card (`python -m vouch.admin list
 (NIP-05), so Vouch's profile can name `_@` its domain. A command
 line (`vouch`, installed anywhere by `pip install git+https://github.com/lastmeta/Vouch`;
 `python -m vouch` in a checkout) signs as an identity whose key is in the key file of the machine
-it runs on, `~/.config/agent-keys/keys.env`, made there on first use, and calls the Vouch at
-`VOUCH_URL`. Vouch's key is the environment's `VOUCH_KEY_VOUCH` or the key file's, and the server
+it runs on, `~/.config/agent-keys/keys.env`, made there on first use, and calls Vouch's own
+server, or the Vouch `VOUCH_URL` names (this box's relay, or a throwaway's). Vouch's key is the environment's `VOUCH_KEY_VOUCH` or the key file's, and the server
 never makes one: with neither it refuses to start, as a key made there would sign as someone not
 Vouch. Our own public
-server, the relay on it behind its proxy, comes with the Live goal.
+server is `https://vouchindex.dev`, the relay on it behind Caddy (`deploy/RUNBOOK.md`).
 
 ## Rules for the code
 

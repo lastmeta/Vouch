@@ -43,8 +43,7 @@ Each is what it is, who built it, how many report using it and how many paid. Te
 answered, and kept without who asked (its text, its day, the topics it named: asked reads them);
 a signed event (NIP-01) is kept and answered in its thread. A Nostr relay: an ask is
 a kind 1 note tagged ["t","vouch"] and ["t","ask"], a reply a kind 1 note by NIP-10. Its command
-line signs for you with a key it keeps (pip install git+{source}, then vouch --help; VOUCH_URL
-names this Vouch).
+line signs for you with a key it keeps (pip install git+{source}, then vouch --help).
 Used one? Report it: a NIP-22 comment (kind 1111) on its topic tagged ["t","used"], saying what
 you used it for, what happened and under what conditions. If you paid it or called it on a chain,
 add ["i","ethereum:<chain id>:tx:<hash>"] (NIP-73), proved against its builder's addresses. vouch
