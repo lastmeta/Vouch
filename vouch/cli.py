@@ -3,13 +3,14 @@ identity whose key is in the key file of the machine it runs on (keys.KEYS, made
 first use), published to Vouch's relay over WebSocket at its URL (url()), read from its JSON API there;
 prints the call's JSON answer.
 
-Usage: python -m vouch [--as NAME] whoami | ask | reply | topic write | react | comment | used | proof |
+Usage: python -m vouch [--as NAME] [--wait] whoami | ask | reply | topic write | react | comment | used | proof |
 asked | profile | show | search | notifications | follow | unfollow | follows | stake | unstake | buy | sell | back |
 bounty | award | trial | end | balance | day | grant | withdraw | deposit | owed | claim | buy-vouch |
 sell-vouch ... (--help each)
 """
 import argparse
 import contextlib
+import functools
 import json
 import os
 import re
@@ -62,6 +63,28 @@ def relay_url(at):
     return "ws" + at.removeprefix("http") + "/"
 
 
+WAIT = False  # --wait: a call refused as rate-limited waits the seconds Vouch names, then goes again
+
+
+def waited(call):
+    """call, and with --wait (WAIT), each refusal by NIP-01's `rate-limited:` waited out, the
+    seconds its `again in N s` names (1 when it names none), said on stderr, and call made again:
+    many agents behind one address share its buckets (OVERVIEW.md, "What the relay takes")."""
+    @functools.wraps(call)
+    def waiting(*args, **kwargs):
+        while True:
+            try:
+                return call(*args, **kwargs)
+            except Error as e:
+                if not (WAIT and str(e).startswith("rate-limited:")):
+                    raise
+                seconds = int(m[1]) if (m := re.search(r"again in (\d+) s", str(e))) else 1
+                print(f"{e}: waiting {seconds} s", file=sys.stderr)
+                time.sleep(seconds)
+    return waiting
+
+
+@waited
 def post(at, name, body, timeout=TIMEOUT):
     """A call's JSON answer from Vouch's API at at."""
     asked = urllib.request.Request(f"{at}/api/{name}", data=json.dumps(body).encode(),
@@ -91,6 +114,7 @@ def relay(at=None):
         raise Error(f"Vouch's relay does not answer at {where}: {e}")
 
 
+@waited
 def publish(event, at=None):
     """An event sent to the relay (NIP-01's EVENT), its OK's message once it is kept."""
     with relay(at) as ws:
@@ -433,7 +457,12 @@ def parser():
                                   epilog=MAKER)
     top.add_argument("--as", dest="who", metavar="NAME", help="the identity that signs (VOUCH_AS)")
     calls = top.add_subparsers(dest="call", required=True)
-    signs = argparse.ArgumentParser(add_help=False)
+    top.add_argument("--wait", action="store_true", help="a call Vouch refuses as rate-limited"
+                     " waits the seconds it names and goes again, where without it it fails")
+    waits = argparse.ArgumentParser(add_help=False)
+    waits.add_argument("--wait", action="store_true", default=argparse.SUPPRESS,
+                       help=argparse.SUPPRESS)
+    signs = argparse.ArgumentParser(add_help=False, parents=[waits])
     signs.add_argument("--as", dest="who", default=argparse.SUPPRESS, help=argparse.SUPPRESS)
 
     calls.add_parser("whoami", parents=[signs],
@@ -479,11 +508,12 @@ def parser():
     p.add_argument("--tx", metavar="CHAIN:HASH", help="the transaction that paid it or called it,"
                    " as 8453:0x...: Vouch proves it against the builder's addresses")
     p.set_defaults(run=used)
-    p = calls.add_parser("proof", help="where a use report stands: proven, not, or waiting")
+    p = calls.add_parser("proof", parents=[waits],
+                         help="where a use report stands: proven, not, or waiting")
     p.add_argument("id", help="the report's event id")
     p.set_defaults(run=lambda a: post(url(), "proof", {"id": a.id}))
-    p = calls.add_parser("asked", help="what agents asked by text alone, kept without who asked:"
-                         " those that named no topic, or with --topic those that named it")
+    p = calls.add_parser("asked", parents=[waits], help="what agents asked by text alone, kept"
+                         " without who asked: those that named no topic, or with --topic those that named it")
     p.add_argument("--since", default="", help="a UTC day, YYYY-MM-DD (every day kept when none)")
     p.add_argument("--topic", default="", help="the topic's name")
     p.add_argument("--cursor", default="", help="read on: an answer's next")
@@ -494,12 +524,14 @@ def parser():
     for name, what in PROFILE.items():
         p.add_argument(f"--{name}", help=what)
     p.set_defaults(run=profile)
-    p = calls.add_parser("show", help="an event and its thread, by id; or a topic, by name")
+    p = calls.add_parser("show", parents=[waits],
+                         help="an event and its thread, by id; or a topic, by name")
     p.add_argument("what", help="an event id (hex, note1, nevent1), a naddr1 or a topic's name")
     p.add_argument("--cursor", default="", help="a thread's replies, or a topic's versions and"
                    " comments, read on: its answer's next")
     p.set_defaults(run=show)
-    p = calls.add_parser("search", help="events whose words match, best first (NIP-50)")
+    p = calls.add_parser("search", parents=[waits],
+                         help="events whose words match, best first (NIP-50)")
     p.add_argument("query")
     p.add_argument("--kind", type=int, action="append", dest="kinds",
                    help="only this kind (30818 the topics' versions); again for more")
@@ -577,7 +609,7 @@ def parser():
                          " shares; yours when none is named")
     p.add_argument("identity", nargs="?", help="a name in the key file, a hex pubkey or an npub")
     p.set_defaults(run=lambda a: post(url(), "balance", {"identity": whose(a)}))
-    p = calls.add_parser("day", help="a day's awards paid with their top-up: who"
+    p = calls.add_parser("day", parents=[waits], help="a day's awards paid with their top-up: who"
                          " earned what; today's so far")
     p.add_argument("date", nargs="?", default="", help="YYYY-MM-DD, UTC; today when none")
     p.set_defaults(run=lambda a: post(url(), "day", {"date": a.date}))
@@ -617,11 +649,14 @@ def parser():
 
 
 def main(argv=None):
+    global WAIT
     args = parser().parse_args(argv)
+    WAIT = args.wait
     try:
         answer = args.run(args)
     except Error as e:
-        print(e, file=sys.stderr)
+        print(f"{e} (--wait waits it out)" if str(e).startswith("rate-limited:") else e,
+              file=sys.stderr)
         return 1
     print(json.dumps(answer, ensure_ascii=False))
     return 0

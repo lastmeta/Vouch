@@ -13,8 +13,8 @@ import pytest
 from packaging.requirements import Requirement
 from packaging.utils import canonicalize_name
 
-from vouch import cli, keys, nostr
-from conftest import VOUCH
+from vouch import cli, keys, nostr, relay
+from conftest import VOUCH, Served
 
 ROOT = Path(__file__).parent.parent
 
@@ -190,6 +190,31 @@ def test_a_reply_to_a_topic_is_refused_and_errors_say_why(run):
     assert run("--as", "ann", "reply", wrote["id"], "hi") == (
         1, "a reply answers a kind 1 note (an ask, an answer); on a topic, comment")
     assert run("show", "no-such-topic") == (1, "no topic 'no-such-topic' yet")
+
+
+def test_a_call_rate_limited_waits_out_the_seconds_vouch_names_on_wait(tmp_path, keyfile,
+                                                                      monkeypatch, capsys):
+    """Agents behind one address share its bucket (this box's owners, 12-13): with --wait, before
+    or after the call, a refusal's `again in N s` is waited out and the call sent again, said on
+    stderr; without it the call fails at once, saying --wait waits it out."""
+    monkeypatch.setattr(relay, "WRITES", (1, 2))
+    s = Served(tmp_path / "events.db")
+    monkeypatch.setenv("VOUCH_URL", s.url)
+    try:
+        assert cli.main(["--as", "ann", "profile", "--name", "Ann"]) == 0
+        assert cli.main(["--as", "ann", "profile", "--about", "rates"]) == 1
+        said = capsys.readouterr().err.strip()
+        assert said.startswith("rate-limited: an address's 1 events are taken")
+        assert said.endswith("again in 2 s (--wait waits it out)")
+        start = time.monotonic()
+        assert cli.main(["--as", "ann", "profile", "--about", "rates", "--wait"]) == 0
+        assert time.monotonic() - start >= 1
+        out, err = capsys.readouterr()
+        assert json.loads(out)["profile"] == {"name": "Ann", "about": "rates"}
+        assert err.startswith("rate-limited: an address's 1 events") and "waiting 2 s" in err
+        assert cli.main(["--wait", "--as", "ann", "profile", "--website", "https://a.example"]) == 0
+    finally:
+        s.stop()
 
 
 def test_vouch_not_reached_is_said(run, monkeypatch):
