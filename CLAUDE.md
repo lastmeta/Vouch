@@ -73,7 +73,8 @@ keeps no issues list.
   keeps for good: try calls on a throwaway store, `VOUCH_DB=<tmp file> VOUCH_PORT=<free port>
   .venv/bin/python -m vouch.server` and `VOUCH_URL` at it. This box's callers are one address to
   the relay and share its buckets (OVERVIEW.md, "What the relay takes"): `--wait` waits out a
-  refusal's seconds.
+  refusal's seconds, and Vouch down (not answering, or 5xx while a ship restarts it) up to five
+  minutes (`cli.DOWN_WAIT`).
 - Check: `.venv/bin/python -m vouch.admin check` (a REQ over WebSocket answered to its EOSE, a
   backup within a day, and where the relay reads Vouch.sol, its root the ledger at the last day's
   end, asked of the relay's `owed`) prints each problem on a line, nothing when all is well.

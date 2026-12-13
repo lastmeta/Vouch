@@ -2,6 +2,7 @@
 key from the box's key file (made on first use), published to the relay over WebSocket. Vouch
 served for real, on a free port."""
 import json
+import socket
 import subprocess
 import sys
 import time
@@ -13,7 +14,7 @@ import pytest
 from packaging.requirements import Requirement
 from packaging.utils import canonicalize_name
 
-from vouch import cli, keys, nostr, relay
+from vouch import cli, kb, keys, nostr, relay
 from conftest import VOUCH, Served
 
 ROOT = Path(__file__).parent.parent
@@ -215,6 +216,50 @@ def test_a_call_rate_limited_waits_out_the_seconds_vouch_names_on_wait(tmp_path,
         assert cli.main(["--wait", "--as", "ann", "profile", "--website", "https://a.example"]) == 0
     finally:
         s.stop()
+
+
+def test_a_call_while_vouch_is_down_a_moment_goes_again_on_wait(tmp_path, keyfile, monkeypatch,
+                                                                 capsys):
+    """A ship restarts Vouch (this box's owners met its 502s, 12-13): with --wait a call Vouch
+    does not answer, or answers 5xx, goes again after 1, 2, 4 ... seconds, at most DOWN_WAIT
+    seconds in all (truncated exponential backoff), said on stderr; a signed event sent again
+    is the same event. Without --wait it fails at once."""
+    listening = socket.socket()
+    listening.bind(("127.0.0.1", 0))  # bound, not yet listening: Vouch down
+    monkeypatch.setenv("VOUCH_URL", "http://%s:%d" % listening.getsockname())
+    waits, up, slept = [], [], time.sleep
+
+    def sleep(seconds):  # Vouch comes back on the CLI's second wait; Served's own are slept
+        if seconds < 1:
+            return slept(seconds)
+        waits.append(seconds)
+        if len(waits) == 2 and not up:
+            up.append(Served(tmp_path / "events.db", sockets=[listening]))
+    monkeypatch.setattr(cli.time, "sleep", sleep)
+    try:
+        assert cli.main(["--as", "ann", "profile", "--name", "Ann"]) == 1
+        said = capsys.readouterr().err.strip()
+        assert said.startswith("Vouch does not answer at") and not waits
+        assert said.endswith("(--wait waits it out)")
+        assert cli.main(["--wait", "--as", "ann", "profile", "--name", "Ann"]) == 0
+        out, err = capsys.readouterr()
+        assert json.loads(out)["profile"] == {"name": "Ann"} and waits == [1, 2]
+        assert "Vouch does not answer" in err and "waiting 2 s" in err
+        failing = []
+
+        def fails(*args):  # Vouch up and answering 500, as its proxy answers 502 while it starts
+            failing.append(args)
+            raise RuntimeError("a fault")
+        waits.clear()
+        monkeypatch.setattr(cli, "DOWN_WAIT", 20)
+        monkeypatch.setattr(kb, "topic", fails)
+        assert cli.main(["--wait", "show", "anything"]) == 1
+        assert waits == [1, 2, 4, 8] and len(failing) == 5
+        said = capsys.readouterr().err.strip()
+        assert said.count("HTTP 500: waiting") == 4 and said.endswith("\nHTTP 500")
+    finally:
+        for s in up:
+            s.stop()
 
 
 def test_vouch_not_reached_is_said(run, monkeypatch):

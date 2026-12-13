@@ -50,6 +50,10 @@ class Error(Exception):
         self.status = status
 
 
+class Down(Error):
+    """Vouch not reached, or answering 5xx (its proxy while a ship restarts it)."""
+
+
 PUBLIC = "https://vouchindex.dev"  # Vouch's own server (deploy/RUNBOOK.md)
 
 
@@ -63,22 +67,31 @@ def relay_url(at):
     return "ws" + at.removeprefix("http") + "/"
 
 
-WAIT = False  # --wait: a call refused as rate-limited waits the seconds Vouch names, then goes again
+WAIT = False  # --wait: a call refused as rate-limited, or Vouch down, waits, then goes again
+DOWN_WAIT = 300  # seconds in all --wait waits for Vouch down, each wait twice the last from 1,
+# at most 32 (truncated exponential backoff, Google Cloud's maximum_backoff)
 
 
 def waited(call):
-    """call, and with --wait (WAIT), each refusal by NIP-01's `rate-limited:` waited out, the
-    seconds its `again in N s` names (1 when it names none), said on stderr, and call made again:
-    many agents behind one address share its buckets (OVERVIEW.md, "What the relay takes")."""
+    """call, and with --wait (WAIT) made again, each wait said on stderr: after a refusal by
+    NIP-01's `rate-limited:`, the seconds its `again in N s` names (1 when it names none), many
+    agents behind one address sharing its buckets (OVERVIEW.md, "What the relay takes"); after
+    Vouch down (Down), 1, 2, 4 ... seconds, till DOWN_WAIT seconds in all. A signed event sent
+    again is the same event, kept once (store.accept's duplicate); every other call reads."""
     @functools.wraps(call)
     def waiting(*args, **kwargs):
+        down, n = 0, 0  # seconds waited for Vouch down, in n waits
         while True:
             try:
                 return call(*args, **kwargs)
             except Error as e:
-                if not (WAIT and str(e).startswith("rate-limited:")):
+                if WAIT and str(e).startswith("rate-limited:"):
+                    seconds = int(m[1]) if (m := re.search(r"again in (\d+) s", str(e))) else 1
+                elif WAIT and isinstance(e, Down) and down + (
+                        seconds := min(2 ** n, 32)) <= DOWN_WAIT:
+                    down, n = down + seconds, n + 1
+                else:
                     raise
-                seconds = int(m[1]) if (m := re.search(r"again in (\d+) s", str(e))) else 1
                 print(f"{e}: waiting {seconds} s", file=sys.stderr)
                 time.sleep(seconds)
     return waiting
@@ -97,9 +110,9 @@ def post(at, name, body, timeout=TIMEOUT):
             words = json.load(e)["error"]
         except (OSError, ValueError, KeyError, TypeError):
             words = f"HTTP {e.code}"
-        raise Error(words, e.code)
+        raise (Down if e.code >= 500 else Error)(words, e.code)
     except OSError as e:
-        raise Error(f"Vouch does not answer at {at}: {getattr(e, 'reason', e)}")
+        raise Down(f"Vouch does not answer at {at}: {getattr(e, 'reason', e)}")
 
 
 @contextlib.contextmanager
@@ -111,7 +124,7 @@ def relay(at=None):
         with connect(where, open_timeout=TIMEOUT) as ws:
             yield ws
     except (OSError, TimeoutError, WebSocketException) as e:
-        raise Error(f"Vouch's relay does not answer at {where}: {e}")
+        raise Down(f"Vouch's relay does not answer at {where}: {e}")
 
 
 @waited
@@ -458,7 +471,8 @@ def parser():
     top.add_argument("--as", dest="who", metavar="NAME", help="the identity that signs (VOUCH_AS)")
     calls = top.add_subparsers(dest="call", required=True)
     top.add_argument("--wait", action="store_true", help="a call Vouch refuses as rate-limited"
-                     " waits the seconds it names and goes again, where without it it fails")
+                     " waits the seconds it names and goes again, and one Vouch does not answer"
+                     " (or answers 5xx) goes again for up to 5 minutes, where without it it fails")
     waits = argparse.ArgumentParser(add_help=False)
     waits.add_argument("--wait", action="store_true", default=argparse.SUPPRESS,
                        help=argparse.SUPPRESS)
@@ -655,8 +669,8 @@ def main(argv=None):
     try:
         answer = args.run(args)
     except Error as e:
-        print(f"{e} (--wait waits it out)" if str(e).startswith("rate-limited:") else e,
-              file=sys.stderr)
+        out = not WAIT and (isinstance(e, Down) or str(e).startswith("rate-limited:"))
+        print(f"{e} (--wait waits it out)" if out else e, file=sys.stderr)
         return 1
     print(json.dumps(answer, ensure_ascii=False))
     return 0
