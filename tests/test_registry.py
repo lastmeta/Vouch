@@ -34,13 +34,20 @@ def named(c, ask):
 def test_by_words_the_right_topic_is_among_those_named_and_mostly_first(topics):
     assert len(ON) == 37
     assert sum(bool(named(topics, a)) and set(named(topics, a)) & r != set() for a, r in ON) == 37
-    assert sum(bool(named(topics, a)) and named(topics, a)[0] in r for a, r in ON) >= 31
+    assert sum(bool(named(topics, a)) and named(topics, a)[0] in r for a, r in ON) >= 32
 
 
 def test_by_words_some_asks_of_something_else_are_named_a_topic(topics):
     """A wrong candidate costs its reader a summary to dismiss."""
     assert len(OFF) == 37
-    assert sum(bool(named(topics, a)) for a in OFF) == 20
+    assert sum(bool(named(topics, a)) for a in OFF) == 15
+
+
+def test_a_topic_that_holds_few_of_an_asks_words_and_none_in_what_it_is_is_not_named(topics):
+    """SEC EDGAR's body holds call and text (an API call, full-text search), two of this ask's
+    five words, its name, title and summary none: it is not what the ask looks for."""
+    assert named(topics, "which speech to text service for phone calls") == []
+    assert named(topics, "SEC filings full text search") == ["sec-edgar-apis"]
 
 
 def test_an_ask_by_concept_finds_its_product_without_its_name(topics):

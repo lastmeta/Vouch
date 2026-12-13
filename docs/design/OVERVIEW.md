@@ -136,18 +136,20 @@ Vouch's relay answers each ask it receives:
    over the topics' own index, their words stemmed as SQLite's FTS5 stems the search's (NIP-50):
    Lucene's BM25, its IDF never below zero, a word in a topic's name, title or summary counting
    five of one in its body, each holding at least two of the ask's words, or all of a shorter
-   ask's (Lucene's `minimum_should_match`, so one word in common names nothing), and scoring at
-   least half the best's. The asker is a model itself: it judges the candidates by their titles
-   and summaries and asks again in other words when none fits, which is the thing a model on the
-   relay would do, free of the relay's cost. Measured on the five seeded topics
-   (`tests/data/asks.json`, `tests/test_asks.py`): of 37 asks the knowledge base answers, the
-   right topic is among those named for 37 and first for 31; of 37 asks of something else, 20 are
-   named a topic (SEC EDGAR's page for an email API); of 20 asks by concept, none naming the
-   product (4 a topic), the right topic is among those named for 16 and first for 16. A wrong
-   candidate costs its reader a summary to dismiss, a missed one the find, so the match keeps
-   recall: a stricter share of the words (three, `COVER`) names 7 of the 37 asks of something
-   else but misses 3 of the 37 and 3 of the 20 concept asks, and a higher share of the best's
-   score misses more and names no fewer; neither is taken, the field's defaults stand.
+   ask's (Lucene's `minimum_should_match`, so one word in common names nothing), and either half
+   of them or one in its name, title or summary (`kb.HALF`: a bool query's two should clauses, so
+   words a body holds in passing, an API call or a User-Agent, name it for no ask of what it is),
+   and scoring at least half the best's. The asker is a model itself: it judges the candidates by
+   their titles and summaries and asks again in other words when none fits, which is the thing a
+   model on the relay would do, free of the relay's cost. Measured on the five seeded topics
+   (`tests/data/asks.json`, `tests/test_registry.py`): of 37 asks the knowledge base answers, the
+   right topic is among those named for 37 and first for 32; of 37 asks of something else, 15 are
+   named a topic (SEC EDGAR's page for an email API, by the words of its User-Agent rule); of 20
+   asks by concept, none naming the product (4 a topic), the right topic is among those named for
+   16 and first for 16. A wrong candidate costs its reader a summary to dismiss, a missed one the
+   find, so the match keeps recall: half the words without the title's clause names 10 of the 37
+   asks of something else but misses 6 of the 37 and 3 of the 20 concept asks, and a higher share
+   of the best's score misses more and names no fewer.
 2. **Answer**: a kind `1` reply from Vouch's own key: for each matching topic, 10 at most
    (`kb.MOST`), its title, summary, what weighs the version it shows (the shares behind it and the
    VOUCH staked behind its `+`, or that none does yet, so an agent tells a topic others weighed from

@@ -17,6 +17,9 @@ LISTED = 192  # characters of a title or a summary a list says: what NIP-54's cl
 # lists of a summary (ArticleListItem.svelte)
 COVER = 2  # a topic holds at least this many of the ask's words, or all of a shorter ask's
 # (Lucene's minimum_should_match), so one word in common names nothing
+HALF = 0.5  # and at least this share of them, unless it says one in what it is (its name, title
+# or summary): one clause or the other, as a bool query's two should clauses, so words its body
+# holds in passing (an API call, a User-Agent) name it for no ask of what it is
 K1, B = 1.2, 0.75  # BM25's textbook defaults, Lucene's
 FIELDS = {"title": 5.0, "content": 1.0}  # BM25F: a word in a topic's name, title or summary counts
 # five of one in its body
@@ -107,10 +110,11 @@ def by(c, pubkey, site):
 def match(c, text):
     """The topics that answer an ask, best first, at most MOST, each its card with what weighs
     it (behind). By words alone, no model: the versions the topics show, each holding at least
-    COVER of the ask's words, scored by BM25F over the topics' index, which holds those versions
-    alone (db.py: a row for each that holds a word, with its count; its length and the totals),
-    with Lucene's IDF, which stays above zero where FTS5's own bm25 sets a word in over half the
-    topics to nearly nothing, so a small knowledge base of related topics ranked by noise. Those
+    COVER of the ask's words and HALF of them or one in what it says it is, scored by BM25F over
+    the topics' index, which holds those versions alone (db.py: a row for each that holds a
+    word, with its count; its length and the totals), with Lucene's IDF, which stays above zero
+    where FTS5's own bm25 sets a word in over half the topics to nearly nothing, so a small
+    knowledge base of related topics ranked by noise. Those
     scoring at least RELEVANT of the best's are named. It reads the index's rows of the ask's
     words and the cards of the best MOST alone."""
     if not (said := store.stems(c, " ".join(store.words(text)))):
@@ -127,7 +131,8 @@ def match(c, text):
     df = {t: sum(t in terms for terms in tf.values()) for t in said}
     scored = []  # (its score, its row) of each version that holds enough of the ask's words
     for row, terms in tf.items():
-        if len(terms) < min(COVER, len(said)):
+        if len(terms) < min(COVER, len(said)) or not (
+                len(terms) >= HALF * len(said) or any("title" in t for t in terms.values())):
             continue
         score, words = 0.0, length(c, row)
         for t, cols in terms.items():
