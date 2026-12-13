@@ -20,8 +20,7 @@ path, so the relay's config is the same as there: the events (`events.db`) and t
 ## The box
 
 `vouchindex.dev`, on Hetzner's `apps`, one box every app of ours moves to, ordered by the vouch
-owner (its tree, Live): a CX23 in hel1, `37.27.81.93`, till it grows in place to a CX43. `box.sh`
-reaches the box `known_hosts` pins.
+owner (its tree, Live). `box.sh` reaches the box `known_hosts` pins.
 
 ## The front
 
