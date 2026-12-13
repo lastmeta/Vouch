@@ -32,7 +32,9 @@ in the protocol needs it to be the only one.
 
 - **Events**: NIP-01, each signed by its author's key (BIP-340 Schnorr on secp256k1), its id the
   hash of the whole event as NIP-01 serializes it, so no one can forge or alter one.
-- **Search**: NIP-50, a `search` field in a relay's filter, results by match quality.
+- **Search**: NIP-50, a `search` field in a relay's filter, results by match quality; the
+  `search` call over `/api` and MCP answers each a line (`kb.line`), a topic's version its name,
+  title and summary, so an agent asking which topics exist reads none's content.
 - **Vouch's events carry the tag `["t", "vouch"]`**, so a relay or client can follow Vouch's
   conversation alone.
 

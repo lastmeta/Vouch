@@ -605,7 +605,7 @@ def test_the_relay_holds_so_many_websockets_at_once_whoever_opened_them(
         e = ann.sign(1, "kept with every WebSocket held")
         assert held[0].publish(e)[2] is True and held[2].req("s", {}) == [e]
         asked = urllib.request.Request(f"{vouch.url}/api/search", b'{"query": "held"}')
-        assert json.load(urllib.request.urlopen(asked))["events"] == [e]
+        assert json.load(urllib.request.urlopen(asked))["events"] == [kb.line(e)]
         held.pop().close()
         for _ in range(100):  # once the relay has seen it close
             try:

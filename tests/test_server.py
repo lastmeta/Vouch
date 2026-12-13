@@ -234,6 +234,28 @@ def test_a_topic_published_then_asked_for_by_text_by_event_and_read(api, ann, bo
     assert [e["id"] for e in api.ok("search", query="unemployment")["events"]] == [fred["id"]]
 
 
+def test_a_search_answers_each_event_a_line(api, ann, bob):
+    """A search says which events match, each a line (kb.line), not the event whole: a topic's
+    version its topic, title and summary as a list says them, another event its content's
+    first 192 characters, so an agent asking which topics exist reads their names, not their
+    content (namaste, 12-13: a search answered 8 KB of events for three names); topic and
+    thread read one whole."""
+    fred = ann.topic("fred-api", "Unemployment, CPI and rates. " + "A series. " * 500,
+                     title="FRED API", summary="US macro series")
+    note = bob.sign(1, "Unemployment by state: " + "word " * 100)
+    for e in (fred, note):
+        api.ok("publish", event=e)
+    found = api.ok("search", query="unemployment")
+    assert sorted(found["events"], key=lambda e: e["kind"]) == [
+        {"id": note["id"], "kind": 1, "author": bob.pubkey, "created_at": note["created_at"],
+         "content": note["content"][:192] + "..."},
+        {"id": fred["id"], "kind": 30818, "author": ann.pubkey,
+         "created_at": fred["created_at"], "topic": "fred-api", "title": "FRED API",
+         "summary": "US macro series"}]
+    assert api.api("search", {"query": "unemployment"}) == (200, found)
+    assert len(json.dumps(found)) < 1000 < len(fred["content"])
+
+
 def test_a_versions_publish_names_the_version_its_topic_shows(api, ann, bob):
     """A version is kept, and shown as OVERVIEW.md's "The knowledge base" says, so publish's
     answer names the version its topic shows, with its + and shares: its author sees at once
@@ -635,24 +657,27 @@ def test_past_an_addresss_buckets_a_write_is_refused_and_a_call_429(tmp_path, mo
                                      " comes back each 30 s: again in 30 s"}
 
 
-class Searched:
-    """A relay whose sockets hold little, so an answer not read waits in it, and a search of
-    it whose answer is over 500 KB, sent from an address, this box's when none, over /api, or
-    /mcp as a client of no session calls its tool."""
-    API = b"POST /api/search HTTP/1.1\r\nhost: vouch\r\n", b'{"query":"needle"}'
-    MCP = (b"POST /mcp HTTP/1.1\r\nhost: vouch\r\ncontent-type: application/json\r\n"
-           b"accept: application/json\r\n",
-           b'{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"search",'
-           b'"arguments":{"query":"needle"}}}')
+class Fat:
+    """A relay whose sockets hold little, so an answer not read waits in it, and a thread of it
+    whose answer is over 500 KB, its five replies of 100 KB each, read from an address, this
+    box's when none, over /api, or /mcp as a client of no session calls its tool."""
 
     def __init__(self, path, who):
         listening = socket.socket()
         listening.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 4096)  # each it accepts, as small
         listening.bind(("127.0.0.1", 0))
         self.vouch, self.sent = conftest.Served(path, sockets=[listening]), []
+        root = who.sign(1, "needles")
         with db.connect(path) as c:
-            for n in range(5):
-                assert store.accept(c, who.sign(1, f"needle {n} " + "x" * 100_000))[2]
+            for e in (root, *(who.sign(1, f"needle {n} " + "x" * 100_000,
+                                       [["e", root["id"], "", "root"]]) for n in range(5))):
+                assert store.accept(c, e)[2]
+        self.API = (b"POST /api/thread HTTP/1.1\r\nhost: vouch\r\n",
+                    b'{"id":"%s"}' % root["id"].encode())
+        self.MCP = (b"POST /mcp HTTP/1.1\r\nhost: vouch\r\ncontent-type: application/json\r\n"
+                    b"accept: application/json\r\n",
+                    b'{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"thread",'
+                    b'"arguments":{"id":"%s"}}}' % root["id"].encode())
 
     def send(self, source, *lines):
         """A socket that holds little, from the address source, with lines sent on it."""
@@ -665,22 +690,22 @@ class Searched:
         self.sent.append(s)
         return s
 
-    def never_read(self, source="127.0.0.1", call=API):
-        """The search sent: the socket, its answer not read."""
-        head, body = call
+    def never_read(self, source="127.0.0.1", call=None):
+        """The call sent: the socket, its answer not read."""
+        head, body = call or self.API
         return self.send(source, head, b"content-length: %d\r\n\r\n" % len(body), body)
 
-    def held(self, source="127.0.0.1", call=API):
-        """The search sent and its answer begun, so it holds its place: the socket, as
+    def held(self, source="127.0.0.1", call=None):
+        """The call sent and its answer begun, so it holds its place: the socket, as
         never_read's."""
         s = self.never_read(source, call)
         assert s.recv(12, socket.MSG_PEEK) == b"HTTP/1.1 200"
         return s
 
-    def never_sent(self, source, call=API):
-        """The search's head sent and the relay waiting for its body, which it has said to
+    def never_sent(self, source, call=None):
+        """The call's head sent and the relay waiting for its body, which it has said to
         send on (HTTP's 100), so the call holds its place: the socket, and the body."""
-        head, body = call
+        head, body = call or self.API
         s = self.send(source, head, b"expect: 100-continue\r\n",
                       b"content-length: %d\r\n\r\n" % len(body))
         assert s.recv(25) == b"HTTP/1.1 100 Continue\r\n\r\n"
@@ -697,8 +722,8 @@ class Searched:
         wait = re.search(rb"retry-after: (\d+)", head)
         return int(head.split()[1]), wait and int(wait[1]), body
 
-    def search(self, source="127.0.0.1", call=API):
-        """The search sent and its answer read."""
+    def read(self, source="127.0.0.1", call=None):
+        """The call sent and its answer read."""
         return self.answer(self.never_read(source, call))
 
     def stop(self):
@@ -708,12 +733,12 @@ class Searched:
 
 
 @pytest.fixture
-def searched(tmp_path, monkeypatch, ann):
+def fat(tmp_path, monkeypatch, ann):
     """An address has 2 calls answered at once and the relay 3, each calling freely."""
     monkeypatch.setattr(relay, "CONNECTIONS", 2)
     monkeypatch.setattr(relay, "ANSWERED", 3)
     monkeypatch.setattr(relay, "CALLS", (1000, 1))
-    s = Searched(tmp_path / "events.db", ann)
+    s = Fat(tmp_path / "events.db", ann)
     yield s
     s.stop()
 
@@ -724,31 +749,31 @@ def refusal(why):
                               separators=(",", ":")).encode()
 
 
-def test_an_address_has_so_many_calls_answered_at_once_and_one_not_read_is_one(searched):
+def test_an_address_has_so_many_calls_answered_at_once_and_one_not_read_is_one(fat):
     """A call's answer is handed to its reader a piece at a time, the next once the one before
     is taken (uvicorn's flow control), so the call is being answered till its reader has taken
     it, and an address has CONNECTIONS answered at once, one more HTTP 429 (OVERVIEW.md, "What
     the relay takes"), where each answer waited whole in the relay for a reader that did not
     read, as many as its address had requests, 60 and one more each second."""
-    search = searched.search
+    read = fat.read
     one_more = refusal("an address has 2 calls answered at once")
-    status, _, whole = search()
+    status, _, whole = read()
     assert status == 200 and len(whole) > 500_000
-    unread = [searched.held(), searched.held()]
-    assert search() == one_more
+    unread = [fat.held(), fat.held()]
+    assert read() == one_more
     time.sleep(0.3)  # and, read by no one, they stay
-    assert search() == one_more
-    assert searched.answer(unread[0]) == (200, None, whole)
+    assert read() == one_more
+    assert fat.answer(unread[0]) == (200, None, whole)
     for _ in range(100):  # once the relay has seen it read
-        if (got := search())[0] == 200:
+        if (got := read())[0] == 200:
             break
         time.sleep(0.05)
     assert got == (200, None, whole)
-    searched.held()
-    assert search() == one_more
+    fat.held()
+    assert read() == one_more
 
 
-def test_the_relay_has_so_many_calls_answered_at_once_whoever_sent_them(searched, monkeypatch):
+def test_the_relay_has_so_many_calls_answered_at_once_whoever_sent_them(fat, monkeypatch):
     """An address has CONNECTIONS calls answered at once and nothing bounded them all together:
     an answer its reader has not taken is held whole, so the relay's memory grew with the
     addresses that sent a call and never read it, 1.6 MB each for a page of 1.08 MB. The relay
@@ -757,63 +782,63 @@ def test_the_relay_has_so_many_calls_answered_at_once_whoever_sent_them(searched
     that reads the store, one more is HTTP 429 (rate-limited:), from an address that holds
     fewer than its own or none, and an address that holds its own is told that. None of them
     is ended for it: each is answered whole."""
-    search, query, made, reading = searched.search, store.query, threading.Event(), []
-    monkeypatch.setattr(store, "query", lambda *a: reading.append(a) or made.wait(5) and query(*a))
+    read, thread, made, reading = fat.read, kb.thread, threading.Event(), []
+    monkeypatch.setattr(kb, "thread", lambda *a: reading.append(a) or made.wait(5) and thread(*a))
     made.set()
-    status, _, whole = search()
+    status, _, whole = read()
     assert status == 200 and len(whole) > 500_000
     made.clear()
     del reading[:]
-    making = [searched.never_read(f"127.0.0.{n}") for n in (2, 2, 3)]
+    making = [fat.never_read(f"127.0.0.{n}") for n in (2, 2, 3)]
     for _ in range(100):  # once each is on its thread
         if len(reading) == 3:
             break
         time.sleep(0.05)
-    assert search("127.0.0.3") == search("127.0.0.4") == search() == refusal(
+    assert read("127.0.0.3") == read("127.0.0.4") == read() == refusal(
         "Vouch has 3 calls answered at once, every address's together")
-    assert search("127.0.0.2") == refusal("an address has 2 calls answered at once")
+    assert read("127.0.0.2") == refusal("an address has 2 calls answered at once")
     made.set()
-    assert [searched.answer(s) for s in making] == [(200, None, whole)] * 3
+    assert [fat.answer(s) for s in making] == [(200, None, whole)] * 3
 
 
-def test_full_the_call_that_waited_longest_on_its_client_gives_way(searched):
+def test_full_the_call_that_waited_longest_on_its_client_gives_way(fat):
     """With the relay's ANSWERED held, 100 addresses with a call each or 10 with 10 had every
     other call refused as long as they liked, by answers never read or by calls whose body
     never came, which cost them nothing. Now the call that comes takes the place of the one
     that has held its own longest of those waiting on their client, as a full backlog recycles
     its oldest half-open connection (RFC 4987, 3.4): one whose answer is not all taken has its
     connection closed, over /api or /mcp, and those that came after it are answered whole."""
-    search, held, answer = searched.search, searched.held, searched.answer
-    status, _, whole = search()
-    status_mcp, _, whole_mcp = search(call=searched.MCP)
+    read, held, answer = fat.read, fat.held, fat.answer
+    status, _, whole = read()
+    status_mcp, _, whole_mcp = read(call=fat.MCP)
     assert status == status_mcp == 200 and len(whole) > 500_000 and b"needle 4" in whole_mcp
-    unread = [held("127.0.0.2"), held("127.0.0.2", searched.MCP), held("127.0.0.3")]
-    assert search("127.0.0.4") == (200, None, whole)  # the first gave way
+    unread = [held("127.0.0.2"), held("127.0.0.2", fat.MCP), held("127.0.0.3")]
+    assert read("127.0.0.4") == (200, None, whole)  # the first gave way
     status, _, cut = answer(unread[0])
     assert status == 200 and whole.startswith(cut) and len(cut) < len(whole) - 300_000
     unread.append(held("127.0.0.4"))  # full again
-    assert search("127.0.0.5", searched.MCP) == (200, None, whole_mcp)  # the second, over /mcp
+    assert read("127.0.0.5", fat.MCP) == (200, None, whole_mcp)  # the second, over /mcp
     status, _, cut = answer(unread[1])
     assert status == 200 and whole_mcp.startswith(cut) and len(cut) < len(whole_mcp) - 300_000
-    assert search("127.0.0.5") == (200, None, whole)  # with a place free, none gives way
+    assert read("127.0.0.5") == (200, None, whole)  # with a place free, none gives way
     assert [answer(s) for s in unread[2:]] == [(200, None, whole)] * 2
-    assert search("127.0.0.2", searched.MCP) == (200, None, whole_mcp)  # /mcp answers on
+    assert read("127.0.0.2", fat.MCP) == (200, None, whole_mcp)  # /mcp answers on
 
 
-def test_full_a_call_whose_body_never_comes_gives_way(searched):
+def test_full_a_call_whose_body_never_comes_gives_way(fat):
     """A call holds its place from its header, so one whose body never comes held it as long
     as its client liked, for nothing. With the relay's ANSWERED held it gives way as an answer
     never read does: it is answered HTTP 408, as a server that waits no longer for a request
     answers (RFC 9110, 15.5.9), with why, and its connection is closed; one that came after
     it sends its body and is answered. An address at its own CONNECTIONS is refused as before,
     and no call is ended for it."""
-    search, answer = searched.search, searched.answer
-    status, _, whole = search()
-    unsent = [searched.never_sent(f"127.0.0.{n}") for n in (2, 2, 3)]
+    read, answer = fat.read, fat.answer
+    status, _, whole = read()
+    unsent = [fat.never_sent(f"127.0.0.{n}") for n in (2, 2, 3)]
     waiting = [s for s, _ in unsent]
-    assert search("127.0.0.2") == refusal("an address has 2 calls answered at once")
+    assert read("127.0.0.2") == refusal("an address has 2 calls answered at once")
     assert select.select(waiting, [], [], 0.2)[0] == []  # and no call was ended for it
-    assert search("127.0.0.4") == (200, None, whole)
+    assert read("127.0.0.4") == (200, None, whole)
     assert select.select(waiting, [], [], 5)[0] == waiting[:1]  # the first gave way
     status, _, said = answer(waiting[0])
     assert status == 408 and json.loads(said) == {"error": (
@@ -826,7 +851,7 @@ def test_full_a_call_whose_body_never_comes_gives_way(searched):
 
 
 def test_a_call_whose_client_leaves_before_its_body_has_all_come_ends_with_nothing_logged(
-        searched, caplog):
+        fat, caplog):
     """A client that closed its connection before its call's body had all come left an error
     in the relay's log each time, a traceback: where the body is read starlette raises
     ClientDisconnect, which /api's route did not catch nor MCP's 2026-07-28 path, and which the
@@ -834,15 +859,15 @@ def test_a_call_whose_client_leaves_before_its_body_has_all_come_ends_with_nothi
     second, so on a server that is the log's disk. Now the call ends where the relay learns its
     client is gone, before any of the three reads its body: nothing said, nothing logged, its
     place free."""
-    newer = searched.MCP[0] + b"mcp-protocol-version: 2026-07-28\r\n", searched.MCP[1]
-    for call in (searched.API, searched.MCP, newer):
-        gone = [searched.never_sent("127.0.0.2", call) for _ in range(2)]
-        assert searched.search("127.0.0.2") == refusal("an address has 2 calls answered at once")
+    newer = fat.MCP[0] + b"mcp-protocol-version: 2026-07-28\r\n", fat.MCP[1]
+    for call in (fat.API, fat.MCP, newer):
+        gone = [fat.never_sent("127.0.0.2", call) for _ in range(2)]
+        assert fat.read("127.0.0.2") == refusal("an address has 2 calls answered at once")
         for s, body in gone:
             s.sendall(body[:9])
             s.close()
         for _ in range(100):  # once the relay has seen them gone
-            if (got := searched.search("127.0.0.2"))[0] == 200:
+            if (got := fat.read("127.0.0.2"))[0] == 200:
                 break
             time.sleep(0.05)
         assert got[0] == 200

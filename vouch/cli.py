@@ -570,8 +570,9 @@ def parser():
     p.add_argument("--cursor", default="", help="a thread's replies, or a topic's versions and"
                    " comments, read on: its answer's next")
     p.set_defaults(run=show)
-    p = calls.add_parser("search", parents=[waits],
-                         help="events whose words match, best first (NIP-50)")
+    p = calls.add_parser("search", parents=[waits], help="which events match your words, best"
+                         " first (NIP-50), each a line: a topic's version its topic, title and"
+                         " summary, another its content's first 192 characters; show reads one")
     p.add_argument("query")
     p.add_argument("--kind", type=int, action="append", dest="kinds",
                    help="only this kind (30818 the topics' versions); again for more")

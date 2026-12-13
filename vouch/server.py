@@ -176,17 +176,20 @@ def calls(relay):
 
     async def search(query: str, kinds: list[int] | None = None, limit: int = 20,
                      cursor: str = "") -> dict:
-        """Events whose words match a query, best match first (NIP-50: BM25 over their content,
-        and an article's title and summary); kinds narrows it, 30818 the topics' versions. An
-        answer holds at most limit of them and 1 MiB; next, when more match, is the cursor that
-        reads on, up to the best 500."""
+        """Which events match a query's words, best match first (NIP-50: BM25 over their
+        content, and an article's title and summary), each a line: its id, kind, author and
+        date; a topic's version its topic, title and summary, another event its content's first
+        192 characters. kinds narrows it, 30818 the topics' versions; topic reads a topic
+        whole, thread an event. An answer holds at most limit of them, read till 1 MiB of the
+        events; next, when more match, is the cursor that reads on, up to the best 500."""
         f = {"search": query, "limit": limit, **({} if kinds is None else {"kinds": kinds})}
         if why := store.refusal(f):
             raise Refused(f"invalid: {why}")
         if (skip := nostr.whole(cursor or "0", 3)) is None:
             raise Refused("invalid: a search's cursor is an answer's next")
         events, more = await relay.read(store.query, f, skip, UNSENT)
-        return {"events": events, **({} if more is None else {"next": str(more)})}
+        return {"events": [kb.line(e) for e in events],
+                **({} if more is None else {"next": str(more)})}
 
     async def topic(name: str, cursor: str = "") -> dict:
         """A topic by its name (normalized as NIP-54 says): the version shown, how many versions

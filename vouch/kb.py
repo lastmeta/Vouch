@@ -82,6 +82,18 @@ def card(v, score=None):
             **({} if score is None else {"score": score})}
 
 
+def line(e):
+    """An event as a list of them says it (a search): its id, kind, author and date; a topic's
+    version its topic, title and summary, another event its content, each as a list says it
+    (listed). thread, or a version's topic, reads it whole."""
+    d = nostr.tag(e, "d") or ""
+    said = ({"topic": d, "title": listed(nostr.tag(e, "title") or d),
+             "summary": listed(nostr.tag(e, "summary") or "")} if e["kind"] == WIKI
+            else {"content": listed(e["content"])})
+    return {"id": e["id"], "kind": e["kind"], "author": e["pubkey"],
+            "created_at": e["created_at"], **said}
+
+
 def behind(c, v, score=None):
     """A version's card with what weighs it, as the store keeps them: the VOUCH staked behind
     its +, kept in its row (store.plus), and the shares behind it (store.backed); and who
