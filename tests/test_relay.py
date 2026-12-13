@@ -393,29 +393,39 @@ def test_a_big_event_takes_one_of_its_addresss_events_for_each_4_kb_of_it(
     """An address's bucket counted events, whatever each held, so what an address had kept was
     30 of a message's 128 KB at once and 1,440 a day, 184 MB, each byte of a version about ten
     of the store's. An event now takes one for each EVENT bytes of it as its id hashes it, 4 KB
-    (OVERVIEW.md, "What the relay takes"): one that takes more than its address has left is
-    refused, told how many it takes, and not kept, and a smaller one is kept after it."""
+    (OVERVIEW.md, "What the relay takes"): one that takes more than its address has left goes
+    all the same, owing the rest, and the next is refused till that is back."""
     assert relay.EVENT == 4096
     now = int(time.time()) - 60
     two, one = ann.sign(1, "x" * 6000, at=now), ann.sign(1, "y" * 3000, at=now + 1)
     assert client.publish(two)[2] is True  # leaves one of the address's 3
     late = ann.sign(1, "z" * 6000)
-    assert client.publish(late) == ["OK", late["id"], False, (
-        "rate-limited: this takes 2 of an address's 3 events, one for each 4096 bytes of it, and"
-        " fewer are left, one comes back each 60 s: again in 60 s")]
-    assert client.publish(one)[2] is True
-    assert client.publish(late)[3].endswith("fewer are left, one comes back each 60 s: again in"
-                                            " 120 s")
-    assert client.req("s", {"authors": [ann.pubkey]}) == [one, two]
+    assert client.publish(late)[2] is True  # takes it, owing one
+    assert client.publish(one) == ["OK", one["id"], False, (
+        "rate-limited: an address's 3 events are taken, one comes back each 60 s: again in"
+        " 120 s")]
+    assert client.req("s", {"authors": [ann.pubkey]}) == [late, two]
+
+
+def test_a_write_bigger_than_one_goes_once_its_address_holds_one_owing_the_rest():
+    """A write waited till its address's bucket held all it took, so writers behind one address
+    taking each event as it came back starved a bigger one: prevuai's topic of 4.6 KB, two of
+    this box's bucket, was refused 7 minutes (12-13). One goes now once the bucket holds one,
+    what it does not hold owed, as Guava's RateLimiter has a request's cost paid by the next."""
+    b, a = relay.Buckets("events", 3, 60), "203.0.113.9"
+    assert [b.take(a, now=0) for _ in range(4)] == [0, 0, 0, 60]  # one-event writers took all
+    assert b.take(a, now=60, n=2) == 0  # one is back: the write of two goes, owing one
+    assert b.take(a, now=60) == b.take(a, now=60, n=2) == 120  # which the next pays
+    assert b.take(a, now=180) == 0
 
 
 def test_an_event_takes_at_most_all_its_addresss_bucket_holds():
     """The biggest event, a message's 128 KB, is 32 times EVENT and a bucket holds 30: it
-    takes them all, so it is kept once its address's bucket is full."""
+    takes them all, so its address owes at most all but one."""
     b, a = relay.Buckets("events", 3, 60), "203.0.113.9"
     assert b.take(a, now=0, n=32) == 0 and b.take(a, now=0) == 60
-    assert b.take(a, now=60, n=2) == 60 and b.take(a, now=120, n=2) == 0
-    assert b.take(a, now=120, n=32) == 180 and b.take(a, now=300, n=32) == 0
+    assert b.take(a, now=60, n=32) == 0 and b.take(a, now=60) == 180
+    assert b.take(a, now=240) == 0
     assert relay.events({"no": "event"}) == relay.events("x" * 9000) == 1
     assert [relay.events(Who("w").sign(1, "x" * n)) for n in (0, 3900, 4096, 122_000)] == [
         1, 1, 2, 30]

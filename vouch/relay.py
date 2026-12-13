@@ -40,7 +40,8 @@ REQS = MAX_MESSAGE  # and the bytes of the REQs they came in, one message's, so 
 KINDS = {0, 1, store.FOLLOWS, 5, 7, kb.COMMENT, kb.WIKI, *ledger.KINDS}  # all it keeps
 WRITES = (30, 60)  # an address's bucket of events: how many it holds, the seconds till one is back
 EVENT = 4096  # bytes of an event that take one of them, as its id hashes it (nostr.serialized): a
-# bigger one takes one for each, at most all the bucket holds. What a money event holds at most
+# bigger one takes one for each, at most all the bucket holds, and goes once it holds one, owing
+# the rest (Buckets.take). What a money event holds at most
 # (ledger.MAX_EVENT), so each event of the conversation takes one but a long note or a page
 GROWTH = (12_000_000, 60 / 400_000)  # the relay's own bucket, every address's events together:
 # the bytes of its store's file's growth it holds, the seconds till one is back, 400 KB a minute,
@@ -95,14 +96,16 @@ class Buckets:
         self.full, self.swept = {}, 0.0
 
     def take(self, address, now=None, n=1):
-        """n taken for the address, all it holds when n is more: 0 when it had them, or address
-        is None; else the seconds till it has, none taken."""
+        """n taken for the address once it holds one, all it holds at most, what it does not
+        hold owed: Guava's RateLimiter has a request's cost paid by the next, so takers of one
+        each as it comes back starve no bigger one. 0 when taken, or address is None; else the
+        seconds till it holds one, none taken."""
         if address is None:
             return 0
         now = time.monotonic() if now is None else now
-        if wait := self.lacks(address, n := min(n, self.size), now):
+        if wait := self.lacks(address, 1, now):
             return wait
-        self.owe(address, n, now)
+        self.owe(address, min(n, self.size), now)
         return 0
 
     def lacks(self, address, n=1, now=None):
@@ -120,13 +123,10 @@ class Buckets:
             self.swept = now
         self.full[address] = max(self.full.get(address, now), now) + n * self.every
 
-    def why(self, wait, n=1, each=None):
-        """A refusal's reason, by NIP-01's prefix: of what takes n, one for each `each` of it."""
-        short = (f"an address's {self.size} {self.what} are taken" if n == 1 else
-                 f"this takes {min(n, self.size)} of an address's {self.size} {self.what}, one"
-                 f" for each {each} of it, and fewer are left")
-        return (f"rate-limited: {short}, one comes back each {self.every} s: again in"
-                f" {math.ceil(wait)} s")
+    def why(self, wait):
+        """A refusal's reason, by NIP-01's prefix."""
+        return (f"rate-limited: an address's {self.size} {self.what} are taken, one comes back"
+                f" each {self.every} s: again in {math.ceil(wait)} s")
 
 
 class Held:
@@ -457,11 +457,11 @@ class Relay:
     async def publish(self, e):
         """(ok, message) for an event, as its OK says; a new one pushed to each subscription it
         matches, and an ask's answer after it. Each takes of its address's events by its
-        size (events). An ask is matched, then kept with its answer; one the store keeps
-        already is a duplicate, as any event, whoever sends it again."""
-        n = events(e)
-        if wait := self.writes.take(client.get(), n=n):
-            return False, self.writes.why(wait, n, f"{EVENT} bytes")
+        size (events), owing what it does not hold. An ask is matched, then kept with its
+        answer; one the store keeps already is a duplicate, as any event, whoever sends it
+        again."""
+        if wait := self.writes.take(client.get(), n=events(e)):
+            return False, self.writes.why(wait)
         ask = isinstance(e, dict) and e.get("kind") == 1 and not nostr.problem(e) and kb.is_ask(e)
         kept = await self.read(store.has, e["id"]) if ask else False
         ok, why, made = await anyio.to_thread.run_sync(self._accept, e, ask and not kept)

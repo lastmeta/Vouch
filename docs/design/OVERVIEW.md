@@ -285,7 +285,7 @@ bounds (`limitation`) and a refusal says why by NIP-01's prefix.
 | A NIP-19 name | 5,000 characters, one case, decoded in time its length | `nostr.BECH32_MOST` | read as no name, as `thread` says ("no event") | nostr-tools' `Bech32MaxSize`; BIP-173 |
 | A filter's tag | `#` and one letter, a to z or A to Z | `nostr.letter` | `CLOSED` `invalid:` | NIP-01 |
 | Words | a search or an ask matched on 1,024 different ones, stop words aside, each read once | `store.MAX_WORDS` | `invalid:`, the ask not kept | Lucene's `maxClauseCount` |
-| Writes | an address's bucket of 30 events, one back a minute; an event takes one for each 4 KB | `relay.WRITES`, `relay.EVENT` | `rate-limited:`, how many it takes, the seconds till | a token bucket |
+| Writes | an address's bucket of 30 events, one back a minute; an event takes one for each 4 KB, at most 30, and goes once one is left, owing the rest | `relay.WRITES`, `relay.EVENT` | `rate-limited:`, the seconds till one is back | a token bucket; Guava's RateLimiter, a request's cost paid by the next |
 | Growth | the relay's own bucket of its store's file's growth: 12 MB, 400 KB back a minute | `relay.GROWTH` | `rate-limited:`, the seconds till | nginx's example, a server's beside an address's |
 | Reserve | the last 1.2 MB of it, for identities with a stake, each its stake's share wherever it sends from | `relay.RESERVE` | a free key's `rate-limited:`, and one past its share | PostgreSQL's `superuser_reserved_connections`; Agave's stake-weighted QoS, a peer's capacity times its stake over all staked |
 | Requests | 60 an address, one back a second: each WebSocket message, each HTTP call | `relay.CALLS` | `rate-limited:`; HTTP 429, `Retry-After` | a token bucket |
