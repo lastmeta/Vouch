@@ -20,7 +20,8 @@ path, so the relay's config is the same as there: the events (`events.db`) and t
 ## The box
 
 `vouchindex.dev`, on Hetzner's `apps`, one box every app of ours moves to, ordered by the vouch
-owner (its tree, Live). `box.sh` reaches the box `known_hosts` pins, empty till then.
+owner (its tree, Live): a CX23 in hel1, `37.27.81.93`, till it grows in place to a CX43. `box.sh`
+reaches the box `known_hosts` pins.
 
 ## The front
 
@@ -74,6 +75,10 @@ on ssh's stdin (setup.sh's header), and point the domain's records at it (DNS, b
 
 The relay starts from the dev box's events, which Vouch's key signs: ship, then put the newest
 backup on it as Backups says for a box lost.
+
+The console is Hetzner's (its API's `request_console`, VNC over a WebSocket): the vouch owner's
+`scripts/hetzner-console` logs in there by a root password the API sets for it, reads the key's
+fingerprint (`ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`) and locks the password again.
 
 ## Ship
 
