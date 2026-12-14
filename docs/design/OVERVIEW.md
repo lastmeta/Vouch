@@ -178,7 +178,7 @@ normalized as NIP-54 says. Content is Djot, as NIP-54 sets.
   names no version), each version once, its answer kept whole and its listing derived:
   description, version, deprecated or yanked, or not found (`gather.packages`). A thing's page
   says each listing naming it (Use reports); an ask names the MCP registry's its words match,
-  after its topics (Asking, 1 and 2).
+  beside its topics (Asking, 1 and 2).
 
 ## Asking
 
@@ -239,16 +239,19 @@ Vouch's relay answers each ask it receives:
    version names, else its own: its rank of 100 and how many weighed reviews of how many comments),
    each with the words of the two most weighed reviews it rests on (`kb.TOLD`), quoted as a list
    says them, so an agent reads why in the same call and a key the weight key does not rank has no
-   word in an answer; then how many identities report using it ("Use reports"). After the topics,
+   word in an answer; then how many identities report using it ("Use reports"). Beside the topics,
    the listed things found, `kb.FOUND` at most, the best of each namespace alone (a bulk filler's
    thousands of near-same listings fill none), each its title, name and description as its
    listing says them, how many reviews it has, the id to read it by and review it by, and the
-   verdict of each of its ids, as a topic's. After those, the things found by their weighed
+   verdict of each of its ids, as a topic's. Beside those, the things found by their weighed
    reviews' words (`kb.by_reviews`), a line saying what they are (things whose weighed reviews
-   share your words, with no topic or listing above that does), each its title, the topic or id
+   share your words, with no topic or listing here that does), each its title, the topic or id
    to review it by, its verdicts as above and the review found, its rating, its reviewer's
-   weight and its words, unless a verdict line already quotes it. The answer ends asking for a report of one used, and
-   saying how.
+   weight and its words, unless a verdict line already quotes it. Each index ranks its own by its
+   own statistics; the three blocks are ranked as one, best first by the merged score of each's
+   best (`kb.merged`: BM25F by the three indexes' term statistics as one), so an answer leads with
+   what holds the ask's own words whichever index holds it, not with topics that share only the
+   words every listing holds. The answer ends asking for a report of one used, and saying how.
 3. **Kept**: the ask, the answer, and each topic it served with its score, which the answer's
    thread shows.
 

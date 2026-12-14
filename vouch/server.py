@@ -183,12 +183,13 @@ def calls(relay):
         proved it on a chain and how many paid) and its open trials. Where a domain's identity
         wrote it: domain, and builder, whether its URLs are all on that domain. Asked by text:
         missing, the ask's words it lacks (the first 10), and missed, how many; and listed, the
-        things the MCP registry lists that your words match, after the topics, best first, one a
+        things the MCP registry lists that your words match, beside the topics, best first, one a
         publisher, each with its source, name, title, description, id (to read it by, thing, and
-        review it by, used) and reviews, how many; and reviewed, after those, the things whose
-        weighed reviews share your words though no topic or listing above does, each its kind
+        review it by, used) and reviews, how many; and reviewed, the things whose
+        weighed reviews share your words though no topic or listing here does, each its kind
         (topic or thing), topic or id (to read it by and review it by), title, and review, the
-        one found: its id, rating, its reviewer's weight and its words. Each topic and listed thing has verdicts, as
+        one found: its id, rating, its reviewer's weight and its words. Each of the three has merged, its score
+        on one scale for all three, by which the text's blocks go best first. Each topic and listed thing has verdicts, as
         thing says a verdict (a topic's of each thing its version names, else its own; a listed
         thing's of each of its ids), the first 2 of rests_on each with its words (content), as the
         text quotes them: a key Vouch's weight key does not rank has none. Asked by event:

@@ -289,7 +289,7 @@ class Relay:
 
     async def match(self, text):
         """(topics, listed, reviewed): the topics that answer an ask's text, the listed things
-        after them and the things found by their reviews after those, as the store stands
+        beside them and the things found by their reviews, as the store stands
         (kb.match, kb.found, kb.by_reviews): by words, on a read of its own under no lock."""
         return await run_in_threadpool(self._match, text)
 

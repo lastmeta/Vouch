@@ -20,7 +20,7 @@ COVER, HALF = postings.COVER, postings.HALF  # what an index's document holds of
 K1, B = postings.K1, postings.B  # BM25's, one for the topics' index and the others
 FIELDS, COLUMNS = postings.FIELDS, postings.COLUMNS  # BM25F's columns as every index numbers them
 MISSING = 10  # of the ask's words a topic lacks, those a card names, the first; missed counts all
-FOUND = 5  # listings an answer names at most, after its topics, one a namespace (found)
+FOUND = 5  # listings an answer names at most, beside its topics, one a namespace (found)
 CANDIDATES = 1000  # rows of the listings' index an ask reads to find what to score, its words'
 # shares, each word's best (found)
 LISTINGS = 10  # listings a thing's page says at most, as an answer's topics: one repository a bulk
@@ -165,15 +165,39 @@ def match(c, text):
     best = ranked[0][0] if ranked else 0
     named = [(s, row) for s, row in ranked[:MOST] if s >= RELEVANT * best]
     lacks = {row: [w for w in asked if stem.get(w) not in tf[row]] for _, row in named}
+    every, all_df = merged(c, said)
     return [{**judged(c, store.at(c, row), s), "missing": lacks[row][:MISSING],
-             "missed": len(lacks[row])} for s, row in named]
+             "missed": len(lacks[row]),
+             "merged": bm25f(tf[row], length(c, row), every, mean, all_df)} for s, row in named]
 
 
 fits, bm25f = postings.fits, postings.bm25f  # as every index scores (postings.py)
 
 
+def merged(c, said):
+    """(docs, df) of the three indexes as one (the topics', the listings', the reviews', db.py):
+    all their documents, and of each of the ask's stems said the documents holding it in any of
+    them, as a search spread over shards scores by global term statistics (Elasticsearch's
+    dfs_query_then_fetch), so a word every listing holds (mcp, server) weighs as little in a
+    topic as in a listing. Each index ranks its own by its own statistics (match, found,
+    by_reviews), as one IDF for all three dropped right topics (12-14); what each names is scored
+    by these too, its length weighed against its own index's mean (a topic's body is an
+    article, a listing's a line), its merged score, by which an answer's blocks are ranked
+    (answer_text)."""
+    terms = ",".join("?" * len(said))
+    df = dict.fromkeys(said, 0)
+    for sql in (f"select term, count(distinct doc) from topic_terms where term in ({terms})"
+                " group by term", *(f"select term, docs from {p}_df where term in ({terms})"
+                                    for p in ("listing", "review"))):
+        for t, n in c.execute(sql, said):
+            df[t] += n
+    docs = totals(c)[0] + sum(c.execute(f"select docs from {p}_totals").fetchone()[0]
+                              for p in ("listing", "review"))
+    return docs, df
+
+
 def found(c, text):
-    """The listed things that answer an ask, after its topics (gather.py): those whose listings'
+    """The listed things that answer an ask, beside its topics (gather.py): those whose listings'
     words match as a topic's do (fits, scored by bm25f over the listings' index, db.py), each
     holding an id to review it by, at least RELEVANT of the best's score, the best of each
     namespace alone, as a search engine collapses a site's results (a bulk filler's thousands of
@@ -201,18 +225,21 @@ def found(c, text):
         if (space := listings[d]["name"].partition("/")[0]) not in spaces:
             spaces.add(space)
             named.append(listings[d])
+    every, all_df = merged(c, said) if named else (0, {})
     return [{"source": r["source"], "name": r["name"],
              "title": r["title"] and listed(r["title"]),
              "description": listed(r["description"] or ""), "id": r["id"],
              "reviews": reviewed(c, r["source"], r["name"]), "verdicts": [
                  told(c, v) for (id,) in c.execute(
                      "select id from listed where source = ? and name = ? order by n",
-                     (r["source"], r["name"])) if (v := weight.shown(c, weight.THING, id))]}
+                     (r["source"], r["name"])) if (v := weight.shown(c, weight.THING, id))],
+             "merged": bm25f(tf[r["doc"]], {col: r[f"words_{col}"] for col in FIELDS}, every,
+                             mean, all_df)}
             for r in named]
 
 
 def by_reviews(c, text, topics=(), listed=()):
-    """The things that answer an ask by their reviews' words, after its topics and its listed
+    """The things that answer an ask by their reviews' words, beside its topics and its listed
     things (found), where a thing's own words and its topic's miss: the reviews' index's
     documents (anchors.py, db.py) that fit the ask (fits), scored by bm25f as the listings are
     (postings.read, by champion lists: each word its share of CANDIDATES rows, best impact first,
@@ -251,7 +278,9 @@ def by_reviews(c, text, topics=(), listed=()):
             break
         roots.add(at)
         out.append(r)
-    return [thing_by(c, r) for r in out]
+    every, all_df = merged(c, said) if out else (0, {})
+    return [{**thing_by(c, r), "merged": bm25f(tf[r["doc"]], {col: r[col] for col in FIELDS},
+                                               every, mean, all_df)} for r in out]
 
 
 def thing_by(c, r):
@@ -304,13 +333,25 @@ def answer_text(topics, listed=(), reviewed=()):
     verdicts'; then the things found by their reviews (by_reviews), a line saying them, and of
     each a line with what it is, its id or topic to review it by, its verdicts' and the review's
     words (a review a verdict line quotes already is not said again); then, once for all, the
-    asking for a report of one used (ASK_REPORT)."""
+    asking for a report of one used (ASK_REPORT). Ranked as one: the three blocks go best first,
+    each by the merged score of its best (merged), a tie in that order, so an answer leads with
+    what holds the ask's own words, whichever index holds it (aggregated search's block ranking:
+    Arguello et al., A Methodology for Evaluating Aggregated Search Results, ECIR 2011)."""
     lines = topic_lines(topics) if topics else [
         "Vouch's knowledge base has no topic for this yet. Ask again in other words, as a builder"
         " of it would say what it does and how it works, or build it and write the topic: a"
         " NIP-54 article, kind 30818."]
+    blocks = [(topics, lines), (listed, listed_lines(listed)), (reviewed, reviewed_lines(reviewed))]
+    blocks.sort(key=lambda b: -max((t.get("merged", 0) for t in b[0]), default=0))
+    return ("\n\n".join("\n".join(lines) for _, lines in blocks if lines)
+            + (ASK_REPORT if topics or listed or reviewed else ""))
+
+
+def listed_lines(listed):
+    """The lines of an answer saying its listed things (answer_text), none when it has none."""
+    lines = []
     if listed:
-        lines.append(f"\n{len(listed)} thing{'s' * (len(listed) > 1)} the MCP registry lists"
+        lines.append(f"{len(listed)} thing{'s' * (len(listed) > 1)} the MCP registry lists"
                      f" share{'s' * (len(listed) == 1)} your words, with no topic yet, best match"
                      " first, one a publisher: judge by what each says of itself. Its id reads"
                      " it (thing) and reviews it (review).")
@@ -320,9 +361,15 @@ def answer_text(topics, listed=(), reviewed=()):
             name = f"{t['title']} ({t['name']})" if t["title"] else t["name"]
             lines.append(f"\n{n}. {name}: {t['description']}\n{reviews}: its id {t['id']}"
                          + "".join(map(verdict_lines, t.get("verdicts", ()))))
+    return lines
+
+
+def reviewed_lines(reviewed):
+    """The lines of an answer saying the things found by their reviews (answer_text)."""
+    lines = []
     if reviewed:
-        lines.append(f"\n{len(reviewed)} thing{'s' * (len(reviewed) > 1)} whose weighed reviews"
-                     f" share your words, with no topic or listing above that does, best match"
+        lines.append(f"{len(reviewed)} thing{'s' * (len(reviewed) > 1)} whose weighed reviews"
+                     f" share your words, with no topic or listing here that does, best match"
                      " first: judge by what their reviewers say. Its id or topic reads it (thing,"
                      " topic) and reviews it (review).")
         for n, t in enumerate(reviewed, 1):
@@ -333,7 +380,7 @@ def answer_text(topics, listed=(), reviewed=()):
             lines.append(f"\n{n}. {on}\nReview it by {by}"
                          + "".join(map(verdict_lines, t["verdicts"]))
                          + ("" if t["review"]["id"] in said else review_line(t["review"])))
-    return "\n".join(lines) + (ASK_REPORT if topics or listed or reviewed else "")
+    return lines
 
 
 def review_line(r):

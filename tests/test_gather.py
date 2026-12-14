@@ -9,6 +9,7 @@ from urllib.error import HTTPError
 
 import pytest
 
+from conftest import Who
 from vouch import admin, db, gather, kb, nostr, store
 
 T = 1_800_000_000  # a now, fixed
@@ -312,7 +313,8 @@ def test_an_ask_finds_a_listed_thing_by_what_its_listing_says(c):
     assert kb.found(c, "air conditioner prices") == [{
         "source": gather.REGISTRY, "name": "ac.compare/air-conditioners", "title": "compare.ac",
         "description": "US air conditioners in stock, with dated store prices.",
-        "id": "https://compare.ac/api/mcp", "reviews": 0, "verdicts": []}]
+        "id": "https://compare.ac/api/mcp", "reviews": 0, "verdicts": [],
+        "merged": pytest.approx(3.832, abs=1e-3)}]  # its BM25F by the three indexes as one
     assert names(kb.found(c, "motion graphics")) == ["ai.impractical/motion"]
     assert kb.found(c, "publish") == [] and kb.found(c, "the") == []
     assert kb.found(c, "air motion") == []  # each holds one of two words (kb.fits)
@@ -352,6 +354,27 @@ def test_an_asks_listings_are_one_a_namespace_and_the_best_few(c):
     found = names(kb.found(c, "weather forecast"))
     assert len(found) == kb.FOUND and found[0].startswith("io.github.filler/")
     assert sum(n.startswith("io.github.filler/") for n in found) == 1
+
+
+def test_an_answer_leads_with_what_holds_the_asks_own_words_whatever_its_index(c):
+    """Ranked as one (kb.answer_text): a topic holding only an ask's words every listing holds
+    (mcp, server, agent) is its index's best, and a listing holding the ask's own (postgres, sql)
+    is its; the answer leads with the block whose best scores higher by the three indexes'
+    statistics as one (merged), not with the topics because they are topics."""
+    common = [remote(f"dev.filler{n}/agent", f"An MCP server an agent runs, number {n}.")
+              for n in range(40)]
+    pg = remote("dev.pg/postgres", "Read-only SQL queries against a Postgres database.", "Postgres")
+    gather.read(c, Source(page([*common, pg])), now=T)
+    body = " ".join(["An agent runs this MCP server and reads what it says."] * 20)
+    runtime = Who("ann").topic("agent-runtime", body, "Agent runtime", "Where an agent runs a server")
+    assert store.accept(c, runtime)[0]
+    ask = "an MCP server that lets my agent run read-only SQL queries against a Postgres database"
+    topics, listed = kb.match(c, ask), kb.found(c, ask)
+    assert [t["topic"] for t in topics] == ["agent-runtime"] and names(listed)[0] == "dev.pg/postgres"
+    assert listed[0]["merged"] > topics[0]["merged"]
+    text = kb.answer_text(topics, listed, kb.by_reviews(c, ask, topics, listed))
+    assert text.index("dev.pg/postgres") < text.index("Agent runtime")
+    assert kb.answer_text([], listed).startswith(f"{len(listed)} thing")  # no topic: what is found leads
 
 
 def test_a_common_word_reads_its_best_rows_alone(c, monkeypatch):
