@@ -107,10 +107,10 @@ def judged(c, v, score=None):
 def told(c, v):
     """A verdict (weight.shown) as an answer says it: the first TOLD reviews it rests on, the
     most weighed, each with its words as a list says them (listed), so a key the weight key
-    does not rank has no word in an answer."""
-    rests = v["rests_on"]
-    return {**v, "rests_on": [*({**r, "content": listed(store.get(c, r["review"])["content"])}
-                                for r in rests[:TOLD]), *rests[TOLD:]]}
+    does not rank has no word in an answer; an ERC-8004 rating it rests on has none."""
+    quoted = [r["review"] for r in v["rests_on"] if "review" in r][:TOLD]
+    return {**v, "rests_on": [{**r, "content": listed(store.get(c, r["review"])["content"])}
+                              if r.get("review") in quoted else r for r in v["rests_on"]]}
 
 
 def behind(c, v, score=None):
@@ -571,21 +571,32 @@ def verdicts(c, version):
 
 def verdict_text(v):
     """A verdict (weight.shown) in words: its rank of 100 and how many weighed reviews of how many
-    comments it rests on, or none yet."""
-    n, cnt = len(v["rests_on"]), v["comment_cnt"]
+    comments it rests on, and weighed ERC-8004 ratings where any, or none yet."""
+    n = sum("review" in r for r in v["rests_on"])
+    chained, cnt = len(v["rests_on"]) - n, v["comment_cnt"]
     of = f"of {cnt} comment{'s' if cnt != 1 else ''}"
-    return (f"{v['rank']} of 100: {n} weighed review{'s' if n != 1 else ''} {of}" if "rank" in v
-            else f"none yet: no weighed review {of}")
+    return (f"{v['rank']} of 100: {n} weighed review{'s' if n != 1 else ''} {of}"
+            + (f", {chained} weighed ERC-8004 rating{'s' * (chained != 1)}" if chained else "")
+            if "rank" in v else f"none yet: no weighed review {of}")
+
+
+def erc8004_text(r):
+    """A thing's ERC-8004 ratings (weight.chain_ratings, as weight.shown says them) in words."""
+    return (f"{r['ratings']} rating{'s' * (r['ratings'] != 1)} by {r['addresses']}"
+            f" address{'es' * (r['addresses'] != 1)}, {r['weighed']} weighed; plain mean"
+            f" {round(100 * r['mean'])} of 100")
 
 
 def verdict_lines(v):
     """A verdict's lines in an answer, each after a line break: its line (verdict_text), naming
-    its thing by its id where it is a thing's, then one of each review whose words it says
-    (told): its rating, its reviewer's weight and its words, quoted."""
+    its thing by its id where it is a thing's, where one is published, then one of each review
+    whose words it says (told): its rating, its reviewer's weight and its words, quoted; then
+    its thing's ERC-8004 ratings where it has any (erc8004_text)."""
     on = f" on {v['thing']}" if "thing" in v else ""
-    return f"\nVerdict{on}: {verdict_text(v)}" + "".join(
+    return (f"\nVerdict{on}: {verdict_text(v)}" + "".join(
         f'\nRated {r["rating"]} by a reviewer weighed {r["weight"]} of 100: "{r["content"]}"'
-        for r in v["rests_on"] if "content" in r)
+        for r in v["rests_on"] if "content" in r) if "comment_cnt" in v else "") + (
+        f"\nERC-8004{on}: {erc8004_text(v['erc8004'])}" if "erc8004" in v else "")
 
 
 def showing(c, d):

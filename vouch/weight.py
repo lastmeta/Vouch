@@ -24,7 +24,8 @@ PROFILE = {  # the weight key's profile (kind 0): who controls it and what it co
              " proof cost something (a domain's own by NIP-05, a key that paid another builder),"
              " so a key no seed reaches weighs nothing. And a thing's verdict, as kind 30385's"
              " rank by its NIP-73 id: each key's newest rating of it averaged by that weight, none"
-             " till a weighed key rates it, a review on a topic counting for each thing its"
+             " till a weighed key rates it, one its address gave in ERC-8004's Reputation Registry"
+             " counting where it has no review of it, a review on a topic counting for each thing its"
              " version names by i; a topic naming none has its own, as kind 30384's rank by its"
              " address. From the events each day, no model.",
     "website": PUBLIC}
@@ -132,12 +133,14 @@ def about(c, e, topics):
 
 
 def verdicts(c, t):
-    """{kind: {d: its tags}} of each thing commented on in view, its verdict as NIP-85's
-    assertion (THING by its NIP-73 id, k its kind; a topic naming none, TOPIC by its address;
-    about): rank, 0 to 100, its ratings averaged by their keys' weight t, each key's newest rated
-    review of it, one run again too, where a key t weighs rated it, and comment_cnt its comments.
-    One whose d is longer than an address's holds (nostr.NAMED) has none."""
-    said, kinds, rated, topics = {}, {}, {}, {}
+    """{kind: {d: its tags}} of each thing commented on in view, or rated in ERC-8004 by a key t
+    weighs, its verdict as NIP-85's assertion (THING by its NIP-73 id, k its kind; a topic naming
+    none, TOPIC by its address; about): rank, 0 to 100, its ratings averaged by their keys' weight
+    t, each key's newest rated review of it, one run again too, where a key t weighs rated it, or
+    where it has none there its address's newest ERC-8004 rating of it (chained), and
+    comment_cnt its comments. One whose d is longer than an address's holds (nostr.NAMED) has
+    none."""
+    said, kinds, rated, topics, by_chain = {}, {}, {}, {}, {}
     for e in map(store.event, c.execute(
             "select * from events where id in (select event from tags where name in ('I', 'A'))"
             " and +kind = ? and hidden_by is null order by created_at, id", (store.COMMENT,))):
@@ -148,6 +151,14 @@ def verdicts(c, t):
             kinds[kind, at] = k or kinds.get((kind, at))
             if (r := used.rated(e)) is not None:
                 rated.setdefault((kind, at), {})[e["pubkey"]] = float(r)
+    keys = {a: k for k, v in t.items() if v for a in used.addresses(k)}
+    for at, address, *_, r in chained(c, keys):
+        if len(at.encode()) <= nostr.NAMED and keys[address] not in rated.get((THING, at), {}):
+            said.setdefault((THING, at), 0)
+            kinds[THING, at] = kinds.get((THING, at)) or nostr.external(at)[1]
+            by_chain.setdefault(at, {})[keys[address]] = r
+    for at, by in by_chain.items():
+        rated.setdefault((THING, at), {}).update(by)
     out = {THING: {}, TOPIC: {}}
     for (kind, at), n in said.items():
         w = {k: (t[k], r) for k, r in rated.get((kind, at), {}).items() if t.get(k)}
@@ -193,6 +204,38 @@ def publish(c, secret, now=None):
     return len(ranked), sum(map(len, judged.values())), len(made)
 
 
+def chained(c, addresses, at=None):
+    """[(thing, address, chain, agent, index, rating)] of each ERC-8004 rating (erc8004.rate) the
+    addresses gave, each address's newest of each agent (its greatest feedbackIndex), of the
+    thing at alone where it is named, in that order: what a weighed key's rating is (verdicts,
+    shown)."""
+    return c.execute(
+        "select a.id, r.client, r.chain, r.agent, max(r.n), r.rating from agents a join rated r"
+        " using (chain, agent) where r.client in (select value from json_each(?)) and r.rating"
+        " is not null" + (" and a.id = ?" if at else "") + " group by a.id, r.client, r.chain,"
+        " r.agent order by 1, 2, 3, 4", (json.dumps(sorted(addresses)), *([at] if at else []))
+    ).fetchall()
+
+
+def chain_ratings(c, at):
+    """A thing's ERC-8004 ratings by its NIP-73 id, as a reader is told them, None where it has
+    none: ratings, how many (erc8004.rate's, each starred and not revoked), addresses, by how
+    many clients, and mean, their plain mean, 0 to 1, as the registry's getSummary averages."""
+    n, clients, mean = c.execute(
+        "select count(*), count(distinct r.client), avg(r.rating) from agents a join rated r"
+        " using (chain, agent) where a.id = ? and r.rating is not null", (at,)).fetchone()
+    return {"ratings": n, "addresses": clients, "mean": round(mean, 3)} if n else None
+
+
+def addressed(c):
+    """{address: (key, rank)} of each Ethereum address of each key the weight key (KEY) ranks
+    above 0 now (USER): a rating ERC-8004 keeps by that address is that key's (used.addresses)."""
+    return {a: (r["d"], rank) for r in c.execute(
+        "select d, tags from events indexed by events_current where kind = ? and pubkey = ? and"
+        " d is not null and superseded_by is null and hidden_by is null", (USER, KEY))
+        if (rank := int(dict(json.loads(r["tags"])).get("rank", 0))) for a in used.addresses(r["d"])}
+
+
 def shown(c, kind, d):
     """A verdict as the weight key (KEY) last published it, kind THING by a NIP-73 id or TOPIC by
     a topic's address (d), for a reader: thing or address, its d; rank where it has one;
@@ -200,18 +243,28 @@ def shown(c, kind, d):
     rank averages (about, verdicts): each key's newest rated review of it dated by then, by a
     key the weight key ranks above 0 now (USER), its rating and that rank as weight, the most
     weighed first, those keys' reviews alone read whole, so another key's costs a seek of who
-    wrote it, not its words; none, unread, where it has no rank. None till one is published."""
+    wrote it, not its words; none, unread, where it has no rank. A weighed key's ERC-8004 rating
+    of a thing its rank averages, where it has no review there (verdicts), is in rests_on by its
+    agent, address and index (chained); and a thing's ERC-8004 ratings are said as erc8004
+    (chain_ratings), with weighed, how many of their addresses a ranked key's (addressed). None
+    till one is published, but a thing's ERC-8004 ratings alone: thing, rests_on and erc8004."""
+    ratings, theirs = chain_ratings(c, d) if kind == THING else None, []
+    if ratings:
+        keys = addressed(c)
+        theirs = chained(c, keys, d)
+        ratings["weighed"] = len({r[1] for r in theirs})
+    said_too = {"erc8004": ratings} if ratings else {}
     row = c.execute("select * from events indexed by events_current where kind = ? and pubkey = ?"
                     " and d = ? and superseded_by is null and hidden_by is null",
                     (kind, KEY, d)).fetchone()
     if not row:
-        return None
+        return {"thing": d, "rests_on": [], **said_too} if said_too else None
     e = store.event(row)
     said = {t[0]: t[1] for t in e["tags"] if len(t) > 1}
     out = {("thing" if kind == THING else "address"): d,
            **({"rank": int(said["rank"])} if "rank" in said else {}),
            "comment_cnt": int(said.get("comment_cnt", 0)), "created_at": e["created_at"],
-           "id": e["id"], "rests_on": []}
+           "id": e["id"], "rests_on": [], **said_too}
     if "rank" not in said:  # no weighed key rated it: its rank rests on no review
         return out
     if kind == THING:  # its own reviews, and those on each topic address whose version names it
@@ -240,6 +293,10 @@ def shown(c, kind, d):
         if (rating := used.rated(r)) is not None and (kind, d) in [
                 x[:2] for x in about(c, r, topics)]:
             newest[r["pubkey"]] = (r["id"], rating)
-    return {**out, "rests_on": sorted(
-        ({"review": id, "pubkey": k, "rating": rating, "weight": weighed[k]}
-         for k, (id, rating) in newest.items() if weighed.get(k)), key=lambda r: -r["weight"])}
+    rests = {k: {"review": id, "pubkey": k, "rating": rating, "weight": weighed[k]}
+             for k, (id, rating) in newest.items() if weighed.get(k)}
+    for _, address, chain_id, agent, n, r in theirs:  # a key's last, as verdicts takes it
+        if (k := keys[address][0]) not in newest:
+            rests[k] = {"agent": f"eip155:{chain_id}:{agent}", "address": address, "index": n,
+                        "pubkey": k, "rating": f"{r:g}", "weight": keys[address][1]}
+    return {**out, "rests_on": sorted(rests.values(), key=lambda r: -r["weight"])}

@@ -207,7 +207,8 @@ def calls(relay):
         on one scale for all three, by which the text's blocks go best first and none under half
         the best's is named. Each topic and listed thing has verdicts, as
         thing says a verdict (a topic's of each thing its version names, else its own; a listed
-        thing's of each of its ids), the first 2 of rests_on each with its words (content), as the
+        thing's of each of its ids, and one with erc8004 alone where it has those ratings), the
+        first 2 reviews of rests_on each with its words (content), as the
         text quotes them: a key Vouch's weight key does not rank has none. Asked by event:
         ask, its id, and answer, Vouch's reply event. Refused: neither text nor event, or over
         1024 different words."""
@@ -602,7 +603,12 @@ def calls(relay):
         reviewers' newest ratings averaged by their weight, none till a weighed reviewer rates
         it; comment_cnt; created_at, when it was weighed; id, the assertion's; and rests_on,
         each review that rank averages, its pubkey, rating and weight (its reviewer's rank, 1 to
-        100), the most weighed first. An answer holds at most
+        100), the most weighed first, and each ERC-8004 rating it averages, a weighed key's by
+        its address where it has no review here, its agent (eip155:chain:agentId), address and
+        index in place of review; and erc8004, where the thing's ERC-8004 agents were rated
+        (starred, not revoked): ratings, addresses, weighed (how many of those addresses a
+        weighed key's; the rest weigh nothing) and mean, their plain mean, 0 to 1, said too
+        where no verdict is published, with thing and rests_on alone. An answer holds at most
         500 reviews and 1 MiB of them; next, when more are left, is the cursor that reads on.
         Refused: an id that is no URL or purl."""
         try:

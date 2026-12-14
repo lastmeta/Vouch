@@ -5,8 +5,10 @@ the host asked again 30 days on; each such agent's feedback read whole each pass
 ratings of 0 to 1."""
 import base64
 import json
+import time
 
-from vouch import db, erc8004, gather
+from conftest import VOUCH, Who
+from vouch import db, erc8004, gather, kb, nip05, store, used, web, weight
 
 T = 1_800_000_000  # a now, fixed
 BASE = f"eip155:8453:{erc8004.IDENTITY}"
@@ -244,3 +246,88 @@ def test_a_store_from_before_has_the_tables_at_its_start(tmp_path):
     db.init(path)
     with db.connect(path) as conn:
         assert rows(conn) == []
+
+
+MCP = "https://weather.ai/mcp"  # agent 7's thing, as verified lists it
+
+
+def address(who):
+    """One of a key's two Ethereum addresses (used.addresses)."""
+    return min(used.addresses(who.pubkey))
+
+
+def seeded(c, *who, at):
+    """Each identity a seed, by its domain's NIP-05, so each weighs the same."""
+    for w in who:
+        assert store.accept(c, w.sign(0, json.dumps({"nip05": f"_@{w.name}.dev"}), [], at))[0]
+        nip05.keep(c, w.pubkey, f"{w.name}.dev", True, at)
+
+
+def rated_by(c, *feedback):
+    """Agent 7 verified as weather.ai's, MCP its thing, its feedback each (client, index, value,
+    tag1: starred where none is named), read."""
+    verified(c, 7)
+    erc8004.rate(c, T, Registry({(8453, 7): [(a, n, v, 0, (*tag, "starred")[0], "", False)
+                                             for a, n, v, *tag in feedback]}).call)
+
+
+def test_a_weighed_keys_erc8004_rating_counts_in_a_things_verdict_where_it_has_no_review_there(
+        c, ann, bob, carl):
+    """A rating ERC-8004 keeps by an address is the key's whose address it is (used.addresses):
+    a key the seeds reach has its newest there count in a thing's verdict as its review would,
+    where it has no rated review of the thing, which counts instead; any other address weighs
+    nothing. A thing so rated alone has a verdict of no comments."""
+    now = int(time.time())
+    rated_by(c, (address(bob), 1, 20), (address(bob), 2, 90),  # bob's newest counts
+             (address(ann), 1, 10), (address(carl), 1, 0))  # no seed reaches carl
+    seeded(c, ann, bob, at=now)
+    t = weight.weights(c)
+    assert set(t) == {ann.pubkey, bob.pubkey}
+    assert weight.verdicts(c, t)[weight.THING] == {
+        MCP: [["d", MCP], ["k", "web"], ["rank", "50"], ["comment_cnt", "0"]]}
+    own = used.review(ann.secret, MCP, "Forecast held.", "0.8", "weather", event=None,
+                      topic=None)[0]
+    assert store.accept(c, own)[0]  # ann's review counts in place of her rating there
+    assert weight.verdicts(c, t)[weight.THING] == {
+        MCP: [["d", MCP], ["k", "web"], ["rank", "85"], ["comment_cnt", "1"]]}
+
+
+def test_a_things_page_a_topics_read_and_an_asks_answer_say_its_erc8004_ratings(
+        c, ann, bob, carl, monkeypatch):
+    """A thing's ERC-8004 ratings are said where its verdict is, published or not: how many, by
+    how many addresses, how many of those a key the weight key ranks above 0 holds (weighed),
+    and their plain mean, 0 to 1; and its verdict rests on each weighed key's rating there that
+    counts (its agent, address and index in place of a review), an answer quoting reviews
+    alone."""
+    now, by = int(time.time()), Who("weight")  # used.review dates a review now
+    monkeypatch.setattr(weight, "KEY", by.pubkey)
+    rated_by(c, (address(bob), 1, 20), (address(bob), 2, 90), (address(ann), 1, 10),
+             (address(carl), 1, 0), (address(carl), 2, 99, "uptime"))  # a measure: no rating
+    seeded(c, ann, bob, at=now)
+    said = {"ratings": 4, "addresses": 3, "mean": 0.3}
+    assert kb.thing(c, MCP)["verdict"] == {"thing": MCP, "rests_on": [],
+                                           "erc8004": {**said, "weighed": 0}}
+    assert "verdict" not in kb.thing(c, "https://weather.ai/sse")
+    own = used.review(ann.secret, MCP, "Forecast held.", "0.8", "weather", event=None,
+                      topic=None)[0]
+    pad = carl.topic("weather", "Forecasts by MCP.", at=now, more=[["i", MCP], ["k", "web"]])
+    for e in (own, pad):
+        assert store.accept(c, e)[0]
+    weight.publish(c, by.secret, now + 10)
+    verdict = kb.thing(c, MCP)["verdict"]
+    assert verdict == {
+        "thing": MCP, "rank": 85, "comment_cnt": 1, "created_at": now + 10, "id": verdict["id"],
+        "rests_on": [{"review": own["id"], "pubkey": ann.pubkey, "rating": "0.8", "weight": 100},
+                     {"agent": "eip155:8453:7", "address": address(bob), "index": 2,
+                      "pubkey": bob.pubkey, "rating": "0.9", "weight": 100}],
+        "erc8004": {**said, "weighed": 2}}
+    assert kb.topic(c, "weather")["verdicts"] == [verdict]
+    lines = (f"\nVerdict on {MCP}: 85 of 100: 1 weighed review of 1 comment, 1 weighed ERC-8004"
+             f' rating\nRated 0.8 by a reviewer weighed 100 of 100: "Forecast held."\nERC-8004 on'
+             f" {MCP}: 4 ratings by 3 addresses, 2 weighed; plain mean 30 of 100")
+    ask = carl.ask("weather forecast")
+    assert store.accept(c, ask)[0]
+    assert lines in kb.answer(c, ask, VOUCH.secret)["content"]
+    page = web.topic_html("https://vouch.example", web.read_topic(c, "weather"))
+    assert (f"<dt>ERC-8004</dt><dd>{MCP}: 4 ratings by 3 addresses, 2 weighed; plain mean 30"
+            " of 100</dd>") in page

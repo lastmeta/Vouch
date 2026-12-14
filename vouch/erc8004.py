@@ -11,7 +11,8 @@ listed endpoints its file names there (agents). Only the registries the ERC depl
 on every mainnet count, on a chain Vouch reads (RPC): an agent anyone mints names any endpoint, so
 a registration naming another's counts for nothing. Each such agent's feedback in the Reputation
 Registry is read whole each pass, kept whole, each starred one a rating of 0 to 1 of its things by
-its client's address (rate)."""
+its client's address (rate), weighed by Vouch's rules as its key's where the address is a
+weighed key's, else nothing, and said where a thing's verdict is (weight.verdicts, weight.shown)."""
 import base64
 import binascii
 import json

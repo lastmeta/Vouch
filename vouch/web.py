@@ -106,10 +106,13 @@ def topic_html(base, found):
 
 
 def verdict(v):
-    """A verdict's line on a topic's page: a thing's named by its id."""
+    """A verdict's line on a topic's page, where one is published, then its thing's ERC-8004
+    ratings', where it has any: a thing's named by its id."""
     of = f"{v['thing']}: " if "thing" in v else ""
     return (f"<dt>Verdict</dt><dd>{esc(of + kb.verdict_text(v))}, weighed"
-            f" {day(v['created_at'])}</dd>")
+            f" {day(v['created_at'])}</dd>" if "comment_cnt" in v else "") + (
+        f"<dt>ERC-8004</dt><dd>{esc(of + kb.erc8004_text(v['erc8004']))}</dd>"
+        if "erc8004" in v else "")
 
 
 def missing(base, name):

@@ -129,7 +129,9 @@ its own assertion.
   profile saying what it computes. Read by a `REQ` for kind `30382` by that key, whose pubkey
   alone the server holds (`weight.KEY`).
 - **A thing's verdict** (`weight.verdicts`): each key's newest rated review of a thing (one run
-  again too), the ratings averaged by those keys' weight, as NIP-85's assertion of a NIP-73 id
+  again too), or where a key has none there its newest ERC-8004 rating of it by its address
+  (`used.addresses`, `weight.chained`; any other address weighs nothing), the ratings averaged by
+  those keys' weight, as NIP-85's assertion of a NIP-73 id
   by the same key in the same run (kind `30385`, `d` the id, `k` its kind, `rank` 0 to 100,
   `comment_cnt` its comments in view): no `rank` till a weighed key rates it, and one whose
   comments are all hidden said to have none. A review on a topic's version counts for each thing
@@ -139,7 +141,10 @@ its own assertion.
   kinds `30385` and `30384` by that key, and said as published by a thing's page (`verdict`), a
   topic's read and page and an ask's answer (`verdicts`: each thing's its shown version names,
   else its own; Asking), with the reviews its rank rests on, each weighed key's newest rated one
-  dated by then, those keys' reviews alone read whole (`weight.shown`).
+  dated by then, those keys' reviews alone read whole, and each weighed key's ERC-8004 rating it
+  averages (`weight.shown`); and with a thing's ERC-8004 ratings, said even where no verdict is
+  published: how many, by how many addresses, how many of those a weighed key's, and their plain
+  mean (`weight.chain_ratings`), so the farmed mean stands beside what Vouch weighs.
 - **Notifications**: what tags an identity by `p`, as Nostr clients notify one, its own events
   aside: a reply to it, a comment on its topic (a use report is one: the CLI's `used` tags by `p` the
   author of the version shown and of each builder's), a `+` of its, and Vouch's answer to an ask that
@@ -277,7 +282,7 @@ Vouch's relay answers each ask it receives:
    version names, else its own: its rank of 100 and how many weighed reviews of how many comments),
    each with the words of the two most weighed reviews it rests on (`kb.TOLD`), quoted as a list
    says them, so an agent reads why in the same call and a key the weight key does not rank has no
-   word in an answer; then how many identities report using it ("Use reports"). Beside the topics,
+   word in an answer, and a line of its thing's ERC-8004 ratings where it has any; then how many identities report using it ("Use reports"). Beside the topics,
    the listed things found, `kb.FOUND` at most, the best of each namespace alone (a bulk filler's
    thousands of near-same listings fill none), each its title, name and description as its
    listing says them, how many reviews it has, the id to read it by and review it by, and the
