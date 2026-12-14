@@ -266,7 +266,8 @@ Vouch's relay answers each ask it receives:
    own statistics; the three blocks are ranked as one, best first by the merged score of each's
    best (`kb.merged`: BM25F by the three indexes' term statistics as one), so an answer leads with
    what holds the ask's own words whichever index holds it, not with topics that share only the
-   words every listing holds. The answer ends asking for a report of one used, and saying how.
+   words every listing holds, and cut once by it (`kb.cut`): a thing scoring under half the
+   answer's best is not named, whatever its own index's best scored. The answer ends asking for a report of one used, and saying how.
 3. **Kept**: the ask, the answer, and each topic it served with its score, which the answer's
    thread shows.
 

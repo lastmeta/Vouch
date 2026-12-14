@@ -9,7 +9,7 @@ from urllib.error import HTTPError
 
 import pytest
 
-from conftest import Who
+from conftest import VOUCH, Who
 from vouch import admin, db, gather, kb, nostr, store
 
 T = 1_800_000_000  # a now, fixed
@@ -375,6 +375,28 @@ def test_an_answer_leads_with_what_holds_the_asks_own_words_whatever_its_index(c
     text = kb.answer_text(topics, listed, kb.by_reviews(c, ask, topics, listed))
     assert text.index("dev.pg/postgres") < text.index("Agent runtime")
     assert kb.answer_text([], listed).startswith(f"{len(listed)} thing")  # no topic: what is found leads
+
+
+def test_an_answer_names_only_what_scores_half_its_best_whatever_its_index(c):
+    """Only what answers (kb.cut), production's "a read-only Postgres MCP server" of 12-14: a
+    topic whose body holds every word of it but postgres (Claude Code's, Lit's) is the topics'
+    index's best, so cut against its own index alone it was named beside the listing holding them
+    all; the answer is cut once, at kb.RELEVANT of its best by the merged score, so it names the
+    listing alone."""
+    common = [remote(f"dev.filler{n}/agent", f"An MCP server an agent reads, number {n}.")
+              for n in range(40)]
+    pg = remote("dev.pg/postgres", "A read-only Postgres MCP server.", "Postgres")
+    gather.read(c, Source(page([*common, pg])), now=T)
+    body = " ".join(["An agent reads each MCP server it runs."] * 20)
+    runtime = Who("ann").topic("agent-runtime", body, "Agent runtime", "Where an agent runs")
+    assert store.accept(c, runtime)[0]
+    ask = "a read-only Postgres MCP server"
+    assert [t["topic"] for t in kb.match(c, ask)] == ["agent-runtime"]
+    topics, listed, reviewed = kb.answering(c, ask)
+    assert topics == [] and names(listed) == ["dev.pg/postgres"] and reviewed == []
+    assert store.accept(c, asking := Who("bob").ask(ask))[0]
+    text = kb.answer(c, asking, VOUCH.secret)["content"]
+    assert "dev.pg/postgres" in text and "Agent runtime" not in text
 
 
 def test_a_common_word_reads_its_best_rows_alone(c, monkeypatch):

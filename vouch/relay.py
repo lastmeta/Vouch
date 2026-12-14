@@ -289,14 +289,13 @@ class Relay:
 
     async def match(self, text):
         """(topics, listed, reviewed): the topics that answer an ask's text, the listed things
-        beside them and the things found by their reviews, as the store stands
-        (kb.match, kb.found, kb.by_reviews): by words, on a read of its own under no lock."""
+        beside them and the things found by their reviews, as the store stands (kb.answering):
+        by words, on a read of its own under no lock."""
         return await run_in_threadpool(self._match, text)
 
     def _match(self, text):
         with db.connect(self.path) as c:
-            topics, listed = kb.match(c, text), kb.found(c, text)
-            return topics, listed, kb.by_reviews(c, text, topics, listed)
+            return kb.answering(c, text)
 
     async def keep(self, text, topics):
         """An ask by text alone kept as the relay's own record (asked.keep), without who asked,

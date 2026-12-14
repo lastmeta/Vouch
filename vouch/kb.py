@@ -11,8 +11,8 @@ WIKI = store.WIKI  # NIP-54's article
 normalize = nostr.normalize  # a topic's d tag from its name
 COMMENT = store.COMMENT  # NIP-22's
 REACTION = store.REACTION  # NIP-25's
-RELEVANT = 0.5  # by words alone, a topic is named when its BM25 score is at least this share of
-# the best match's
+RELEVANT = 0.5  # by words alone, a thing is named when its BM25 score is at least this share of
+# the best match's: in its own index, then in the answer, by the merged score (cut)
 MOST = 10  # topics an answer names at most
 LISTED = 192  # characters of a title or a summary a list says: what NIP-54's client, wikistr,
 # lists of a summary (ArticleListItem.svelte)
@@ -287,6 +287,23 @@ def by_reviews(c, text, topics=(), listed=()):
                                                every, mean, all_df)} for r in out]
 
 
+def answering(c, text):
+    """(topics, listed, reviewed): what answers an ask, as its answer names it (match, found,
+    by_reviews, then cut)."""
+    topics, listed = match(c, text), found(c, text)
+    return cut(topics, listed, by_reviews(c, text, topics, listed))
+
+
+def cut(*blocks):
+    """Of an answer's blocks, the things scoring at least RELEVANT of the best's merged score,
+    whichever block holds it, as one ranked list is cut once (aggregated search's result
+    merging); each index cut against its own best alone named, for a read-only Postgres MCP
+    server, three topics and two reviews lacking "postgres" beside five listings holding it
+    (production, 12-14)."""
+    best = max((t["merged"] for b in blocks for t in b), default=0)
+    return tuple([t for t in b if t["merged"] >= RELEVANT * best] for b in blocks)
+
+
 def thing_by(c, r):
     """A review found by its root, as by_reviews says it."""
     e = store.get(c, r["id"])
@@ -459,11 +476,11 @@ def answer(c, ask, secret, now=None, topics=None, listed=None, reviewed=None):
     asker, then each named version's author, once each, so its maker hears the ask as Nostr
     notifies one (store.notified): topics and the listed things, as match and found gave them
     for the ask's content (the relay's, matched before it kept the ask), and the things found by
-    their reviews (by_reviews), or with none given those that match by words; kept with each topic's score (answer_of)."""
+    their reviews (by_reviews), all three given or none, then what answers its words
+    (answering); kept with each topic's score (answer_of)."""
     now = int(time.time()) if now is None else now
-    topics = match(c, ask["content"]) if topics is None else topics
-    listed = found(c, ask["content"]) if listed is None else listed
-    reviewed = by_reviews(c, ask["content"], topics, listed) if reviewed is None else reviewed
+    if topics is None:
+        topics, listed, reviewed = answering(c, ask["content"])
     made = nostr.sign(secret, 1, answer_text(topics, listed, reviewed), [
         ["e", ask["id"], "", "root", ask["pubkey"]],
         *(["p", p] for p in dict.fromkeys([ask["pubkey"], *(t["author"] for t in topics)])),
