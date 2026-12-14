@@ -90,6 +90,7 @@ def test_a_topic_written_asked_for_replied_to_reacted_to_and_commented_on(run, t
     assert comment["id"] == said["id"] and comment["kind"] == 1111 and "next" not in topic
     on = run("show", "fred-api", "--cursor", f"{first['id']}:{comment['id']}")[1]
     assert (on["versions"], on["comments"]) == ([last], [])  # read on: what comes after each
+    comment = run("show", said["id"])[1]["event"]  # whole by its thread
     assert ["A", f"30818:{bob['pubkey']}:fred-api"] in comment["tags"]
     assert ["K", "30818"] in comment["tags"] and ["e", forked["id"], "", bob["pubkey"]] \
         in comment["tags"]

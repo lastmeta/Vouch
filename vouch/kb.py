@@ -81,15 +81,17 @@ def card(v, score=None):
 
 
 def line(e):
-    """An event as a list of them says it (a search): its id, kind, author and date; a topic's
-    version its topic, title and summary, another event its content, each as a list says it
-    (listed). thread, or a version's topic, reads it whole."""
+    """An event as a list of them says it (a search, a thing's reviews): its id, kind, author and
+    date; a topic's version its topic, title and summary, another event its content, each as a
+    list says it (listed), and a review its rating (used.rated). thread, or a version's topic,
+    reads it whole."""
     d = nostr.tag(e, "d") or ""
     said = ({"topic": d, "title": listed(nostr.tag(e, "title") or d),
              "summary": listed(nostr.tag(e, "summary") or "")} if e["kind"] == WIKI
             else {"content": listed(e["content"])})
     return {"id": e["id"], "kind": e["kind"], "author": e["pubkey"],
-            "created_at": e["created_at"], **said}
+            "created_at": e["created_at"], **said,
+            **({} if (rating := used.rated(e)) is None else {"rating": rating})}
 
 
 def judged(c, v, score=None):
@@ -580,11 +582,11 @@ def thread(c, id, cursor="", most=math.inf):
 
 
 def rerun(c, comments):
-    """comments, each kept, as a reader sees them: its nevent (NIP-19, its id), the link a
-    topic's version cites it by (cli.quoted); one that ran another's review again
-    (used.held_by) with ran, that review's id and whether it held; a review others ran again
-    with ran_again, of the other keys whose newest review replying to it ran it, how many held
-    it and how many not."""
+    """comments, each kept, as a reader sees them: its line (line), thread reading it whole, and
+    its nevent (NIP-19, its id), the link a topic's version cites it by (cli.quoted); one that
+    ran another's review again (used.held_by) with ran, that review's id and whether it held; a
+    review others ran again with ran_again, of the other keys whose newest review replying to it
+    ran it, how many held it and how many not."""
     ids, to = [e["id"] for e in comments], [p for e in comments if (p := used.ran(e))]
     kept = {e["id"]: e for e in map(store.event, c.execute(
         "select * from events where kind = %d and hidden_by is null and id in (%s)"
@@ -604,7 +606,7 @@ def rerun(c, comments):
         if agree := [h for r in newest.get(e["id"], {}).values()
                      if (h := used.held_by(e, r)) is not None]:
             marks["ran_again"] = {"held": sum(agree), "not_held": len(agree) - sum(agree)}
-        out.append({**e, "nevent": nostr.nevent(e["id"]), **marks})
+        out.append({**line(e), "nevent": nostr.nevent(e["id"]), **marks})
     return out
 
 

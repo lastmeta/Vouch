@@ -378,7 +378,8 @@ def test_a_thing_is_read_by_where_it_lives_both_ways(api, ann, bob):
         assert api.api("publish", {"event": e})[0] == 200
     page = api.ok("thing", id="HTTPS://API.ElevenLabs.io:443/v1/text-to-speech#voices")
     assert page == api.api("thing", {"id": at})[1]
-    assert (page["thing"], page["reviews"]) == (at, [{**said, "nevent": nostr.nevent(said["id"])}])
+    assert (page["thing"], page["reviews"]) == (at, [{**kb.line(said), "nevent": nostr.nevent(
+        said["id"])}])
     assert [t["topic"] for t in page["topics"]] == ["elevenlabs"]
     assert api.ok("thing", id="pkg:NPM/left-pad") == {"thing": "pkg:npm/left-pad", "reviews": [],
                                                       "topics": [], "listed": []}
@@ -386,6 +387,27 @@ def test_a_thing_is_read_by_where_it_lives_both_ways(api, ann, bob):
         status, why = api.api("thing", {"id": name})
         assert status == 400 and why["error"].startswith("invalid: "), why
         assert api.tool("thing", id=name) == (why["error"], True)
+
+
+def test_a_things_page_and_a_topics_read_say_each_review_a_line(api, ann, bob):
+    """A thing's page and a topic's read say each review as a list says it (kb.line): its id,
+    kind, author, date, rating and its words' first 192 characters, with its nevent, never its
+    tags and sig, so the page an LLM reads before it picks stays short (the walk of 12-14: a
+    thing's 4 reviews were 5.3 KB); thread reads one whole."""
+    at = "https://api.elevenlabs.io/v1/text-to-speech"
+    assert api.api("publish", {"event": ann.topic("elevenlabs", "Voices.", more=[["i", at]])})[0] \
+        == 200
+    said = "Read 3 voices aloud, " + "each in 2 s. " * 40
+    for name, key, rating in ((at, "reviews", 0.8), ("elevenlabs", "comments", 0.6)):
+        made = api.ok("review", name=name, text=said, rating=rating, need="text to speech",
+                      cost="0.03 USD", nsec=bob.secret)
+        whole = api.ok("thread", id=made["id"])["event"]
+        page = api.ok("thing", id=at) if key == "reviews" else api.ok("topic", name=name)
+        assert page[key] == [{"id": made["id"], "kind": 1111, "author": bob.pubkey,
+                              "created_at": whole["created_at"], "content": said[:192] + "...",
+                              "rating": str(rating), "nevent": nostr.nevent(made["id"])}]
+        assert whole["content"] == said and len(json.dumps(page[key])) < 600 < len(
+            json.dumps(whole))
 
 
 def test_a_review_in_one_call_signed_by_the_nsec_given_or_one_made_and_answered_once_kept_nowhere(
@@ -402,9 +424,9 @@ def test_a_review_in_one_call_signed_by_the_nsec_given_or_one_made_and_answered_
     me = nostr.pubkey(nostr.secret(made["nsec"]))
     assert made == {"id": made["id"], "thing": at, "identity": me, "npub": nostr.npub(me),
                     "nsec": made["nsec"]} and made["nsec"].startswith("nsec1")
-    said = api.ok("thing", id=at)["reviews"][0]
-    assert (said["id"], said["pubkey"], said["content"]) == (made["id"], me,
-                                                            "0.44 credits a character")
+    assert api.ok("thing", id=at)["reviews"][0]["id"] == made["id"]
+    said = api.ok("thread", id=made["id"])["event"]
+    assert (said["pubkey"], said["content"]) == (me, "0.44 credits a character")
     assert said["tags"] == [["I", at], ["K", "web"], ["i", at], ["k", "web"], ["t", "used"],
                             ["rating", "0.8"], ["L", used.FOR], ["l", "text-to-speech", used.FOR],
                             ["cost", "0.03", "USD"], ["i", f"ethereum:8453:tx:{tx}"],

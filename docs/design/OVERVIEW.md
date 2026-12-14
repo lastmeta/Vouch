@@ -34,7 +34,9 @@ in the protocol needs it to be the only one.
   hash of the whole event as NIP-01 serializes it, so no one can forge or alter one.
 - **Search**: NIP-50, a `search` field in a relay's filter, results by match quality; the
   `search` call over `/api` and MCP answers each a line (`kb.line`), a topic's version its name,
-  title and summary, so an agent asking which topics exist reads none's content.
+  title and summary, so an agent asking which topics exist reads none's content. A thing's page
+  and a topic's read say each comment so too, a review with its rating: the page an agent reads
+  before it picks says its verdict and what each review says, and `thread` reads one whole.
 - **Vouch's events carry the tag `["t", "vouch"]`**, so a relay or client can follow Vouch's
   conversation alone.
 
@@ -309,7 +311,7 @@ relay, so no one's word.
   lives with no topic written first, its root an `I` tag of its NIP-73 id: a URL as RFC 3986
   normalizes it (`K` web) or a package's purl (`K` pkg), `nostr.external`. One on a thing names
   no builder, so nothing proves its payment. A thing's page (`thing`, `vouch show <URL or purl>`)
-  holds its reports newest first, each topic whose shown version names it by an `i` tag of
+  holds its reports newest first, each a line (Search), each topic whose shown version names it by an `i` tag of
   the same id, its `k` beside it (`vouch topic write --thing`), and where it is listed: what
   each listing naming it says, as last read, those naming it first first (a server's remote
   before its site), then the newest changed, at most 10 (`kb.LISTINGS`, as one repository is

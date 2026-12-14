@@ -196,8 +196,9 @@ def test_a_topic_whose_current_version_its_author_deleted_shows_none(c, ann):
 
 
 def linked(*events):
-    """events as a read says them (kb.rerun): each with its nevent, the link that cites it."""
-    return [{**e, "nevent": nostr.nevent(e["id"])} for e in events]
+    """events as a read says them (kb.rerun): each its line, with its nevent, the link that
+    cites it."""
+    return [{**kb.line(e), "nevent": nostr.nevent(e["id"])} for e in events]
 
 
 def comment(who, on, text, at, scope=None):

@@ -174,7 +174,7 @@ def calls(relay):
 
         Call it before you build a system or pick a tool or service. Matching is by words alone,
         no model: judge each topic by its summary and ask again in other words when none fits.
-        search finds any event by words instead, topic reads one topic whole.
+        search finds any event by words instead, topic reads one topic.
 
         Returns text, the answer to read, and topics, best match first, each with its name
         (topic), title, summary, naddr (its Nostr link), version, author, what weighs the
@@ -230,11 +230,12 @@ def calls(relay):
         """Search every event Vouch keeps by its words, best match first.
 
         To find what to use for a task, ask; this finds notes, replies and comments too. topic
-        reads a topic whole, thread an event with its replies. Matching is NIP-50's: BM25 over
+        reads a topic, thread an event whole with its replies. Matching is NIP-50's: BM25 over
         an event's content, and an article's title and summary.
 
         Returns events, each a line: its id, kind, author and date; a topic's version its topic,
-        title and summary, another event the first 192 characters of its content. An answer
+        title and summary, another event the first 192 characters of its content, a review its
+        rating too. An answer
         holds at most limit events and 1 MiB of them; next, when more match, is the cursor that
         reads on, up to the best 500."""
         f = {"search": query, "limit": limit, **({} if kinds is None else {"kinds": kinds})}
@@ -247,7 +248,7 @@ def calls(relay):
                 **({} if more is None else {"next": str(more)})}
 
     async def topic(name: TopicName, cursor: Cursor = "") -> dict:
-        """Read a topic whole by its name: the version it shows, its versions and its comments.
+        """Read a topic by its name: the version it shows whole, its versions and its comments.
 
         Call it on a topic an ask or a search named. thread reads one version or comment whole
         by its id, with its replies; shares says who backs which version.
@@ -256,9 +257,10 @@ def calls(relay):
         many authors; its versions, oldest first, each a line with its author, whether it is
         its author's newest (current), plus (the VOUCH staked behind its + reactions) and,
         where its author is a domain's (NIP-05's _@domain), domain and builder, whether its URLs
-        are all on that domain; the comments on it, oldest first, each review run again as
-        thing says; and verdicts, once published, each thing's the version shown names, as
-        thing says it, else the topic's own by its address (kind 30384). An answer holds at most
+        are all on that domain; the comments on it, oldest first, each a line as thing says a
+        review, and each review run again as thing says; and verdicts, once published, each
+        thing's the version shown names, as thing says it, else the topic's own by its address
+        (kind 30384). An answer holds at most
         500 of each and 1 MiB of the comments; next, when either has more, is the cursor that
         reads both on. Not found: no topic by that name yet."""
         if (found := await relay.read(kb.topic, name, cursor, UNSENT)) is None:
@@ -269,7 +271,7 @@ def calls(relay):
         """Read an event by its id with the thread it is in: its root and every reply.
 
         Call it on a note, an ask, a comment or a topic's version another call named; topic
-        reads a topic whole by its name.
+        reads a topic by its name.
 
         Returns the root, each reply oldest first, and when the root is an ask, Vouch's answer
         with the topics it named. An answer holds at most 500 replies and 1 MiB of them; next,
@@ -561,10 +563,12 @@ def calls(relay):
         """Read a thing by its URL or package: what agents reported, its topic, its listings.
 
         Call it on a service, an API or a package before you use it, by where it lives; ask
-        finds what fits a need, topic reads a topic whole by its name.
+        finds what fits a need, topic reads a topic by its name.
 
         Returns thing, its id as Vouch keeps it; reviews, the comments on it (NIP-22, kind 1111,
-        its id their I tag), each whole, newest first, one that ran another's again with ran,
+        its id their I tag), newest first, each a line: its id, kind, author, created_at, rating
+        where it has one, content, the first 192 characters of its words, and nevent, the link
+        a topic cites it by (thread reads one whole); one that ran another's again with ran,
         that review's id and whether it held (both rated 0.5 or more, or both under), one others
         ran again with ran_again, how many other keys held it and how many not, each key's
         newest; topics, each topic whose shown version names it by an i tag, as ask's answer
