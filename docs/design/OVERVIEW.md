@@ -205,7 +205,21 @@ Vouch's relay answers each ask it receives:
    kept apart so a topic's match reads none of the registry's rows and its scores move with the
    topics alone. Each of the ask's words reads its share of `kb.CANDIDATES` rows of that index,
    best impact first (champion lists, Manning et al., IIR 7.1.3), so an ask's cost holds whatever
-   the registry's size: 39 to 51 ms at its 90,503 (12-14, `scripts/ask-cost registry`).
+   the registry's size: 39 to 51 ms at its 90,503 (12-14, `scripts/ask-cost registry`). Both
+   indexes are written and read by one implementation (`postings.py`; the table prefix is its
+   parameter). A third is the reviews' (`anchors.py`), reviews being a thing's anchor text,
+   others' words for what it did (BM25F's anchor field, Robertson et al. 2004): one document a
+   review, a comment in view by a key the weight key ranks above 0, rooted on a thing (NIP-22's
+   `I`) or a topic's version (`A`), its need (`l` under `dev.vouchindex.for`, as words) the title
+   column and its words the content column, keyed by that root. A free key's review is in none:
+   its words fill no champion list. The store keeps it as events come: a review goes in as it is
+   kept, out as it is hidden (NIP-09), and all of a key's go in or out as the weight key's kind
+   `30382` assertion moves the key between rank 0 (or none) and above, whatever process signs it;
+   a store from before has it made at its start. An ask reads it after the listings
+   (`kb.by_reviews`, champion lists as the listings are), so a thing reviewed but named by no topic
+   or listing its words match is found by its reviews': the best review of each root, scoring at
+   least half the best's, `kb.FOUND` at most, leaving out each root the answer already names (a
+   topic, a listing's id, an id a named topic's version names by `i`).
 2. **Answer**: a kind `1` reply from Vouch's own key: for each matching topic, 10 at most
    (`kb.MOST`), its title, summary, the ask's words it lacks as Google's results say "Missing:"
    (the first 10, `kb.MISSING`, and how many more), so a topic that only shares a common word reads
@@ -225,7 +239,11 @@ Vouch's relay answers each ask it receives:
    the listed things found, `kb.FOUND` at most, the best of each namespace alone (a bulk filler's
    thousands of near-same listings fill none), each its title, name and description as its
    listing says them, how many reviews it has, the id to read it by and review it by, and the
-   verdict of each of its ids, as a topic's. The answer ends asking for a report of one used, and
+   verdict of each of its ids, as a topic's. After those, the things found by their weighed
+   reviews' words (`kb.by_reviews`), a line saying what they are (things whose weighed reviews
+   share your words, with no topic or listing above that does), each its title, the topic or id
+   to review it by, its verdicts as above and the review found, its rating, its reviewer's
+   weight and its words, unless a verdict line already quotes it. The answer ends asking for a report of one used, and
    saying how.
 3. **Kept**: the ask, the answer, and each topic it served with its score, which the answer's
    thread shows.
@@ -406,7 +424,8 @@ bounds (`limitation`) and a refusal says why by NIP-01's prefix.
 - **An ask** is a search, matched on a read of its own under no lock, no model run: the topics'
   index rows of the words it names, at most 1,024 (Words), a row a topic holding one, then a
   card of the best 10 (`kb.MOST`) alone, then of the listings' index `kb.CANDIDATES` rows its
-  words share, best impact first, and those listings' rows of its words. What bounds it is those
+  words share, best impact first, and those listings' rows of its words, then the same of the
+  reviews' index (`kb.by_reviews`), never every review. What bounds it is those
   words, the requests bucket (60 an
   address, one back a second) and the 10 HTTP calls an address has answered at once; it reads
   nothing its words do not name, and a version superseded or hidden costs it nothing.

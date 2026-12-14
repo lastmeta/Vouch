@@ -7,7 +7,7 @@ import sqlite3
 from contextlib import contextmanager
 from pathlib import Path
 
-from vouch import gather, nip05, store, used
+from vouch import anchors, gather, nip05, store, used
 
 SCHEMA = """
 create table if not exists events (     -- each event accepted, whole (NIP-01), never deleted
@@ -310,6 +310,36 @@ create table if not exists listing_totals (  -- one row: the listings indexed an
     content integer not null
 );
 insert into listing_totals select 0, 0, 0 where not exists (select 1 from listing_totals);
+-- the reviews' index (kb.reviewed), a review's words as anchor text for what it is on: one document
+-- a comment in view by a key the weight key ranks above 0 that is rooted on a thing (NIP-22's I)
+-- or a topic's version (A), kept as the listings' is (postings.py) and by anchors.py
+create table if not exists review_docs (  -- each review indexed, the words in each column
+    doc integer primary key,
+    id text not null unique,            -- the review's event
+    root text not null,                 -- what it is on: its I, else its A
+    title integer not null,             -- its need (used.FOR's l), as words
+    content integer not null            -- its words
+);
+create index if not exists review_docs_root on review_docs (root);
+create table if not exists review_terms (
+    term text not null,
+    doc integer not null,
+    col integer not null,               -- 0 its need, 1 its words
+    n integer not null,
+    impact real not null,
+    primary key (doc, col, term)
+) without rowid;
+create index if not exists review_terms_impact on review_terms (term, impact desc);
+create table if not exists review_df (  -- each term, the reviews holding it
+    term text primary key,
+    docs integer not null
+) without rowid;
+create table if not exists review_totals (  -- one row: the reviews indexed and all their words
+    docs integer not null,
+    title integer not null,
+    content integer not null
+);
+insert into review_totals select 0, 0, 0 where not exists (select 1 from review_totals);
 create table if not exists gather_read (  -- each source's next read: what changed since this, as
     source text primary key,              -- its API writes a time
     since text not null
@@ -364,8 +394,8 @@ def init(path: Path):
     before has what its rows now say filled first (store.upgrade), and the topics' rows and
     their index, and the index of their sentences, are made of the versions kept where they do
     not hold them (store.reshow, store.resentence), and the listings' index of the listings
-    (gather.reindex), the versions listings name their packages at of the pages they are read
-    from where they were not kept (gather.relist), and the domains profiles name of the
+    (gather.reindex), the reviews' index of the reviews by ranked keys (anchors.reindex), the
+    versions listings name their packages at of the pages they are read from where they were not kept (gather.relist), and the domains profiles name of the
     profiles, and the dates addresses are hidden to of the deletion requests, and the use
     reports' rows of the comments, where none were kept, and the order they were proved in (nip05.reclaim,
     store.rehide, used.reuse, used.reprove)."""
@@ -378,7 +408,8 @@ def init(path: Path):
             not c.execute("select 1 from pragma_table_info('listed') where name = 'version'").fetchone()
         store.upgrade(c)
         had = {name for (name,) in c.execute(
-            "select name from sqlite_master where name in ('nip05', 'hidden', 'trades', 'used', 'proved')")}
+            "select name from sqlite_master where name in ('nip05', 'hidden', 'trades', 'used',"
+            " 'proved', 'review_docs')")}
         c.executescript(SCHEMA)
         for gone in ("vectors", "unweighed"):  # the match by meaning, gone
             c.execute(f"drop table if exists {gone}")
@@ -388,6 +419,8 @@ def init(path: Path):
             c.execute("alter table listed add column version text")
             gather.relist(c)
         gather.reindex(c)
+        if "review_docs" not in had:  # a store from before the reviews' index
+            anchors.reindex(c)
         if "nip05" not in had:
             nip05.reclaim(c)
         if "hidden" not in had:

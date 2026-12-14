@@ -288,13 +288,15 @@ class Relay:
                 f" minute, and {last}: again in {math.ceil(wait)} s")
 
     async def match(self, text):
-        """(topics, listed): the topics that answer an ask's text and the listed things after them,
-        as the store stands (kb.match, kb.found): by words, on a read of its own under no lock."""
+        """(topics, listed, reviewed): the topics that answer an ask's text, the listed things
+        after them and the things found by their reviews after those, as the store stands
+        (kb.match, kb.found, kb.by_reviews): by words, on a read of its own under no lock."""
         return await run_in_threadpool(self._match, text)
 
     def _match(self, text):
         with db.connect(self.path) as c:
-            return kb.match(c, text), kb.found(c, text)
+            topics, listed = kb.match(c, text), kb.found(c, text)
+            return topics, listed, kb.by_reviews(c, text, topics, listed)
 
     async def keep(self, text, topics):
         """An ask by text alone kept as the relay's own record (asked.keep), without who asked,
@@ -435,7 +437,8 @@ class Relay:
                            f" {', '.join(map(str, sorted(KINDS)))}"), []
         if ask and (why := store.too_many(e["content"], "an ask")):
             return False, f"invalid: {why}", []
-        topics, listed = self._match(e["content"]) if ask else (None, None)  # before the lock
+        topics, listed, reviewed = self._match(e["content"]) if ask else (None, None, None)
+        # matched before the lock
         money = type(kind) is int and kind in ledger.KINDS and not nostr.problem(e)
         # its ledger's chain, read before the store is written: the reader keeps its deposits
         on = self.onchain() if money else ()
@@ -451,7 +454,8 @@ class Relay:
             shown = kept and store.in_view(c, e["id"])  # sent live as a REQ would give it
             made = [{k: e[k] for k in nostr.FIELDS}] if shown else []
             if shown and ask:
-                made.append(kb.answer(c, e, self.secret, topics=topics, listed=listed))
+                made.append(kb.answer(c, e, self.secret, topics=topics, listed=listed,
+                                       reviewed=reviewed))
         return ok, why, made
 
     async def publish(self, e):

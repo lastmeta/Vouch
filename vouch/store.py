@@ -9,7 +9,7 @@ import math
 import re
 import unicodedata
 
-from vouch import nip05, nostr, used
+from vouch import anchors, nip05, nostr, used
 
 MAX_LIMIT = 500  # events a filter returns at most
 MAX_TAGS = 2000  # tags an event holds at most, each one-letter one a row beside it (db.py,
@@ -69,7 +69,7 @@ def accept(c, e, refuse=None):
         return False, "invalid: a topic's d tag is its name normalized as NIP-54 says", False
     if why := used.problem(e):  # a review's fields, summed as written
         return False, f"invalid: {why}", False
-    newer = None
+    newer = before = None
     if d is not None:  # a version: its address's current one is an index's entry (db.py)
         now = c.execute(
             "select id, created_at from events indexed by events_current where kind = ? and"
@@ -80,6 +80,7 @@ def accept(c, e, refuse=None):
         elif now:
             c.execute("update events set superseded_by = ?, first = null where id = ?",
                       (e["id"], now["id"]))
+            before = now["id"]
     hidden = None if e["kind"] == 5 else c.execute(  # its author's request, kept before it,
         # that hides it: one naming it by e, or the one its address's row says, by its date
         "select r.id from events r join tags t on t.event = r.id where r.kind = 5 and"
@@ -103,6 +104,8 @@ def accept(c, e, refuse=None):
         sentenced(c, e, d)
     if e["kind"] == COMMENT and topic and used.parse(e) is not None:  # a use report
         used.kept(c, e, topic)
+    if not hidden and newer is None:  # in view and current: the reviews' index (anchors.kept)
+        anchors.kept(c, e, before)
     if e["kind"] == 5:
         hide(c, e)
     elif e["kind"] == 0 and newer is None:  # its author's current profile: the domain it names
@@ -320,6 +323,7 @@ def hide(c, request):
     if any(kind == 0 for kind, *_ in hidden):  # its profile: the domain it named
         nip05.claim(c, request["pubkey"])
     used.hidden(c, [id for kind, _, _, id in hidden if kind == COMMENT])  # use reports
+    anchors.hidden(c, [id for kind, _, _, id in hidden if kind == COMMENT])  # out of the index
     topics = [d for kind, d, *_ in hidden if kind == WIKI]  # by its own versions of each
     for d in set(topics):
         c.execute(f"update events indexed by events_current set first = ({FIRST}) where kind = ?"

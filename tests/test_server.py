@@ -953,3 +953,24 @@ def test_mcp_offers_no_stream_at_listen(vouch):
                       "params": {"notifications": {}, "_meta": meta}}) as r:
             assert (r.status_code, r.headers["content-type"]) == (404, "application/json")
             assert json.loads(r.read())["error"]["code"] == -32601  # JSON-RPC: method not found
+
+
+def test_an_ask_by_text_names_after_the_listed_things_those_its_weighed_reviews_found(
+        api, tmp_path, ann, monkeypatch):
+    """What reviews by a ranked key say of a thing no topic or listing names is found (kb.by_reviews):
+    by text, reviewed, and the text says it; none where no word is in common."""
+    from test_used import review
+    from vouch import weight
+    by, at, left = Who("weight"), int(time.time()) - 100, {"id": "pkg:npm/left-pad"}
+    monkeypatch.setattr(weight, "KEY", by.pubkey)
+    said = "Trims whitespace from csv exports without a single failure."
+    mine = review(ann, left, "0.9", at=at, text=said)
+    with db.connect(tmp_path / "events.db") as c:
+        for e in (by.sign(30382, "", [["d", ann.pubkey], ["rank", "80"]], at), mine):
+            assert store.accept(c, e)[0]
+    found = api.ok("ask", text="trims whitespace csv", keep=False)
+    assert found["topics"] == [] and found["listed"] == [] and [
+        (t["id"], t["review"]["id"]) for t in found["reviewed"]] == [(left["id"], mine["id"])]
+    assert f"Review it by its id pkg:npm/left-pad\nRated 0.9 by a reviewer weighed 80 of 100: " \
+        f'"{said}"' in found["text"]
+    assert api.ok("ask", text="unrelated zebra words", keep=False)["reviewed"] == []

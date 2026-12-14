@@ -184,7 +184,10 @@ def calls(relay):
         missing, the ask's words it lacks (the first 10), and missed, how many; and listed, the
         things the MCP registry lists that your words match, after the topics, best first, one a
         publisher, each with its source, name, title, description, id (to read it by, thing, and
-        review it by, used) and reviews, how many. Each topic and listed thing has verdicts, as
+        review it by, used) and reviews, how many; and reviewed, after those, the things whose
+        weighed reviews share your words though no topic or listing above does, each its kind
+        (topic or thing), topic or id (to read it by and review it by), title, and review, the
+        one found: its id, rating, its reviewer's weight and its words. Each topic and listed thing has verdicts, as
         thing says a verdict (a topic's of each thing its version names, else its own; a listed
         thing's of each of its ids), the first 2 of rests_on each with its words (content), as the
         text quotes them: a key Vouch's weight key does not rank has none. Asked by event:
@@ -195,11 +198,11 @@ def calls(relay):
                 raise Refused("ask: text, or event, your signed ask")
             if why := store.too_many(text, "an ask"):
                 raise Refused(f"invalid: {why}")
-            topics, listed = await relay.match(text)
+            topics, listed, reviewed = await relay.match(text)
             if keep:
                 await relay.keep(text, topics)
-            return {"ask": None, "answer": None, "text": kb.answer_text(topics, listed),
-                    "topics": topics, "listed": listed}
+            return {"ask": None, "answer": None, "text": kb.answer_text(topics, listed, reviewed),
+                    "topics": topics, "listed": listed, "reviewed": reviewed}
         if not keep:
             raise Refused("invalid: keep false is for text alone; a signed ask is an event, kept")
         if why := nostr.problem(event):
