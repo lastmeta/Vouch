@@ -5,7 +5,7 @@ import json
 import math
 import time
 
-from vouch import anchors, ledger, nip05, nostr, postings, store, used, weight
+from vouch import anchors, gather, ledger, nip05, nostr, postings, store, used, weight
 
 WIKI = store.WIKI  # NIP-54's article
 normalize = nostr.normalize  # a topic's d tag from its name
@@ -26,6 +26,8 @@ CANDIDATES = 1000  # rows of the listings' index an ask reads to find what to sc
 LISTINGS = 10  # listings a thing's page says at most, as an answer's topics: one repository a bulk
 # filler names is in thousands of the MCP registry's (3,599 on 12-14)
 TOLD = 2  # of each verdict an answer says, the reviews whose words it says, the most weighed
+PAID = ("price", "calls", "payers")  # what a listing of a thing paid for by x402 says beside
+# (gather.bazaar), said where it is
 
 
 ASK_REPORT = ("\n\nUsed one of these? Review it so the next agent knows what happened: the review"
@@ -217,7 +219,8 @@ def found(c, text):
     tf, held, docs, mean, df = postings.read(c, "listing", said, max(1, CANDIDATES // len(said)))
     listings = {r["doc"]: r for r in c.execute(
         "select doc, d.title as words_title, d.content as words_content, d.source, d.name,"
-        " s.title, s.description, l.id from listing_docs d join listings s using (source, name)"
+        " s.title, s.description, s.price, s.calls, s.payers, l.id from listing_docs d join"
+        " listings s using (source, name)"
         " join listed l using (source, name) where l.n = 0 and doc in (select value from"
         " json_each(?))", (held,))}
     ranked = postings.rank(tf, {d: {col: r[f"words_{col}"] for col in FIELDS}
@@ -226,13 +229,14 @@ def found(c, text):
     for score, d in ranked:
         if len(named) == FOUND or score < RELEVANT * ranked[0][0]:
             break
-        if (space := listings[d]["name"].partition("/")[0]) not in spaces:
+        if (space := gather.space(listings[d]["name"])[0]) not in spaces:
             spaces.add(space)
             named.append(listings[d])
     every, all_df = merged(c, said) if named else (0, {})
     return [{"source": r["source"], "name": r["name"],
              "title": r["title"] and listed(r["title"]),
              "description": listed(r["description"] or ""), "id": r["id"],
+             **{k: r[k] for k in PAID if r[k] is not None},
              "reviews": reviewed(c, r["source"], r["name"]), "verdicts": [
                  told(c, v) for (id,) in c.execute(
                      "select id from listed where source = ? and name = ? order by n",
@@ -372,15 +376,19 @@ def listed_lines(listed):
     """The lines of an answer saying its listed things (answer_text), none when it has none."""
     lines = []
     if listed:
-        lines.append(f"{len(listed)} thing{'s' * (len(listed) > 1)} the MCP registry lists"
+        lines.append(f"{len(listed)} thing{'s' * (len(listed) > 1)} listed"
                      f" share{'s' * (len(listed) == 1)} your words, with no topic yet, best match"
                      " first, one a publisher: judge by what each says of itself. Its id reads"
                      " it (thing) and reviews it (review).")
         for n, t in enumerate(listed, 1):
             reviews = (f"{t['reviews']} review{'s' * (t['reviews'] > 1)}" if t["reviews"]
                        else "Not yet reviewed")
-            name = f"{t['title']} ({t['name']})" if t["title"] else t["name"]
-            lines.append(f"\n{n}. {name}: {t['description']}\n{reviews}: its id {t['id']}"
+            name = t["title"] or t["name"]
+            name += f" ({t['name']})" if t["title"] and "://" not in t["name"] else ""  # a URL
+            # is said as its id is
+            paid = (f"\nPaid by x402: {t['price']} a call; {t.get('payers')} payers made"
+                    f" {t.get('calls')} calls in 30 days, by Coinbase's count" if "price" in t else "")
+            lines.append(f"\n{n}. {name}: {t['description']}{paid}\n{reviews}: its id {t['id']}"
                          + "".join(map(verdict_lines, t.get("verdicts", ()))))
     return lines
 
@@ -648,13 +656,14 @@ def thing(c, at, cursor="", most=math.inf):
         " e.d", (at, WIKI)).fetchall()
     listed = [dict(r) for r in c.execute(
         "select s.source, s.name, s.title, s.description, s.version, s.status, s.updated, g.at as"
-        " read, count(*) over () as count from listed l join listings s using (source, name) join"
+        " read, s.price, s.calls, s.payers, count(*) over () as count from listed l join listings s using (source, name) join"
         " gathered g on g.seq = s.page where l.id = ? order by l.n, s.updated desc, s.source,"
         " s.name limit ?", (at, LISTINGS))]
     count = listed[0]["count"] if listed else 0
     return {"thing": at, "reviews": rerun(c, reviews),
             "topics": [behind(c, store.get(c, r["id"])) for r in named],
-            "listed": [{k: v for k, v in r.items() if k != "count"} for r in listed],
+            "listed": [{k: v for k, v in r.items() if k != "count" and (k not in PAID or v is not
+                        None)} for r in listed],
             **({"listed_count": count} if count > len(listed) else {}),
             **({"verdict": said} if (said := weight.shown(c, weight.THING, at)) else {}),
             **({"next": last} if more else {})}

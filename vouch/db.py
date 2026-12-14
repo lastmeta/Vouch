@@ -266,9 +266,14 @@ create table if not exists listings (   -- each thing a source lists, as its new
     description text,
     version text,
     status text,                        -- the source's: the MCP registry's active, deprecated or
-                                        -- deleted; npm's deprecated, PyPI's yanked; not found
+                                        -- deleted; npm's deprecated, PyPI's yanked; not found;
+                                        -- the Bazaar's active, or unlisted (gather.bazaar)
     updated text,                       -- when the source last changed it, as it writes a time
     page integer not null references gathered(seq),  -- the answer it is read from
+    price text,                         -- what a call costs, of a resource paid by x402
+                                        -- (gather.price)
+    calls integer,                      -- the Bazaar's counts of its 30 days, at its newest read
+    payers integer,
     primary key (source, name)
 ) without rowid;
 create table if not exists listed (     -- each NIP-73 id a listing names (gather.ids), in order
@@ -406,6 +411,10 @@ def init(path: Path):
             c.execute("select 1 from pragma_table_info('uses') where name = 'paid'").fetchone()
         unversioned = bool(c.execute("select 1 from pragma_table_info('listed')").fetchone()) and \
             not c.execute("select 1 from pragma_table_info('listed') where name = 'version'").fetchone()
+        unpriced = bool(c.execute("select 1 from pragma_table_info('listings')").fetchone()) and \
+            not c.execute("select 1 from pragma_table_info('listings') where name = 'price'").fetchone()
+        for column in ("price text", "calls integer", "payers integer") if unpriced else ():
+            c.execute(f"alter table listings add column {column}")
         store.upgrade(c)
         had = {name for (name,) in c.execute(
             "select name from sqlite_master where name in ('nip05', 'hidden', 'trades', 'used',"

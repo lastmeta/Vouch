@@ -7,13 +7,17 @@ deleted ones with them). Each answer is kept whole as read (db.py, gathered), an
 listing derived from it: what it says, the NIP-73 ids it names (ids) and, while it is active, its
 words in the listings' index an ask reads (index, kb.found). Then what npm and PyPI say of each
 package version those name, and of each package reviewed that none names, each read once
-(packages). Run by `python -m vouch.admin gather`, never on an ask's path."""
+(packages). And x402's Bazaar, Coinbase's list of the resources agents pay for by x402
+(bazaar): read whole each time, its API listing by offset alone, each resource kept whole where
+more than the Bazaar's own stamps changed, its listing by its URL with its price and its calls and
+payers of 30 days. Run by `python -m vouch.admin gather`, never on an ask's path."""
+import gzip
 import json
 import time
 import urllib.request
 from datetime import datetime, timezone
 from urllib.error import HTTPError
-from urllib.parse import quote, urlencode
+from urllib.parse import quote, urlencode, urlsplit
 
 from packageurl import PackageURL
 
@@ -34,14 +38,33 @@ NPM, PYPI = "registry.npmjs.org", "pypi.org"
 READS = {"npm": NPM, "pypi": PYPI}  # a purl's type -> the registry its versions are read from
 NOT_FOUND = "not found"  # a package's status where its registry holds no such version (a 404)
 FAILS = 10  # package reads failing in a row that end a pass: a registry down or refusing
+BAZAAR = "api.cdp.coinbase.com"
+RESOURCES = f"https://{BAZAAR}/platform/v2/x402/discovery/resources"  # its list (Coinbase's API
+# reference, "List x402 resources": type, limit and offset its only parameters)
+SHELF = 1000  # resources a page: the API states no most, and answers 1,000 in a second (12-14)
+STAMPS = ("lastUpdated", "quality")  # what the Bazaar stamps on a resource as it is paid for,
+# not its builder's word: a resource is kept again only when the rest changed
+UNLISTED = "unlisted"  # a listing's status where the Bazaar's last whole read did not hold it
 
 
 def fetch(url):
-    """An answer's body as text, read whole."""
+    """An answer's body as text, read whole, asked for as gzip: the Bazaar's list is 179 MB as
+    JSON and 21 MB so (12-14), and the network here has a monthly cap."""
     asked = urllib.request.Request(url, headers={"Accept": "application/json",
+                                                 "Accept-Encoding": "gzip",
                                                  "User-Agent": "Vouch (vouchindex.dev)"})
     with urllib.request.urlopen(asked, timeout=TIMEOUT) as r:
-        return r.read().decode()
+        body = r.read()
+        return (gzip.decompress(body) if r.headers.get("Content-Encoding") == "gzip"
+                else body).decode()
+
+
+def space(name):
+    """(its namespace, the rest) of a listing's name: a registry's server's, before and after
+    its /; a URL's, its host and the URL past its scheme. The namespace says who publishes it."""
+    if "://" in name:
+        return urlsplit(name).hostname or "", name.partition("://")[2]
+    return name.partition("/")[::2]
 
 
 def ids(server):
@@ -84,7 +107,8 @@ def keep(c, url, body, now):
     for s in servers:
         server, meta = s["server"], s.get("_meta", {}).get(OFFICIAL, {})
         name = server["name"]
-        c.execute("insert or replace into listings values (?, ?, ?, ?, ?, ?, ?, ?)",
+        c.execute("insert or replace into listings (source, name, title, description, version,"
+                  " status, updated, page) values (?, ?, ?, ?, ?, ?, ?, ?)",
                   (REGISTRY, name, server.get("title"), server.get("description"),
                    server.get("version"), meta.get("status"), meta.get("updatedAt"), seq))
         lists(c, name, server)
@@ -98,16 +122,16 @@ def keep(c, url, body, now):
 
 def index(c, listings):
     """Listings, each (source, name, title, description), into the listings' index (db.py,
-    kb.found), their words read as a topic's are (FTS5's porter tokenizer): its name in its
-    namespace (what follows the /: the namespace says who publishes it, which an ask does not,
-    and io.github alone is in half the registry's names) and its title as a topic's title, its
-    description as its content. Written as the reviews' index is, by postings.write (which says
+    kb.found), their words read as a topic's are (FTS5's porter tokenizer): its name past its
+    namespace (space: the namespace says who publishes it, which an ask does not, and io.github
+    alone is in half the registry's names; a URL's host is in its words) and its title as a
+    topic's title, its description as its content. Written as the reviews' index is, by postings.write (which says
     how it is fast and what each row keeps)."""
     def docs():
         for source, name, title, description in listings:
             doc = c.execute("insert into listing_docs (source, name, title, content) values"
                             " (?, ?, 0, 0)", (source, name)).lastrowid
-            yield (doc, " ".join(filter(None, (name.partition("/")[2], title))), description or "")
+            yield (doc, " ".join(filter(None, (space(name)[1], title))), description or "")
     postings.write(c, "listing", docs())
 
 
@@ -255,3 +279,90 @@ def packages(c, fetch=fetch, now=None):
                   (at, source, name, named or version))
         c.commit()
     return done, missing
+
+
+def price(accepts):
+    """What a call costs as an x402 resource's first way to pay says it (its builder's first):
+    its amount in its asset's smallest unit as x402 writes it, up to it where its scheme is upto,
+    which charges by use, its asset by its name or else its address, on its network (CAIP-2),
+    and how many other ways it takes; None for none."""
+    ways = [a for a in accepts if isinstance(a, dict)] if isinstance(accepts, list) else []
+    if not ways:
+        return None
+    a, extra = ways[0], ways[0].get("extra")
+    asset = extra["name"] if isinstance(extra, dict) and isinstance(extra.get("name"), str) \
+        else a.get("asset")
+    others = len(ways) - 1
+    return (f"{'up to ' if a.get('scheme') == 'upto' else ''}"
+            f"{a.get('amount', a.get('maxAmountRequired'))} of {asset}'s smallest unit on"
+            f" {a.get('network')}" + (f", or {others} other way{'s' * (others > 1)}" if others
+                                      else ""))
+
+
+def counted(quality, key):
+    """A count the Bazaar's quality says, a whole number, else None."""
+    n = quality.get(key) if isinstance(quality, dict) else None
+    return n if isinstance(n, int) and not isinstance(n, bool) and n >= 0 else None
+
+
+def resource(c, url, item, now):
+    """A resource of the Bazaar's list read: kept whole, and its listing made again, where more
+    than its STAMPS changed since the one kept; else its listing's stamps and counts the newest
+    read's. Its listing's (source, name, title, description) to index, None where it is."""
+    name, quality = item["resource"], item.get("quality")
+    text = lambda v: v if isinstance(v, str) else None  # noqa: E731
+    builders = lambda r: {k: v for k, v in r.items() if k not in STAMPS}  # noqa: E731
+    stamps = (text(item.get("lastUpdated")), counted(quality, "l30DaysTotalCalls"),
+              counted(quality, "l30DaysUniquePayers"))
+    said = (BAZAAR, name, text(item.get("serviceName")), text(item.get("description")))
+    row = c.execute("select s.status, g.body from listings s join gathered g on g.seq = s.page"
+                    " where s.source = ? and s.name = ?", (BAZAAR, name)).fetchone()
+    if row and builders(json.loads(row["body"])) == builders(item):
+        c.execute("update listings set status = 'active', updated = ?, calls = ?, payers = ?"
+                  " where source = ? and name = ?", (*stamps, BAZAAR, name))
+        return None if row["status"] == "active" else said
+    seq = c.execute("insert into gathered (source, url, at, body) values (?, ?, ?, ?)",
+                    (BAZAAR, url, now, json.dumps(item, ensure_ascii=False,
+                                                  separators=(",", ":")))).lastrowid
+    c.execute("insert or replace into listings (source, name, title, description, version, status,"
+              " updated, page, price, calls, payers) values (?, ?, ?, ?, null, 'active', ?, ?, ?,"
+              " ?, ?)", (*said, stamps[0], seq, price(item.get("accepts")), *stamps[1:]))
+    c.execute("delete from listed where source = ? and name = ?", (BAZAAR, name))
+    try:
+        at = nostr.external(name)
+    except ValueError:
+        at = None
+    if at:
+        c.execute("insert into listed (id, source, name, n) values (?, ?, ?, 0)",
+                  (at[0], BAZAAR, name))
+    unindex(c, BAZAAR, name)
+    return said
+
+
+def bazaar(c, fetch=fetch, now=None):
+    """(pages, resources): x402's Bazaar read whole, by pages each at the offset the last ended
+    at, each committed as read (resource). Its API lists by offset alone, by no time a resource
+    changed, so each read is whole; after one, each listing it did not hold is UNLISTED, out of
+    the listings' index: the Bazaar lists what was paid for through Coinbase in 30 days."""
+    now = int(time.time()) if now is None else now
+    seen, pages, offset = set(), 0, 0
+    while True:
+        url = f"{RESOURCES}?{urlencode({'limit': SHELF, 'offset': offset})}"
+        body = json.loads(fetch(url))
+        items = [i for i in body["items"] if isinstance(i, dict)
+                 and isinstance(i.get("resource"), str)]
+        index(c, {r[1]: r for i in items if (r := resource(c, url, i, now))}.values())
+        seen.update(i["resource"] for i in items)
+        pages += 1
+        c.commit()
+        at = body["pagination"]
+        if not body["items"] or (offset := at["offset"] + len(body["items"])) >= at["total"]:
+            break
+    for (name,) in c.execute("select name from listings where source = ? and status = 'active'",
+                             (BAZAAR,)).fetchall():
+        if name not in seen:
+            c.execute("update listings set status = ? where source = ? and name = ?",
+                      (UNLISTED, BAZAAR, name))
+            unindex(c, BAZAAR, name)
+    c.commit()
+    return pages, len(seen)

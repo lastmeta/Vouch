@@ -192,9 +192,14 @@ normalized as NIP-54 says. Content is Djot, as NIP-54 sets.
   npm and PyPI are asked of each package version an active listing names, and of the latest of
   each package reviewed that none names when a review of it came since its last read (a review
   names no version), each version once, its answer kept whole and its listing derived:
-  description, version, deprecated or yanked, or not found (`gather.packages`). A thing's page
-  says each listing naming it (Use reports); an ask names the MCP registry's its words match,
-  beside its topics (Asking, 1 and 2).
+  description, version, deprecated or yanked, or not found (`gather.packages`). Then x402's
+  Bazaar, Coinbase's list of what agents pay for by x402 (`gather.bazaar`): its API lists by
+  offset alone, so it is read whole each day, 21 MB as gzip (12-14); a resource is kept whole
+  where more than the Bazaar's own stamps (when it was last paid for, its counts) changed, and
+  listed by its URL with its price and its calls and payers of 30 days as Coinbase counts them,
+  said as its count and ranked by none (one resource's 10,434 calls came from 10,432 payers); one
+  a whole read no longer holds is unlisted. A thing's page says each listing naming it (Use
+  reports); an ask names the listings its words match, beside its topics (Asking, 1 and 2).
 
 ## Asking
 
@@ -219,9 +224,10 @@ Vouch's relay answers each ask it receives:
    16 and first for 16. A wrong candidate costs its reader a summary to dismiss, a missed one the
    find, so the match keeps recall: half the words without the title's clause names 10 of the 37
    asks of something else but misses 6 of the 37 and 3 of the 20 concept asks, and a higher share
-   of the best's score misses more and names no fewer. The listings the MCP registry marks active
+   of the best's score misses more and names no fewer. The listings their sources mark active
    are matched the same way (`kb.found`) over an index of their own (`gather.index`: a listing's
-   name after its namespace and its title as a topic's title, its description as its content),
+   name after its namespace, a URL's host its namespace, and its title as a topic's title, its
+   description as its content),
    kept apart so a topic's match reads none of the registry's rows and its scores move with the
    topics alone. Each of the ask's words reads its share of `kb.CANDIDATES` rows of that index,
    best impact first (champion lists, Manning et al., IIR 7.1.3), so an ask's cost holds whatever

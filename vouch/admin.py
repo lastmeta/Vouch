@@ -206,7 +206,8 @@ def main(argv=None):
                    " VOUCH_CONTRACT names, by Vouch's key")
     sub.add_parser("gather", help="what the MCP registry lists, read into the store: changed"
                    " since the last read; then what npm and PyPI say of each package version its"
-                   " servers name, or a review names unlisted, not yet read")
+                   " servers name, or a review names unlisted, not yet read; then x402's Bazaar,"
+                   " whole")
     sub.add_parser("weigh", help="each reviewer's weight the seeds reach, and each thing's"
                    " verdict, as NIP-85's ranks by the weight key, VOUCH_KEY_WEIGHT, kept where"
                    " they changed")
@@ -228,8 +229,11 @@ def main(argv=None):
                 print(f"{gather.REGISTRY}: {pages} page{'s' * (pages != 1)} read, {servers}"
                       f" server{'s' * (servers != 1)} listed or changed", flush=True)
                 read, missing = gather.packages(c, gather.fetch)
-            print(f"npm and PyPI: {read} package version{'s' * (read != 1)} read, {missing} not"
-                  " found")
+                print(f"npm and PyPI: {read} package version{'s' * (read != 1)} read, {missing}"
+                      " not found", flush=True)
+                pages, resources = gather.bazaar(c, gather.fetch)
+            print(f"{gather.BAZAAR}: {pages} page{'s' * (pages != 1)} read, {resources}"
+                  f" resource{'s' * (resources != 1)} listed")
         elif args.command == "weigh":
             print(weigh(path))
         elif args.command == "listing":

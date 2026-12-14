@@ -272,12 +272,15 @@ def test_admin_gather_reads_the_registry_and_its_packages_into_the_store(tmp_pat
                                                                          capsys):
     monkeypatch.setenv("VOUCH_DB", str(tmp_path / "events.db"))
     registry, registries = Source(page([SPEECH, MOTION])), Registries({NPM_AT: NPM_DOC})
+    bazaar = Source(shelf([WEATHER, QUOTE]))
     monkeypatch.setattr(gather, "fetch", lambda url: (
-        registry if url.startswith(f"https://{gather.REGISTRY}/") else registries)(url))
+        registry if url.startswith(f"https://{gather.REGISTRY}/") else bazaar
+        if url.startswith(f"https://{gather.BAZAAR}/") else registries)(url))
     assert admin.main(["gather"]) == 0
     assert capsys.readouterr().out == (
         "registry.modelcontextprotocol.io: 1 page read, 2 servers listed or changed\n"
-        "npm and PyPI: 2 package versions read, 1 not found\n")
+        "npm and PyPI: 2 package versions read, 1 not found\n"
+        "api.cdp.coinbase.com: 1 page read, 2 resources listed\n")
 
 
 def test_a_store_from_before_listed_kept_versions_has_them_read_from_its_pages(tmp_path):
@@ -422,3 +425,171 @@ def test_a_store_from_before_the_listings_index_has_it_made_at_its_start(tmp_pat
     with db.connect(path) as c:
         assert names(kb.found(c, "air conditioner prices")) == ["ac.compare/air-conditioners"]
         assert c.execute("select docs from listing_totals").fetchone()[0] == 2
+
+
+BAZAAR = "https://api.cdp.coinbase.com/platform/v2/x402/discovery/resources?limit=1000"
+USDC = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"  # Base's
+PAYEE = "0x17cd53C04D707eF0Dd615EF56c633f02915a7905"
+
+
+def offered(resource, said, title=None, calls=12, payers=10, updated="2026-12-14T13:10:43.259Z",
+            accepts=None, **more):
+    """A resource as x402's Bazaar lists it (its shape read 12-14)."""
+    return {"accepts": accepts or [{
+        "amount": "50000", "asset": USDC, "extra": {"name": "USD Coin", "version": "2"},
+        "maxTimeoutSeconds": 300, "network": "eip155:8453", "payTo": PAYEE, "scheme": "exact"}],
+        "description": said, "extensions": {"bazaar": {"info": {"input": {
+            "method": "GET", "type": "http"}}}},
+        "lastUpdated": updated, "quality": {"l30DaysTotalCalls": calls,
+                                            "l30DaysUniquePayers": payers,
+                                            "lastCalledAt": "2026-12-14T12:03:05.116Z"},
+        "resource": resource, **({"serviceName": title} if title else {}), "type": "http",
+        "x402Version": 2, **more}
+
+
+def shelf(items, offset=0, total=None):
+    """A page of the Bazaar's list: its items and where it stands in the whole."""
+    return json.dumps({"items": items, "pagination": {
+        "limit": 1000, "offset": offset, "total": offset + len(items) if total is None else total},
+        "x402Version": 2})
+
+
+WEATHER = offered("https://X402.weather.example/current?units=metric", "Current weather for a"
+                  " city, as JSON.", title="Weather Now")
+QUOTE = offered("https://api.pay.example/x402/quote", "A price quote for a token swap.")
+TIME = offered("https://api.pay.example/x402/time", "The time now, for a price quote.")
+
+
+def test_the_bazaar_is_read_whole_each_resource_kept_whole_and_listed_by_its_url(c):
+    """Read as its API has a consumer read it (Coinbase's list of x402 resources): by pages, a
+    page's offset what the last one ended at; each resource's answer kept whole as read, its
+    listing by its URL derived from it, what it costs a call and its calls and payers of 30 days
+    as Coinbase counts them."""
+    first, second = shelf([WEATHER, QUOTE], total=3), shelf([TIME], offset=2)
+    source = Source(first, second)
+    assert gather.bazaar(c, source, now=T) == (2, 3)
+    assert source.asked == [BAZAAR + "&offset=0", BAZAAR + "&offset=2"]
+    assert [(r["source"], r["url"], r["at"], json.loads(r["body"])) for r in c.execute(
+        "select * from gathered order by seq")] == [
+        (gather.BAZAAR, source.asked[0], T, WEATHER), (gather.BAZAAR, source.asked[0], T, QUOTE),
+        (gather.BAZAAR, source.asked[1], T, TIME)]
+    weather = listings(c)[WEATHER["resource"]]
+    assert {k: weather[k] for k in ("source", "title", "description", "version", "status",
+                                    "updated", "price", "calls", "payers")} == {
+        "source": gather.BAZAAR, "title": "Weather Now",
+        "description": "Current weather for a city, as JSON.", "version": None,
+        "status": "active", "updated": "2026-12-14T13:10:43.259Z",
+        "price": "50000 of USD Coin's smallest unit on eip155:8453", "calls": 12, "payers": 10}
+    assert ids(c, WEATHER["resource"]) == ["https://x402.weather.example/current?units=metric"]
+
+
+def test_a_resource_is_kept_again_only_when_more_than_the_bazaars_stamps_changed(c):
+    """When it was last called and its counts change with each call: the listing says the newest
+    read's, and the resource is kept whole again only when what its builder says changed."""
+    gather.bazaar(c, Source(shelf([WEATHER])), now=T)
+    called = {**WEATHER, "lastUpdated": "2026-12-15T09:00:00Z", "quality": {
+        "l30DaysTotalCalls": 40, "l30DaysUniquePayers": 31, "lastCalledAt": "2026-12-15T09:00:00Z"}}
+    gather.bazaar(c, Source(shelf([called])), now=T + 86400)
+    assert c.execute("select count(*) from gathered").fetchone()[0] == 1
+    weather = listings(c)[WEATHER["resource"]]
+    assert (weather["updated"], weather["calls"], weather["payers"]) == (
+        "2026-12-15T09:00:00Z", 40, 31)
+    cheaper = {**called, "accepts": [{**WEATHER["accepts"][0], "amount": "20000"}]}
+    gather.bazaar(c, Source(shelf([cheaper])), now=T + 2 * 86400)
+    assert [json.loads(r[0]) for r in c.execute("select body from gathered order by seq")] == [
+        WEATHER, cheaper]
+    assert listings(c)[WEATHER["resource"]]["price"] == "20000 of USD Coin's smallest unit on" \
+        " eip155:8453"
+
+
+def test_a_price_says_its_first_way_to_pay_and_how_many_others(c):
+    """As the resource lists them, its builder's first; up to, where x402's upto scheme charges
+    by use; an asset without a name by its address."""
+    ways = [{**WEATHER["accepts"][0], "scheme": "upto", "amount": "1000"},
+            {"scheme": "exact", "amount": "1000", "network": "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp",
+             "asset": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", "payTo": "4syng"},
+            {**WEATHER["accepts"][0], "network": "eip155:137"}]
+    assert gather.price(ways) == "up to 1000 of USD Coin's smallest unit on eip155:8453, or 2" \
+        " other ways"
+    assert gather.price(ways[1:2]) == "1000 of EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v's" \
+        " smallest unit on solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp"
+    assert gather.price([{"scheme": "exact", "maxAmountRequired": "10", "network": "base",
+                          "asset": USDC, "payTo": PAYEE}]) == f"10 of {USDC}'s smallest unit on base"
+    assert gather.price([]) is None and gather.price("none") is None
+
+
+def test_a_resource_the_bazaar_lists_no_more_is_said_unlisted_and_found_no_more(c):
+    """The Bazaar lists what was paid through Coinbase in 30 days: one a whole read no longer
+    holds is unlisted, out of the listings' index, and listed again when a read holds it again."""
+    gather.bazaar(c, Source(shelf([WEATHER, QUOTE])), now=T)
+    assert names(kb.found(c, "weather for a city")) == [WEATHER["resource"]]
+    gather.bazaar(c, Source(shelf([QUOTE])), now=T + 86400)
+    assert listings(c)[WEATHER["resource"]]["status"] == "unlisted"
+    assert kb.found(c, "weather for a city") == []
+    gather.bazaar(c, Source(shelf([WEATHER, QUOTE])), now=T + 2 * 86400)
+    assert listings(c)[WEATHER["resource"]]["status"] == "active"
+    assert names(kb.found(c, "weather for a city")) == [WEATHER["resource"]]
+    assert c.execute("select count(*) from gathered").fetchone()[0] == 2
+
+
+def test_a_bazaar_read_cut_short_unlists_nothing(c):
+    gather.bazaar(c, Source(shelf([WEATHER, QUOTE])), now=T)
+    with pytest.raises(OSError):
+        gather.bazaar(c, Source(shelf([QUOTE], total=2), OSError("reset")), now=T + 86400)
+    c.rollback()
+    assert {r["status"] for r in listings(c).values()} == {"active"}
+
+
+def test_an_ask_names_a_paid_listing_by_its_price_and_payers_one_a_host(c):
+    """Of one host's resources the best alone, as of one namespace's servers, another host's
+    beside it; its price and Coinbase's count of its calls and payers said, which no server the
+    registry lists has."""
+    stock = offered("https://quotes.example/x402/stock", "A price quote for a stock.")
+    gather.read(c, Source(page([SPEECH])), now=T)
+    gather.bazaar(c, Source(shelf([WEATHER, QUOTE, TIME, stock])), now=T)
+    found = {f["name"]: f for f in kb.found(c, "a price quote")}
+    assert found.keys() == {QUOTE["resource"], stock["resource"]}
+    assert {k: found[QUOTE["resource"]][k] for k in ("source", "title", "id", "price", "calls",
+                                                     "payers")} == {
+        "source": gather.BAZAAR, "title": None, "id": QUOTE["resource"],
+        "price": "50000 of USD Coin's smallest unit on eip155:8453", "calls": 12, "payers": 10}
+    text = kb.answer_text([], kb.found(c, "weather for a city"))
+    assert ("1 thing listed shares your words, with no topic yet, best match first, one a"
+            " publisher: judge by what each says of itself.") in text
+    assert ("\n1. Weather Now: Current weather for a city, as JSON.\nPaid by x402: 50000 of USD"
+            " Coin's smallest unit on eip155:8453 a call; 10 payers made 12 calls in 30 days, by"
+            " Coinbase's count\nNot yet reviewed: its id"
+            " https://x402.weather.example/current?units=metric") in text
+    assert "price" not in kb.found(c, "air conditioner prices")[0]
+
+
+def test_a_store_from_before_listings_said_a_price_has_the_columns_at_its_start(tmp_path):
+    path = tmp_path / "events.db"
+    db.init(path)
+    with db.connect(path) as c:
+        for column in ("price", "calls", "payers"):
+            c.execute(f"alter table listings drop column {column}")
+    db.init(path)
+    with db.connect(path) as c:
+        gather.bazaar(c, Source(shelf([WEATHER])), now=T)
+        assert listings(c)[WEATHER["resource"]]["payers"] == 10
+
+
+def test_fetch_asks_for_gzip_and_reads_it(monkeypatch):
+    """The Bazaar's whole list is 179 MB as JSON and 21 MB as gzip (12-14)."""
+    import gzip
+
+    class Answer(io.BytesIO):
+        headers = {"Content-Encoding": "gzip"}
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    asked = []
+    monkeypatch.setattr(gather.urllib.request, "urlopen", lambda r, timeout: (
+        asked.append(r), Answer(gzip.compress(b'{"items": []}')))[1])
+    assert gather.fetch("https://x.example/") == '{"items": []}'
+    assert asked[0].get_header("Accept-encoding") == "gzip"

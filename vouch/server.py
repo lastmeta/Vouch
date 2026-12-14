@@ -196,9 +196,11 @@ def calls(relay):
         proved it on a chain and how many paid) and its open trials. Where a domain's identity
         wrote it: domain, and builder, whether its URLs are all on that domain. Asked by text:
         missing, the ask's words it lacks (the first 10), and missed, how many; and listed, the
-        things the MCP registry lists that your words match, beside the topics, best first, one a
-        publisher, each with its source, name, title, description, id (to read it by, thing, and
-        review it by, used) and reviews, how many; and reviewed, the things whose
+        things the MCP registry or x402's Bazaar lists that your words match, beside the topics,
+        best first, one a publisher, each with its source, name, title, description, id (to read
+        it by, thing, and review it by, used) and reviews, how many, and one paid for by x402 its
+        price, what a call costs, and calls and payers, Coinbase's count of 30 days; and
+        reviewed, the things whose
         weighed reviews share your words though no topic or listing here does, each its kind
         (topic or thing), topic or id (to read it by and review it by), title, and review, the
         one found: its id, rating, its reviewer's weight and its words. Each of the three has merged, its score
@@ -589,9 +591,10 @@ def calls(relay):
         ran again with ran_again, how many other keys held it and how many not, each key's
         newest; topics, each topic whose shown version names it by an i tag, as ask's answer
         gives a topic; and listed, what each listing naming it in a catalog Vouch reads (the MCP
-        registry, npm, PyPI) says: source, its name there, title, description, version, status
-        (deprecated, yanked, not found), updated (the source's time) and read (when Vouch read
-        it), those naming it first first, at most 10, listed_count when more do; and verdict,
+        registry, npm, PyPI, x402's Bazaar) says: source, its name there, title, description,
+        version, status (deprecated, yanked, not found, unlisted), updated (the source's time),
+        read (when Vouch read it) and, of one paid for by x402, price, calls and payers, those
+        naming it first first, at most 10, listed_count when more do; and verdict,
         once Vouch's weight key has published one (NIP-85 kind 30385): rank, 0 to 100, its
         reviewers' newest ratings averaged by their weight, none till a weighed reviewer rates
         it; comment_cnt; created_at, when it was weighed; id, the assertion's; and rests_on,
