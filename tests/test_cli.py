@@ -517,6 +517,36 @@ def test_a_thing_is_reviewed_by_where_it_lives_with_no_topic_written(run, keyfil
     assert [r["content"] for r in run("show", "pkg:npm/left-pad")[1]["reviews"]] == ["padded"]
 
 
+def test_a_review_is_run_again_by_its_id_in_place_of_the_thing(run, keyfile):
+    """used on a review's id signs a review replying to it (NIP-22): the review's root kept (its
+    I and K, or A, K and P), its parent the review (e its id and author, k 1111, p), so the
+    thing's page says it held; an id of no review is refused before anything is sent."""
+    keyfile.write_text(f"VOUCH_KEY_VOUCH={VOUCH.secret}\n")
+    code, first = run("--as", "bob", "used", "pkg:npm/left-pad", "padded", "--rating", "1",
+                      "--for", "pad")
+    bob = run("--as", "bob", "whoami")[1]["pubkey"]
+    code, again = run("--as", "carl", "used", first["id"], "padded it too, Node 22", "--rating",
+                      "0.9", "--for", "pad")
+    assert code == 0 and again["thing"] == "pkg:npm/left-pad"
+    tags = run("show", again["id"])[1]["event"]["tags"]
+    assert tags[:5] == [["I", "pkg:npm/left-pad"], ["K", "pkg"], ["e", first["id"], "", bob],
+                        ["k", "1111"], ["p", bob]]
+    assert tags[5:7] == [["t", "used"], ["rating", "0.9"]]
+    page = {r["id"]: r for r in run("show", "pkg:npm/left-pad")[1]["reviews"]}
+    assert page[again["id"]]["ran"] == {"review": first["id"], "held": True}
+    assert page[first["id"]]["ran_again"] == {"held": 1, "not_held": 0}
+    run("--as", "ann", "topic", "write", "Left pad", "--text", "Pads.")
+    code, on = run("--as", "bob", "used", "left-pad", "padded", "--rating", "1", "--for", "pad")
+    code, again = run("--as", "carl", "used", on["id"], "it did not", "--rating", "0", "--for",
+                      "pad")
+    assert code == 0 and again["topic"] == "left-pad"
+    tags = run("show", again["id"])[1]["event"]["tags"]
+    assert [t[0] for t in tags[:6]] == ["A", "K", "P", "e", "k", "p"] and tags[3][1] == on["id"]
+    ask = run("--as", "bob", "ask", "left pad")[1]["id"]
+    code, why = run("--as", "carl", "used", ask, "x", "--rating", "1", "--for", "pad")
+    assert code == 1 and "a review's id" in why
+
+
 def test_a_topic_names_the_thing_it_is_about_so_the_things_page_shows_it(run, keyfile):
     """topic write --thing names a thing the topic is about by where it lives, an i tag of its
     NIP-73 id normalized as a review's root is (nostr.external) and k its type, again for more:

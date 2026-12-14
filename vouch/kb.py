@@ -401,7 +401,7 @@ def topic(c, name, cursor="", most=math.inf):
                           "defer": nostr.marked(head, "defer"), **by(c, pubkey, site)}
                          for v, pubkey, head, site in lines],
             "versions_count": count, "authors": authors, "used": used.counts(c, d),
-            "trials": trials(c, d), "comments": comments,
+            "trials": trials(c, d), "comments": rerun(c, comments),
             **({"next": f"{lines_at}:{comments_at}"} if more_lines or more_comments else {})}
 
 
@@ -430,6 +430,37 @@ def thread(c, id, cursor="", most=math.inf):
             "vouch": answer_of(c, root_id), **({"next": last} if more else {})}
 
 
+def rerun(c, comments):
+    """comments, each kept, as a reader sees them (used.ran): one that ran another's review
+    again, a review by another key in view on the same root (its I, or its A), with ran, that
+    review's id and whether it held; a review others ran again with ran_again, of the other keys
+    whose newest review replying to it is on its root, how many held it and how many not."""
+    root = lambda e: (nostr.tag(e, "I"), nostr.tag(e, "A"))
+    ids, to = [e["id"] for e in comments], [p for e in comments if (p := used.ran(e))]
+    kept = {e["id"]: e for e in map(store.event, c.execute(
+        "select * from events where kind = %d and hidden_by is null and id in (%s)"
+        % (COMMENT, ",".join("?" * len(to))), to))}
+    newest = {}  # each review run again -> each key's newest review that ran it
+    for e in map(store.event, c.execute(
+            "select e.* from tags t join events e on e.id = t.event where t.name = 'e' and"
+            " t.value in (%s) and e.kind = %d and e.hidden_by is null order by e.created_at,"
+            " e.id" % (",".join("?" * len(ids)), COMMENT), ids)):
+        if on := used.ran(e):
+            newest.setdefault(on, {})[e["pubkey"]] = e
+    out = []
+    for e in comments:
+        rating, marks = used.rated(e), {}
+        if (was := kept.get(used.ran(e))) and was["pubkey"] != e["pubkey"] \
+                and root(was) == root(e) and (of := used.rated(was)) is not None:
+            marks["ran"] = {"review": was["id"], "held": used.held(of, rating)}
+        if rating is not None and (agree := [
+                used.held(rating, used.rated(r)) for by, r in newest.get(e["id"], {}).items()
+                if by != e["pubkey"] and root(r) == root(e)]):
+            marks["ran_again"] = {"held": sum(agree), "not_held": len(agree) - sum(agree)}
+        out.append({**e, **marks})
+    return out
+
+
 def thing(c, at, cursor="", most=math.inf):
     """A thing by its NIP-73 id (nostr.external): its reviews, the comments rooted on it, newest
     first, a page read as thread reads its replies (store.reviews), and next, the last one's id,
@@ -450,7 +481,7 @@ def thing(c, at, cursor="", most=math.inf):
         " gathered g on g.seq = s.page where l.id = ? order by l.n, s.updated desc, s.source,"
         " s.name limit ?", (at, LISTINGS))]
     count = listed[0]["count"] if listed else 0
-    return {"thing": at, "reviews": reviews,
+    return {"thing": at, "reviews": rerun(c, reviews),
             "topics": [behind(c, store.get(c, r["id"])) for r in named],
             "listed": [{k: v for k, v in r.items() if k != "count"} for r in listed],
             **({"listed_count": count} if count > len(listed) else {}),

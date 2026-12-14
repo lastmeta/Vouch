@@ -205,6 +205,61 @@ def test_a_review_holds_a_rating_its_need_and_its_cost_each_well_formed_or_is_re
     assert used.problem(bob.sign(1, "good", [["rating", "5"]])) is None  # a note is no review
 
 
+def review(who, root, rating, to=None, at=None, text="padded"):
+    """A review of a thing (I and K its root) or of a topic's version (A, K and P), as the CLI's
+    used signs one: rated, for a need; replying to another review (to: e, k 1111 and p, NIP-22's
+    parent) when it ran that one again."""
+    if "pubkey" in root:
+        where = nostr.address(root)
+        tags = [["A", where], ["K", "30818"], ["P", root["pubkey"]]]
+    else:
+        tags = [["I", root["id"]], ["K", "pkg"]]
+    tags += [["e", to["id"], "", to["pubkey"]], ["k", "1111"], ["p", to["pubkey"]]] if to else []
+    more = [["rating", rating]] if rating is not None else []
+    return who.sign(1111, text, [*tags, ["t", "used"], *more, ["L", used.FOR],
+                                 ["l", "pad", used.FOR]], at)
+
+
+def test_a_review_run_again_replies_to_it_and_holds_when_both_ratings_say_the_same_of_the_job(
+        c, ann, bob, carl, dave, erin):
+    """A review that ran another's again is its reply (NIP-22: e its id, k 1111, p its author) on
+    the same root, rated; it held when both say it did the job, 0.5 or more, or both say it
+    failed. A thing's page and a topic's read say of each such review the one it ran and whether
+    it held (ran), and of each review run again how many other keys held it and how many not,
+    each key's newest alone (ran_again). A reply unrated, on another root, by the review's own
+    author, or hidden (NIP-09), runs nothing again."""
+    left = {"id": "pkg:npm/left-pad"}
+    now = int(time.time()) - 100
+    first = review(bob, left, "0.9", at=now)
+    held = review(carl, left, "0.8", first, now + 1)
+    failed, then = review(dave, left, "0.2", first, now + 2), review(dave, left, "0.5", first, now + 3)
+    not_held = review(erin, left, "0.3", first, now + 4)
+    talk = review(carl, left, None, first, now + 5)  # a reply, no rating: talk
+    own = review(bob, left, "1", first, now + 6)  # its author's: no check
+    other = review(ann, {"id": "pkg:npm/right-pad"}, "1", first, now + 7)  # another thing's
+    gone = review(ann, left, "0", first, now + 8)
+    hide = ann.sign(5, "", [["e", gone["id"]]], now + 9)
+    for e in (first, held, failed, then, not_held, talk, own, other, gone, hide):
+        assert store.accept(c, e)[0], e
+    assert used.held("0.9", "0.5") and used.held("0", "0.49") and not used.held("0.5", "0.49")
+    page = {r["id"]: r for r in kb.thing(c, "pkg:npm/left-pad")["reviews"]}
+    assert page[first["id"]]["ran_again"] == {"held": 2, "not_held": 1}
+    assert page[held["id"]]["ran"] == {"review": first["id"], "held": True}
+    assert page[failed["id"]]["ran"] == {"review": first["id"], "held": False}
+    assert page[then["id"]]["ran"]["held"] and not page[not_held["id"]]["ran"]["held"]
+    assert [r for r in (talk, own) if "ran" in page[r["id"]]] == []
+    assert gone["id"] not in page and "ran_again" not in page[held["id"]]
+    assert "ran" not in kb.thing(c, "pkg:npm/right-pad")["reviews"][0]
+    edgar = ann.topic("sec-edgar", EDGAR)
+    on = review(bob, edgar, "1", at=now)
+    again = review(carl, edgar, "0", on, now + 1)
+    for e in (edgar, on, again):
+        assert store.accept(c, e)[0]
+    comments = {r["id"]: r for r in kb.topic(c, "sec-edgar")["comments"]}
+    assert comments[on["id"]]["ran_again"] == {"held": 0, "not_held": 1}
+    assert comments[again["id"]]["ran"] == {"review": on["id"], "held": False}
+
+
 def test_a_builders_version_names_the_addresses_it_is_paid_at_by_i_tags(ann):
     """NIP-73's Ethereum address, lowercase, the chain's id in it; at most ADDRESSES of a
     version, the first in its order."""
@@ -465,7 +520,8 @@ def test_an_answer_and_a_topics_read_count_use_and_an_answer_ends_asking_for_a_r
     for words in ('on its topic, or on the thing by where it lives', '["rating","0.8"]',
                   f'["l","send-email","{used.FOR}"]', '["cost","0.03","USD"]', "what happened",
                   "the check you made", '["i","ethereum:<chain id>:tx:<hash>"]',
-                  "vouch used TOPIC|ID TEXT --rating 0.8 --for NEED [--cost 0.03 USD]"):
+                  '["e","<its id>","","<its author>"], ["k","1111"]',
+                  "vouch used TOPIC|ID|REVIEW_ID TEXT --rating 0.8 --for NEED [--cost 0.03 USD]"):
         assert words in text, words
     w.put(report(bob, w.edgar, hash=tx(1), at=w.now - 4), report(dave, w.edgar, at=w.now - 3))
     w.prove()

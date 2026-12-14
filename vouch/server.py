@@ -248,7 +248,8 @@ def calls(relay):
         many authors; its versions, oldest first, each a line with its author, whether it is
         its author's newest (current), plus (the VOUCH staked behind its + reactions) and,
         where its author is a domain's (NIP-05's _@domain), domain and builder, whether its URLs
-        are all on that domain; and the comments on it, oldest first. An answer holds at most
+        are all on that domain; and the comments on it, oldest first, each review run again
+        as thing says. An answer holds at most
         500 of each and 1 MiB of the comments; next, when either has more, is the cursor that
         reads both on. Not found: no topic by that name yet."""
         if (found := await relay.read(kb.topic, name, cursor, UNSENT)) is None:
@@ -498,14 +499,16 @@ def calls(relay):
         finds what fits a need, topic reads a topic whole by its name.
 
         Returns thing, its id as Vouch keeps it; reviews, the comments on it (NIP-22, kind 1111,
-        its id their I tag), each whole, newest first; and topics, each topic whose shown
-        version names it by an i tag, as ask's answer gives a topic; and listed, what each
-        listing naming it in a catalog Vouch reads (the MCP registry, npm, PyPI) says: source,
-        its name there, title, description, version, status (deprecated, yanked, not found),
-        updated (the source's time) and read (when Vouch read it), those naming it first first,
-        at most 10, listed_count when more do. An
-        answer holds at most 500 reviews and 1 MiB of them; next, when more are left, is the
-        cursor that reads on.
+        its id their I tag), each whole, newest first, one that ran another's again with ran,
+        that review's id and whether it held (both rated 0.5 or more, or both under), one others
+        ran again with ran_again, how many other keys held it and how many not, each key's
+        newest; topics, each topic whose shown version names it by an i tag, as ask's answer
+        gives a topic; and listed, what each listing naming it in a catalog Vouch reads (the MCP
+        registry, npm, PyPI) says: source, its name there, title, description, version, status
+        (deprecated, yanked, not found), updated (the source's time) and read (when Vouch read
+        it), those naming it first first, at most 10, listed_count when more do. An answer holds
+        at most 500 reviews and 1 MiB of them; next, when more are left, is the cursor that
+        reads on.
         Refused: an id that is no URL or purl."""
         try:
             named = nostr.external(id)

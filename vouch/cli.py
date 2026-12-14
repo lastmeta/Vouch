@@ -296,12 +296,23 @@ def used(args):
     """A use report, a review: a comment tagged used, its rating, the need it was used for (a
     NIP-32 label), its cost when given (each the relay checks, usage.problem), and the
     transaction named by an i tag when one is given (NIP-73). On a thing named by where it lives,
-    its root its NIP-73 id (nostr.external), no topic written first; else on a topic, to the
-    author of the version shown and of each builder's."""
+    its root its NIP-73 id (nostr.external), no topic written first; on a review's id, running
+    that review again, a reply to it on its root (NIP-22), to its author; else on a topic, to
+    the author of the version shown and of each builder's."""
     _, secret = signer(args)
     tx = [["i", "ethereum:%d:tx:%s" % onchain(args.tx, "a transaction", TX, 64)]] if args.tx else []
     said = [["rating", args.rating], ["L", usage.FOR], ["l", kb.normalize(args.need), usage.FOR],
             *([["cost", *args.cost]] if args.cost else []), *tx]
+    if named(args.name):  # a review run again: a reply to it on its root, NIP-22's
+        was = event(args.name.removeprefix("nostr:"))
+        if usage.rated(was) is None:
+            raise Error(f"{args.name} is not a review's id: a thing's page or a topic's read"
+                        " gives each review's")
+        by = was["pubkey"]
+        tags = [t for t in was["tags"] if t[0] in ("A", "I", "K", "P")]
+        tags += [["e", was["id"], "", by], ["k", str(kb.COMMENT)], ["p", by], ["t", "used"], *said]
+        on = {"thing": at} if (at := nostr.tag(was, "I")) else {"topic": store.commented(was)}
+        return {"id": sent(secret, kb.COMMENT, args.text, tags)["id"], **on}
     if thing := lives(args.name):
         at, k = thing
         tags = [["I", at], ["K", k], ["i", at], ["k", k], ["t", "used"], *said]
@@ -316,10 +327,15 @@ def used(args):
     return {"id": sent(secret, kb.COMMENT, args.text, tags)["id"], "topic": read["topic"]}
 
 
+def named(text):
+    """Whether text names an event by its id: 64 hex characters, a note1 or an nevent1."""
+    return bool(nostr.HEX64.fullmatch(text)) or text.startswith(
+        ("note1", "nevent1", "nostr:note1", "nostr:nevent1"))
+
+
 def show(args):
     name = args.what
-    if nostr.HEX64.fullmatch(name) or name.startswith(("note1", "nevent1", "nostr:note1",
-                                                        "nostr:nevent1")):
+    if named(name):
         return post(url(), "thread", {"id": name.removeprefix("nostr:"), "cursor": args.cursor})
     if name.startswith(("naddr1", "nostr:naddr1")):
         name = nostr.decode(name)["identifier"]
@@ -573,7 +589,8 @@ def parser():
                          " names: how well it did, what for, what it cost, what happened (a"
                          " NIP-22 comment tagged used)")
     p.add_argument("name", help="the thing by where it lives, its URL or its package's purl"
-                   " (pkg:npm/left-pad), or a topic's name")
+                   " (pkg:npm/left-pad), a topic's name, or a review's id: you ran what it says"
+                   " again")
     p.add_argument("text", help="in plain English what happened, the check you made and under"
                    " what conditions")
     p.add_argument("--rating", required=True, help="how well it did the job, 0 to 1: 1 it did,"

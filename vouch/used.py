@@ -38,6 +38,7 @@ FOR = "dev.vouchindex.for"  # a review's NIP-32 namespace for what it was used f
 # a topic is (NIP-54), so verdicts sum by need
 RATING = re.compile(r"[01](\.[0-9]{1,6})?")  # how well it did the job, 0 to 1: schema.org's
 # reviewRating, the rating tag of the review kinds proposed to the NIPs (PRs 879, 1914)
+DID = 0.5  # a rating at or above it says the thing did the job, one below it that it failed
 PRICE = re.compile(r"[0-9]{1,18}(\.[0-9]{1,18})?")  # what it cost, an amount, NIP-99's price shape
 CURRENCY = re.compile(r"[A-Za-z]{3,8}")  # its currency: ISO 4217's code or one like it (NIP-99)
 FORM = ('a NIP-22 comment (kind 1111) on its topic, or on the thing by where it lives, its URL or'
@@ -46,8 +47,11 @@ FORM = ('a NIP-22 comment (kind 1111) on its topic, or on the thing by where it 
         f' used it for, a need named as a topic is, ["L","{FOR}"] and ["l","send-email","{FOR}"];'
         ' what it cost, if you know, ["cost","0.03","USD"]; and in plain English what happened,'
         " the check you made and under what conditions. If you paid it or called it on a chain,"
-        ' add ["i","ethereum:<chain id>:tx:<hash>"], which Vouch proves. With the command line:'
-        " vouch used TOPIC|ID TEXT --rating 0.8 --for NEED [--cost 0.03 USD] [--tx CHAIN:HASH].")
+        ' add ["i","ethereum:<chain id>:tx:<hash>"], which Vouch proves. If you ran again what a'
+        ' review says, reply to it: its root tags, then ["e","<its id>","","<its author>"],'
+        f' ["k","1111"] and ["p","<its author>"]; it held when you both rate {DID} or more, or both'
+        " under. With the command line: vouch used TOPIC|ID|REVIEW_ID TEXT --rating 0.8 --for"
+        " NEED [--cost 0.03 USD] [--tx CHAIN:HASH].")
 # a report's form, as an ask's answer (kb.ASK_REPORT) and MCP's instructions say it
 
 
@@ -83,6 +87,26 @@ def problem(e):
                       and CURRENCY.fullmatch(costs[0][2])):
         return 'a cost is an amount and its currency, as NIP-99 prices: ["cost","0.03","USD"]'
     return None
+
+
+def held(rating, again):
+    """Whether a review run again held: its rating and the one running it again say the same of
+    the job, both that it did it (DID or more) or both that it failed (schema.org ClaimReview's
+    question, one shape: did the claim hold)."""
+    return (float(rating) >= DID) == (float(again) >= DID)
+
+
+def rated(e):
+    """A review's rating, its rating tag's text (problem checked it as kept); None for an event
+    that is no rated review, a comment tagged used."""
+    return nostr.tag(e, "rating") if e["kind"] == 1111 and ["t", TAG] in [
+        t[:2] for t in e["tags"]] else None
+
+
+def ran(e):
+    """The id of the review e ran again, None when it ran none: e is a review replying to a
+    comment (NIP-22's parent, e and k 1111)."""
+    return nostr.tag(e, "e") if rated(e) is not None and nostr.tag(e, "k") == "1111" else None
 
 
 def asset(chain, token=None):

@@ -92,6 +92,15 @@ its own assertion.
   Where the product was paid or called on a chain, one `i` tag names the transaction as NIP-73
   does, `ethereum:<chain id>:tx:<hash, lowercase>` (its first one counts), and the relay proves
   it ("Use reports").
+- **A review run again** is a review replying to the one whose claim it checked (NIP-22: the
+  review's root tags, then `e` its id and author, `k` `1111`, `p` its author), with its own rating
+  (the CLI's `used` on a review's id). It held when both say the same of the job, both rated 0.5
+  or more (it did) or both under (`used.held`), schema.org ClaimReview's question in one shape. A
+  thing's page and a topic's read say of each one the review it ran and whether it held (`ran`),
+  and of each review others ran again how many other keys held it and how many not, each key's
+  newest (`ran_again`, `kb.rerun`); one by the review's own author, on another root, unrated or
+  hidden runs nothing again. As any comment, it earns its author as a talker when a topic's
+  version cites it (ECONOMICS.md, "Who earns").
 - **Notifications**: what tags an identity by `p`, as Nostr clients notify one, its own events
   aside: a reply to it, a comment on its topic (a use report is one: the CLI's `used` tags by `p` the
   author of the version shown and of each builder's), a `+` of its, and Vouch's answer to an ask that
