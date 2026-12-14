@@ -1,7 +1,7 @@
 # Vouch on its server (RUNBOOK.md), at /root/vouch with its .env: Caddy (HTTPS), the box's front for
 # every app (RUNBOOK.md, "The front") -> web (the relay, python -m vouch.server); backup, a backup
-# each day, and up.sh one before each deploy, as services.sh does on the dev box. Its data in
-# /shared/vouch, the dev box's path, so the relay's config is the same: the events and their backups. No contract is
+# each day, and up.sh one before each deploy; gather, the MCP registry read in each day; as
+# services.sh does on the dev box. Its data in /shared/vouch, the dev box's path, so the relay's config is the same: the events and their backups. No contract is
 # named, so its ledger is test VOUCH. Images are built on the box from the commit's source
 # (ship.sh), so this file names tags, not build contexts.
 name: vouch
@@ -63,6 +63,12 @@ services:
       # (relay.GROWTH), so 30 would fill the disk days before check-live's 80% says so; the history
       # is the dev box's (pull-backups.sh)
       VOUCH_KEEP: 3
+
+  gather:
+    <<: *web
+    # what the MCP registry lists read into the store at its start, whole the first time, then
+    # each day what changed (gather.py), as services.sh's vouch-gather
+    command: sh -c "while true; do python -m vouch.admin gather; sleep 86400; done"
 
 networks:
   front: {external: true}  # the box's, every app's, made by setup.sh

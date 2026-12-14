@@ -6,10 +6,11 @@
 # and on its exit, loaded at its start. vouch-web: a backup of the events, then Vouch's relay
 # (python -m vouch.server, on 127.0.0.1:8790, its events in /shared/vouch/events.db) on a loop that
 # starts it again within seconds when it dies, so every deploy (a restart) has a backup before it.
-# vouch-backup: a backup each day. vouch-publish, where a contract is named: the ledger as the last
-# day ended, published to it by Vouch's key at its start and 16 minutes after each UTC midnight
-# (ledger.day_end's 15 and one to spare). Stop any with that session alone: tmux kill-session -t
-# vouch-web.
+# vouch-backup: a backup each day. vouch-gather: what the MCP registry lists read into the store at
+# its start, whole the first time, then each day what changed (gather.py). vouch-publish, where a
+# contract is named: the ledger as the last day ended, published to it by Vouch's key at its start
+# and 16 minutes after each UTC midnight (ledger.day_end's 15 and one to spare). Stop any with that
+# session alone: tmux kill-session -t vouch-web.
 cd "$(dirname "$0")" || exit 1
 # Vouch.sol, which the ledger reads (chain.configured), its chain's RPC and the block it was
 # deployed in; none named, the ledger's VOUCH is test VOUCH
@@ -21,5 +22,6 @@ up vouch-chain "while true; do $HOME/.foundry/bin/anvil --port 8547 --mixed-mini
   --state /shared/vouch/chain.json --state-interval 30 -q; sleep 5; done"
 up vouch-web "$backup; while true; do $on .venv/bin/python -m vouch.server; sleep 5; done"
 up vouch-backup "while true; do sleep 86400; $backup; done"
+up vouch-gather "while true; do .venv/bin/python -m vouch.admin gather; sleep 86400; done"
 [ -z "$contract" ] || up vouch-publish "while true; do $on .venv/bin/python -m vouch.admin publish;
   sleep \$((86400 - (\$(date +%s) - 960) % 86400)); done"

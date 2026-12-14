@@ -52,7 +52,8 @@ keeps no issues list.
   answered with Vouch's key `VOUCH_KEY_VOUCH` (the environment's, else the key file's; the server
   never makes one, and refuses to start without it) and matched by words alone (no model), its ledger of test VOUCH unless services.sh names Vouch.sol (`contract`, `rpc` and
   `start`, its deploy block, at its top), whose deposits it then reads into the store; starts it
-  again if it dies, and backs up daily in `vouch-backup`. Where a contract is named, `vouch-publish`
+  again if it dies, backs up daily in `vouch-backup` and reads what the MCP registry lists daily
+  in `vouch-gather`. Where a contract is named, `vouch-publish`
   posts the ledger as the last UTC day ended to it by Vouch's key (`python -m vouch.admin publish`)
   at its start and daily at 00:16 UTC. A session already up is left alone. The old design's index,
   `/shared/vouch/vouch.db`, is kept as its record and never written. Deploy a code change: `tmux

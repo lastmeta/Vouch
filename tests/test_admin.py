@@ -295,10 +295,18 @@ def test_every_start_makes_a_backup_first(tmp_path):
     """vouch-web backs up, then serves and serves again when it dies; vouch-backup backs up after
     each day; with no contract named, the ledger is test VOUCH's and nothing is published."""
     run, started = services(tmp_path)
-    assert set(started) == {"vouch-chain", "vouch-web", "vouch-backup"}
+    assert set(started) == {"vouch-chain", "vouch-web", "vouch-backup", "vouch-gather"}
     backup, serve = "python -m vouch.admin backup", "python -m vouch.server"
     assert run(started["vouch-web"]) == [backup, serve, "sleep 5", serve, "sleep 5"]
     assert run(started["vouch-backup"]) == ["sleep 86400", backup, "sleep 86400"]
+
+
+def test_gather_reads_the_registry_at_its_start_and_each_day_after(tmp_path):
+    """vouch-gather reads what the MCP registry lists at once, its first read whole, then each day
+    what changed since."""
+    run, started = services(tmp_path)
+    gather = "python -m vouch.admin gather"
+    assert run(started["vouch-gather"]) == [gather, "sleep 86400", gather, "sleep 86400"]
 
 
 def test_vouchs_chain_keeps_its_state_and_starts_again_when_it_dies(tmp_path):
@@ -315,7 +323,8 @@ def test_where_a_contract_is_named_vouch_reads_it_and_publishes_at_each_start_an
     """The relay and the publisher read the contract services.sh names; vouch-publish publishes
     at its start, then 16 minutes after each UTC midnight, when the day before is settled."""
     run, started = services(tmp_path, "0xabc")
-    assert set(started) == {"vouch-chain", "vouch-web", "vouch-backup", "vouch-publish"}
+    assert set(started) == {"vouch-chain", "vouch-web", "vouch-backup", "vouch-gather",
+                            "vouch-publish"}
     assert run(started["vouch-web"])[1] == "python -m vouch.server on 0xabc"
     publish, wait = "python -m vouch.admin publish on 0xabc", "sleep 58560"  # T is 08:00 UTC
     assert run(started["vouch-publish"]) == [publish, wait, publish, wait]
