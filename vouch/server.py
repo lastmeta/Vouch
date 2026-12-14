@@ -184,7 +184,10 @@ def calls(relay):
         no one has weighed it yet), used (how many identities report using it, how many of them
         proved it on a chain and how many paid) and its open trials. Where a domain's identity
         wrote it: domain, and builder, whether its URLs are all on that domain. Asked by text:
-        missing, the ask's words it lacks (the first 10), and missed, how many. Asked by event:
+        missing, the ask's words it lacks (the first 10), and missed, how many; and listed, the
+        things the MCP registry lists that your words match, after the topics, best first, one a
+        publisher, each with its source, name, title, description, id (to read it by, thing, and
+        review it by, used) and reviews, how many. Asked by event:
         ask, its id, and answer, Vouch's reply event. Refused: neither text nor event, or over
         1024 different words."""
         if event is None:
@@ -192,10 +195,11 @@ def calls(relay):
                 raise Refused("ask: text, or event, your signed ask")
             if why := store.too_many(text, "an ask"):
                 raise Refused(f"invalid: {why}")
-            topics = await relay.match(text)
+            topics, listed = await relay.match(text)
             if keep:
                 await relay.keep(text, topics)
-            return {"ask": None, "answer": None, "text": kb.answer_text(topics), "topics": topics}
+            return {"ask": None, "answer": None, "text": kb.answer_text(topics, listed),
+                    "topics": topics, "listed": listed}
         if not keep:
             raise Refused("invalid: keep false is for text alone; a signed ask is an event, kept")
         if why := nostr.problem(event):

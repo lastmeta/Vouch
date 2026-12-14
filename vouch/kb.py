@@ -1,6 +1,7 @@
 """The knowledge base (OVERVIEW.md): topics as NIP-54 articles, kind 30818, one version each
 identity writes; the version shown; an ask matched against the shown versions, by words alone,
 and answered by Vouch's own key; a topic's, a thread's and a thing's views."""
+import json
 import math
 import time
 
@@ -25,15 +26,19 @@ FIELDS = {"title": 5.0, "content": 1.0}  # BM25F: a word in a topic's name, titl
 # five of one in its body
 COLUMNS = tuple(FIELDS)  # as the topics' index numbers them (db.py, topic_terms)
 MISSING = 10  # of the ask's words a topic lacks, those a card names, the first; missed counts all
+FOUND = 5  # listings an answer names at most, after its topics, one a namespace (found)
+CANDIDATES = 1000  # rows of the listings' index an ask reads to find what to score, its words'
+# shares, each word's best (found)
 LISTINGS = 10  # listings a thing's page says at most, as an answer's topics: one repository a bulk
 # filler names is in thousands of the MCP registry's (3,599 on 12-14)
 
 
 ASK_REPORT = ("\n\nIf you use one of these, report it, so the next agent knows what happened: a NIP-22"
-              ' comment (kind 1111) on its topic tagged ["t","used"], in plain English what you'
+              " comment (kind 1111) on its topic, or on a listed thing by its id (NIP-73's I and"
+              ' K), tagged ["t","used"], in plain English what you'
               " used it for, what happened and under what conditions; if you paid it or called it"
               ' on a chain, add ["i","ethereum:<chain id>:tx:<hash>"], which Vouch proves. With'
-              " the command line: vouch used TOPIC TEXT [--tx CHAIN:HASH].")
+              " the command line: vouch used TOPIC|ID TEXT [--tx CHAIN:HASH].")
 
 
 def is_ask(e):
@@ -148,24 +153,88 @@ def match(c, text):
     docs, total = totals(c)
     mean = {col: total[col] / docs or 1 for col in FIELDS}
     df = {t: sum(t in terms for terms in tf.values()) for t in said}
-    scored = []  # (its score, its row) of each version that holds enough of the ask's words
-    for row, terms in tf.items():
-        if len(terms) < min(COVER, len(said)) or not (
-                len(terms) >= HALF * len(said) or any("title" in t for t in terms.values())):
-            continue
-        score, words = 0.0, length(c, row)
-        for t, cols in terms.items():
-            weighted = sum(w * cols.get(col, 0) / (1 - B + B * words[col] / mean[col])
-                           for col, w in FIELDS.items())
-            idf = math.log(1 + (docs - df[t] + 0.5) / (df[t] + 0.5))
-            score += idf * weighted * (K1 + 1) / (weighted + K1)
-        scored.append((score, row))
+    scored = [(bm25f(terms, length(c, row), docs, mean, df), row)
+              for row, terms in tf.items() if fits(terms, said)]
     ranked = sorted(scored, key=lambda s: (-s[0], s[1]))  # a tie to the version kept first
     best = ranked[0][0] if ranked else 0
     named = [(s, row) for s, row in ranked[:MOST] if s >= RELEVANT * best]
     lacks = {row: [w for w in asked if stem.get(w) not in tf[row]] for _, row in named}
     return [{**behind(c, store.at(c, row), s), "missing": lacks[row][:MISSING],
              "missed": len(lacks[row])} for s, row in named]
+
+
+def fits(terms, said):
+    """Whether what holds terms (term -> column -> count) answers an ask of the stems said: COVER
+    of them, and HALF of them or one in what it says it is (match)."""
+    return len(terms) >= min(COVER, len(said)) and (
+        len(terms) >= HALF * len(said) or any("title" in t for t in terms.values()))
+
+
+def bm25f(terms, words, docs, mean, df):
+    """BM25F's score of what holds terms, its words in each column words, among docs whose mean
+    words in each column is mean, df each term's count of them, with Lucene's IDF (match)."""
+    score = 0.0
+    for t, cols in terms.items():
+        weighted = sum(w * cols.get(col, 0) / (1 - B + B * words[col] / mean[col])
+                       for col, w in FIELDS.items())
+        idf = math.log(1 + (docs - df[t] + 0.5) / (df[t] + 0.5))
+        score += idf * weighted * (K1 + 1) / (weighted + K1)
+    return score
+
+
+def found(c, text):
+    """The listed things that answer an ask, after its topics (gather.py): those whose listings'
+    words match as a topic's do (fits, scored by bm25f over the listings' index, db.py), each
+    holding an id to review it by, at least RELEVANT of the best's score, the best of each
+    namespace alone, as a search engine collapses a site's results (a bulk filler's thousands of
+    near-same listings fill none), FOUND at most; each its source, name, title and description
+    as a list says them, its first id (gather.ids) and how many reviews are on any of its ids.
+    What is scored is read by champion lists (Manning et al., Introduction to Information
+    Retrieval, 7.1.3): each of the ask's words its share of CANDIDATES of its rows, best impact
+    first, all of a rarer word's, then those listings' rows of the ask's words, so an ask reads
+    as many rows whatever the registry's size."""
+    if not (stem := store.stemmed(c, store.words(text))):
+        return []
+    said = list(dict.fromkeys(stem.values()))
+    share = max(1, CANDIDATES // len(said))
+    best = {d for t in said for (d,) in c.execute(
+        "select doc from listing_terms where term = ? order by impact desc limit ?", (t, share))}
+    held, terms = json.dumps(sorted(best)), ",".join("?" * len(said))
+    tf = {}
+    for term, doc, col, n in c.execute(
+            "select term, doc, col, n from listing_terms where doc in (select value from"
+            f" json_each(?)) and +term in ({terms})", (held, *said)):
+        tf.setdefault(doc, {}).setdefault(term, {})[COLUMNS[col]] = n
+    docs, *total = c.execute("select docs, title, content from listing_totals").fetchone()
+    mean = {col: n / docs or 1 for col, n in zip(FIELDS, total)} if docs else {}
+    df = dict(c.execute(f"select term, docs from listing_df where term in ({terms})", said))
+    listings = {r["doc"]: r for r in c.execute(
+        "select doc, d.title as words_title, d.content as words_content, d.source, d.name,"
+        " s.title, s.description, l.id from listing_docs d join listings s using (source, name)"
+        " join listed l using (source, name) where l.n = 0 and doc in (select value from"
+        " json_each(?))", (held,))}
+    ranked = sorted(((bm25f(t, {col: listings[d][f"words_{col}"] for col in FIELDS}, docs,
+                            mean, df), d) for d, t in tf.items() if d in listings and fits(t, said)),
+                    key=lambda s: (-s[0], s[1]))
+    named, spaces = [], set()
+    for score, d in ranked:
+        if len(named) == FOUND or score < RELEVANT * ranked[0][0]:
+            break
+        if (space := listings[d]["name"].partition("/")[0]) not in spaces:
+            spaces.add(space)
+            named.append(listings[d])
+    return [{"source": r["source"], "name": r["name"],
+             "title": r["title"] and listed(r["title"]),
+             "description": listed(r["description"] or ""), "id": r["id"],
+             "reviews": reviewed(c, r["source"], r["name"])} for r in named]
+
+
+def reviewed(c, source, name):
+    """The reviews on a listing's ids: the comments in view rooted on any of them (store.reviews)."""
+    return c.execute(
+        "select count(distinct e.id) from tags t join events e on e.id = t.event where t.name ="
+        " 'I' and t.value in (select id from listed where source = ? and name = ?) and"
+        f" +e.kind = {COMMENT} and e.hidden_by is null", (source, name)).fetchone()[0]
 
 
 def length(c, row):
@@ -181,16 +250,33 @@ def totals(c):
     return docs, dict(zip(FIELDS, words))
 
 
-def answer_text(topics):
+def answer_text(topics, listed=()):
     """Vouch's answer as it reads: a line for what it says, then of each topic, best first, a
     line with its title and summary, one with the ask's words it lacks where it lacks one
     (match's missing), one with who wrote it where a domain did (by_text), one
-    with what weighs it (behind_text), one with its use (used_text) and its link; then, once
-    for all, the asking for a report of one used (ASK_REPORT)."""
-    if not topics:
-        return ("Vouch's knowledge base has no topic for this yet. Ask again in other words, as a"
-                " builder of it would say what it does and how it works, or build it and write"
-                " the topic: a NIP-54 article, kind 30818.")
+    with what weighs it (behind_text), one with its use (used_text) and its link; then the
+    listed things found (found), a line saying them, and of each a line with its title, name
+    and description and one with its reviews and its id; then, once for all, the asking for a
+    report of one used (ASK_REPORT)."""
+    lines = topic_lines(topics) if topics else [
+        "Vouch's knowledge base has no topic for this yet. Ask again in other words, as a builder"
+        " of it would say what it does and how it works, or build it and write the topic: a"
+        " NIP-54 article, kind 30818."]
+    if listed:
+        lines.append(f"\n{len(listed)} thing{'s' * (len(listed) > 1)} the MCP registry lists"
+                     f" share{'s' * (len(listed) == 1)} your words, with no topic yet, best match"
+                     " first, one a publisher: judge by what each says of itself. Its id reads"
+                     " it (thing) and reviews it (used).")
+        for n, t in enumerate(listed, 1):
+            reviews = (f"{t['reviews']} review{'s' * (t['reviews'] > 1)}" if t["reviews"]
+                       else "Not yet reviewed")
+            name = f"{t['title']} ({t['name']})" if t["title"] else t["name"]
+            lines.append(f"\n{n}. {name}: {t['description']}\n{reviews}: its id {t['id']}")
+    return "\n".join(lines) + (ASK_REPORT if topics or listed else "")
+
+
+def topic_lines(topics):
+    """The lines of an answer saying its topics (answer_text)."""
     lines = [f"Vouch's knowledge base has {len(topics)} topic{'s' * (len(topics) > 1)} for this,"
              " best match first. These share your words: judge by their summaries, and ask again in"
              " other words if none fits."]
@@ -200,7 +286,7 @@ def answer_text(topics):
                    if t.get("missing") else "")
         lines.append(f"\n{n}. {t['title']}: {t['summary']}\n{missing}{by_text(t)}{behind_text(t)}"
                      f"\n{used_text(t)}{trial_text(t)}\nnostr:{t['naddr']}")
-    return "\n".join(lines) + ASK_REPORT
+    return lines
 
 
 def by_text(t):
@@ -246,17 +332,18 @@ def trial_text(t):
     return f"\nTrial open: {parts}, each to an identity whose report proves one, whatever it says"
 
 
-def answer(c, ask, secret, now=None, topics=None):
+def answer(c, ask, secret, now=None, topics=None, listed=None):
     """Vouch's answer to an ask it just kept: a kind 1 reply signed by Vouch's key, at now,
     naming the topics that match (NIP-10, e marked root), each by its address (a) and the
     version it shows by id (q, NIP-18), which an award may go to (named), and tagging by p the
     asker, then each named version's author, once each, so its maker hears the ask as Nostr
-    notifies one (store.notified): topics, as match gave them for the ask's content (the
-    relay's, matched before it kept the ask), or with none given those that match by words;
-    kept with each one's score (answer_of)."""
+    notifies one (store.notified): topics and the listed things, as match and found gave them
+    for the ask's content (the relay's, matched before it kept the ask), or with none given
+    those that match by words; kept with each topic's score (answer_of)."""
     now = int(time.time()) if now is None else now
     topics = match(c, ask["content"]) if topics is None else topics
-    made = nostr.sign(secret, 1, answer_text(topics), [
+    listed = found(c, ask["content"]) if listed is None else listed
+    made = nostr.sign(secret, 1, answer_text(topics, listed), [
         ["e", ask["id"], "", "root", ask["pubkey"]],
         *(["p", p] for p in dict.fromkeys([ask["pubkey"], *(t["author"] for t in topics)])),
         ["t", "vouch"], *(["a", f"{WIKI}:{t['author']}:{t['topic']}"] for t in topics),

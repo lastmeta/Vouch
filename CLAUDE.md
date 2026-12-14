@@ -19,14 +19,15 @@ keeps no issues list.
 - Code: `vouch/nostr.py` (NIP-01 ids, BIP-340 signing by coincurve, filters, NIP-19 names),
   `db.py` (the SQLite schema of what the store keeps, made or brought up to date at a start),
   `store.py` (events kept whole, versions superseded not dropped, NIP-09 hiding, NIP-50 search,
-  the version each topic shows), `kb.py` (topics, asks answered), `ledger.py` (VOUCH deposited, or test
+  the version each topic shows), `kb.py` (topics, asks answered, the listed things an ask's words match), `ledger.py` (VOUCH deposited, or test
   VOUCH: stakes, shares, bounties, trials, each day's split and withdrawals, from the events and
   the proofs the relay kept), `chain.py`
   (Vouch.sol over JSON-RPC: its deposits and trades read and kept, the root of what is owed,
   published by Vouch's key), `nip05.py` (a builder: the domain its profile names asked whether it is its),
   `used.py` (use reports: a payment's transaction proved on its chain, and the counts), `asked.py`
   (the asks by text alone kept, without who asked), `gather.py` (what the MCP registry lists, read
-  in by `python -m vouch.admin gather`, each answer kept whole), `web.py` (the topics' pages, `/topics`, the
+  in by `python -m vouch.admin gather`, each answer kept whole, the active listings indexed for an
+  ask), `web.py` (the topics' pages, `/topics`, the
   sitemap), `relay.py`
   (the WebSocket protocol), `server.py` (the app), `keys.py`, `cli.py`, `admin.py`. `sim/`: the incentives simulated by scripted identities; `nice .venv/bin/python -m
   sim.run` measures 20 seeds (five worlds each, about four minutes).

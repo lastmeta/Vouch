@@ -7,7 +7,7 @@ import sqlite3
 from contextlib import contextmanager
 from pathlib import Path
 
-from vouch import nip05, store, used
+from vouch import gather, nip05, store, used
 
 SCHEMA = """
 create table if not exists events (     -- each event accepted, whole (NIP-01), never deleted
@@ -277,6 +277,36 @@ create table if not exists listed (     -- each NIP-73 id a listing names (gathe
     primary key (id, source, name)
 ) without rowid;
 create index if not exists listed_by on listed (source, name);
+-- the listings' index (kb.found), of each listing its source says is active, as the topics' is of
+-- the versions they show, kept apart from it so the topics' match reads none of the registry's
+-- rows and its scores move with the topics alone (gather.index)
+create table if not exists listing_docs (  -- each listing indexed, the words in each column
+    doc integer primary key,
+    source text not null,
+    name text not null,
+    title integer not null,
+    content integer not null,
+    unique (source, name)
+);
+create table if not exists listing_terms (
+    term text not null,
+    doc integer not null,
+    col integer not null,               -- 0 its title (its name in its namespace, its title), 1
+    n integer not null,                 -- its description
+    impact real not null,               -- the row's share of a match's score as it went in: its
+    primary key (doc, col, term)        -- term's rows are read best first (kb.found)
+) without rowid;
+create index if not exists listing_terms_impact on listing_terms (term, impact desc);
+create table if not exists listing_df (  -- each term, the listings holding it (Lucene's docFreq)
+    term text primary key,
+    docs integer not null
+) without rowid;
+create table if not exists listing_totals (  -- one row: the listings indexed and all their words
+    docs integer not null,
+    title integer not null,
+    content integer not null
+);
+insert into listing_totals select 0, 0, 0 where not exists (select 1 from listing_totals);
 create table if not exists gather_read (  -- each source's next read: what changed since this, as
     source text primary key,              -- its API writes a time
     since text not null
@@ -330,7 +360,8 @@ def init(path: Path):
     never blocks the relay's writes nor they it; the mode is kept in the file. A store from
     before has what its rows now say filled first (store.upgrade), and the topics' rows and
     their index, and the index of their sentences, are made of the versions kept where they do
-    not hold them (store.reshow, store.resentence), and the domains profiles name of the
+    not hold them (store.reshow, store.resentence), and the listings' index of the listings
+    (gather.reindex), and the domains profiles name of the
     profiles, and the dates addresses are hidden to of the deletion requests, and the use
     reports' rows of the comments, where none were kept, and the order they were proved in (nip05.reclaim,
     store.rehide, used.reuse, used.reprove)."""
@@ -347,6 +378,7 @@ def init(path: Path):
             c.execute(f"drop table if exists {gone}")
         store.reshow(c)
         store.resentence(c)
+        gather.reindex(c)
         if "nip05" not in had:
             nip05.reclaim(c)
         if "hidden" not in had:

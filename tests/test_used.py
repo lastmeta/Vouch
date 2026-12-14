@@ -431,8 +431,8 @@ def test_an_answer_and_a_topics_read_count_use_and_an_answer_ends_asking_for_a_r
     text = said["answer"]["content"]
     assert "\nNo use reported yet\nnostr:" in text
     assert said["topics"][0]["used"] == {"reporting": 0, "proven": 0, "paid": 0, "crossed": 0}
-    assert text.rstrip().endswith("vouch used TOPIC TEXT [--tx CHAIN:HASH].")
-    for words in ('on its topic tagged ["t","used"]', "what happened",
+    assert text.rstrip().endswith("vouch used TOPIC|ID TEXT [--tx CHAIN:HASH].")
+    for words in ('on its topic, or on a listed thing by its id', "what happened",
                   '["i","ethereum:<chain id>:tx:<hash>"]'):
         assert words in text, words
     w.put(report(bob, w.edgar, hash=tx(1), at=w.now - 4), report(dave, w.edgar, at=w.now - 3))

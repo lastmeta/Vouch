@@ -15,9 +15,10 @@ from mcp.client.streamable_http import streamable_http_client
 from starlette.testclient import TestClient
 
 import conftest
-from vouch import db, kb, ledger, nip05, nostr, relay, server, store
+from vouch import db, gather, kb, ledger, nip05, nostr, relay, server, store
 from vouch.ledger import AWARD, BACK, BOUNTY, BUY, GRANT, STAKE, UNIT
 from conftest import VOUCH, Who
+from test_gather import SPEECH, T, Source, page
 
 NONE = {"reporting": 0, "proven": 0, "paid": 0, "crossed": 0}  # a topic no one reports using
 URL = "http://vouch.example"  # any host: Vouch guards nothing by it
@@ -246,6 +247,21 @@ def test_a_topic_published_then_asked_for_by_text_by_event_and_read(api, ann, bo
     assert topic["shown"]["version"] == fred["id"] and topic["shown"]["plus"] == 0
     assert api.api("topic", {"name": "FRED API"}) == (200, topic)
     assert [e["id"] for e in api.ok("search", query="unemployment")["events"]] == [fred["id"]]
+
+
+def test_an_ask_names_after_its_topics_the_listed_things_its_words_match(api, tmp_path, bob):
+    """What a catalog lists that no topic says is found (kb.found): by text, listed, and the text
+    names each after the topics with its id, to review it by; by event, Vouch's answer says it."""
+    with db.connect(tmp_path / "events.db") as c:
+        gather.read(c, Source(page([SPEECH])), now=T)
+    said = api.ok("ask", text="air conditioner prices", keep=False)
+    assert said["topics"] == [] and [f["name"] for f in said["listed"]] == [
+        "ac.compare/air-conditioners"]
+    assert ("\n1. compare.ac (ac.compare/air-conditioners): US air conditioners in stock, with dated"
+            " store prices.\nNot yet reviewed: its id https://compare.ac/api/mcp\n") in said["text"]
+    assert said["text"].endswith(kb.ASK_REPORT)
+    signed = api.ok("ask", event=bob.ask("air conditioner prices?"))
+    assert signed["text"] == said["text"]
 
 
 def test_a_search_answers_each_event_a_line(api, ann, bob):

@@ -133,7 +133,8 @@ normalized as NIP-54 says. Content is Djot, as NIP-54 sets.
   NIP-73 ids it names (its remotes' URLs, its packages' purls, its repository and its site), so a
   thing is known by what its builder said of it before anyone reviews it. It is read each day,
   whole the first time, then what changed (services.sh's vouch-gather, compose's gather). A
-  thing's page says each listing naming it (Use reports); an ask showing them is planned.
+  thing's page says each listing naming it (Use reports); an ask names those its words match,
+  after its topics (Asking, 1 and 2).
 
 ## Asking
 
@@ -158,7 +159,13 @@ Vouch's relay answers each ask it receives:
    16 and first for 16. A wrong candidate costs its reader a summary to dismiss, a missed one the
    find, so the match keeps recall: half the words without the title's clause names 10 of the 37
    asks of something else but misses 6 of the 37 and 3 of the 20 concept asks, and a higher share
-   of the best's score misses more and names no fewer.
+   of the best's score misses more and names no fewer. The listings the MCP registry marks active
+   are matched the same way (`kb.found`) over an index of their own (`gather.index`: a listing's
+   name after its namespace and its title as a topic's title, its description as its content),
+   kept apart so a topic's match reads none of the registry's rows and its scores move with the
+   topics alone. Each of the ask's words reads its share of `kb.CANDIDATES` rows of that index,
+   best impact first (champion lists, Manning et al., IIR 7.1.3), so an ask's cost holds whatever
+   the registry's size: 39 to 51 ms at its 90,503 (12-14, `scripts/ask-cost registry`).
 2. **Answer**: a kind `1` reply from Vouch's own key: for each matching topic, 10 at most
    (`kb.MOST`), its title, summary, the ask's words it lacks as Google's results say "Missing:"
    (the first 10, `kb.MISSING`, and how many more), so a topic that only shares a common word reads
@@ -171,7 +178,10 @@ Vouch's relay answers each ask it receives:
    topic by its address (`a`) and the version it shows by id (`q`, NIP-18's quote), a version an
    award may then go to, and tag by `p` the asker and each such version's author, once each
    (Notifications). Each topic's lines end with how many identities report using it ("Use
-   reports"), and the answer ends asking for a report of one used, and saying how.
+   reports"). After the topics, the listed things found, `kb.FOUND` at most, the best of each
+   namespace alone (a bulk filler's thousands of near-same listings fill none), each its title,
+   name and description as its listing says them, how many reviews it has and the id to read it
+   by and review it by. The answer ends asking for a report of one used, and saying how.
 3. **Kept**: the ask, the answer, and each topic it served with its score, which the answer's
    thread shows.
 
@@ -347,7 +357,9 @@ bounds (`limitation`) and a refusal says why by NIP-01's prefix.
   a WebSocket it is making something for.
 - **An ask** is a search, matched on a read of its own under no lock, no model run: the topics'
   index rows of the words it names, at most 1,024 (Words), a row a topic holding one, then a
-  card of the best 10 (`kb.MOST`) alone. What bounds it is those words, the requests bucket (60 an
+  card of the best 10 (`kb.MOST`) alone, then of the listings' index `kb.CANDIDATES` rows its
+  words share, best impact first, and those listings' rows of its words. What bounds it is those
+  words, the requests bucket (60 an
   address, one back a second) and the 10 HTTP calls an address has answered at once; it reads
   nothing its words do not name, and a version superseded or hidden costs it nothing.
 - **Versions**: which version a topic shows is a row, set again as an event that can change it
