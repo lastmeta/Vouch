@@ -10,9 +10,11 @@ package version those name, and of each package reviewed that none names, each r
 (packages). And x402's Bazaar, Coinbase's list of the resources agents pay for by x402
 (bazaar): read whole once a day, its API listing by offset alone, each resource kept whole where
 more than the Bazaar's own stamps changed, its listing by its URL with its price and its calls and
-payers of 30 days. Run by `python -m vouch.admin gather`, never on an ask's path."""
+payers of 30 days, its ways to pay read when a review of it names a payment (paid_at). Run by
+`python -m vouch.admin gather`, never on an ask's path."""
 import gzip
 import json
+import re
 import time
 import urllib.request
 from datetime import datetime, timezone
@@ -47,6 +49,11 @@ STAMPS = ("lastUpdated", "quality")  # what the Bazaar stamps on a resource as i
 UNLISTED = "unlisted"  # a listing's status where the Bazaar's last whole read did not hold it
 DAY = 86400  # seconds from a whole read of the Bazaar's start in which a gather reads it not: each
 # ship starts gather again, and each read is 21 MB on a network with a monthly cap (12-14)
+V1 = {"base": 8453, "base-sepolia": 84532, "avalanche": 43114, "avalanche-fuji": 43113,
+      "polygon": 137, "polygon-amoy": 80002, "sei": 1329, "sei-testnet": 1328, "iotex": 4689,
+      "peaq": 3338}  # x402 v1's EVM networks by name, each its chain id (x402's
+# EvmNetworkToChainId); v2 names one as CAIP-2 does, eip155:<chain id>
+HEX40 = re.compile(r"0x[0-9a-fA-F]{40}")  # an EVM address, as x402 writes a payTo and an asset
 
 
 def fetch(url):
@@ -299,6 +306,33 @@ def price(accepts):
             f"{a.get('amount', a.get('maxAmountRequired'))} of {asset}'s smallest unit on"
             f" {a.get('network')}" + (f", or {others} other way{'s' * (others > 1)}" if others
                                       else ""))
+
+
+def chain_of(network):
+    """The chain id of the EVM network an x402 way to pay names: CAIP-2's eip155:<id> or x402
+    v1's name (V1); None for one of no EVM chain."""
+    if not isinstance(network, str):
+        return None
+    space, _, ref = network.partition(":")
+    return V1.get(network) or (int(ref) if space == "eip155" and ref.isascii() and ref.isdigit()
+                               and len(ref) <= 18 else None)
+
+
+def paid_at(c, at, chain):
+    """{payTo: {the tokens that pay it}} of each way to pay on a chain that the Bazaar's resources
+    naming a thing by its NIP-73 id say, as last kept (resource): x402's payTo and asset, each
+    an address, lowercase, its network that chain (chain_of)."""
+    out = {}
+    for (body,) in c.execute("select g.body from listed l join listings s using (source, name)"
+                             " join gathered g on g.seq = s.page where l.id = ? and l.source = ?",
+                             (at, BAZAAR)):
+        ways = json.loads(body).get("accepts")
+        for a in ways if isinstance(ways, list) else ():
+            payee, token = (a.get(k) if isinstance(a, dict) else None for k in ("payTo", "asset"))
+            if isinstance(a, dict) and chain_of(a.get("network")) == chain and all(
+                    isinstance(x, str) and HEX40.fullmatch(x) for x in (payee, token)):
+                out.setdefault(payee.lower(), set()).add(token.lower())
+    return out
 
 
 def counted(quality, key):

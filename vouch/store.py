@@ -102,8 +102,8 @@ def accept(c, e, refuse=None):
               (cur.lastrowid, title, text))
     if e["kind"] == WIKI:
         sentenced(c, e, d)
-    if e["kind"] == COMMENT and topic and used.parse(e) is not None:  # a use report
-        used.kept(c, e, topic)
+    if e["kind"] == COMMENT and (on := topic or used.thing(e)) and used.parse(e) is not None:
+        used.kept(c, e, on)  # a use report, on a topic or a thing
     if not hidden and newer is None:  # in view and current: the reviews' index (anchors.kept)
         anchors.kept(c, e, before)
     if e["kind"] == 5:

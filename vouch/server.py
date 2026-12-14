@@ -349,15 +349,15 @@ def calls(relay):
     async def proof(id: EventId) -> dict:
         """Check whether a use report is proven by its transaction on a chain.
 
-        A use report is a comment (kind 1111) tagged used on a topic; one that names a payment's
-        or a call's transaction (an i tag, NIP-73) is proven by that chain. Call it after
+        A use report is a comment (kind 1111) tagged used on a topic or a thing; one that names
+        a payment's or a call's transaction (an i tag, NIP-73) is proven by that chain. Call it after
         publishing one.
 
         Returns proof: claim, it names no transaction; waiting, its transaction not asked of its
         chain yet (rpc, whether Vouch has an RPC for that chain; tries, how many times it was
         asked); proven, the transaction succeeded and was the reporter's to an address the
-        topic's builder names (builder, whose); or not, it was not that. With it the report's
-        topic, identity, chain, tx, and the asset and amount paid. Each transaction proves one
+        topic's builder names (builder, whose), or a thing's x402 listing (builder null); or
+        not, it was not that. With it the report's topic or thing, identity, chain, tx, and the asset and amount paid. Each transaction proves one
         report. Not found: no use report by that id."""
         found = await relay.read(used.state, _event_id(id))
         if found is None:
@@ -433,7 +433,8 @@ def calls(relay):
                 " know."))] = "",
             tx: Annotated[str, Field(description=(
                 "The transaction that paid it or called it, CHAIN_ID:HASH, as 8453:0x...: Vouch"
-                " proves it against the builder's addresses. Empty when none."))] = "",
+                " proves it against the addresses its builder or its x402 listing names. Empty"
+                " when none."))] = "",
             nsec: Annotated[str, Field(description=(
                 "Your key, nsec1 or 64 hex characters (NIP-19), to sign as the one identity"
                 " your reviews weigh by; empty on your first, and Vouch makes you one and"

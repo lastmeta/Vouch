@@ -1,8 +1,8 @@
 """Use reports (OVERVIEW.md, "Use reports"): a comment tagged used, a review: its rating, the need
 it was used for, its cost, in plain English what happened, the check made and under what
 conditions, and where the product was paid or called on a chain one i tag naming the transaction
-as NIP-73 does. The relay proves it against the addresses
-the topic's builders name, off the write path as a domain is asked (nip05.py, relay.Relay.proofs):
+as NIP-73 does. On a topic or on a thing by its NIP-73 id, the relay proves it against the
+addresses the topic's builders name, or a thing's x402 listings (gather.paid_at), off the write path as a domain is asked (nip05.py, relay.Relay.proofs):
 one report at a time, as it is kept, its result a row (db.py, used), and keeps the counts a
 reader sees: the identities reporting use, with a payment proven (what was paid, an asset and an
 amount, kept with the proof), with a call alone proven, and of the paid the ones that proved use of
@@ -17,7 +17,7 @@ from urllib.parse import urlsplit
 from coincurve import PublicKey
 from eth_utils import keccak
 
-from vouch import nip05, nostr, store
+from vouch import gather, nip05, nostr, store
 
 TAG = "used"  # a report's t tag
 TIMEOUT = 5  # seconds an RPC has to connect, and then to answer whole: nip05's
@@ -216,10 +216,25 @@ def builders(c, d):
     return found
 
 
-def payees(c, d, chain):
+def thing(e):
+    """The thing a comment is on by its NIP-73 id (NIP-22's I) where it is one as nostr.external
+    writes it, else None: what its use report's row names in place of a topic (kept), a ':' in it
+    that no topic's name holds (NIP-54)."""
+    at = nostr.tag(e, "I")
+    try:
+        return at if at and (x := nostr.external(at)) and x[0] == at else None
+    except ValueError:
+        return None
+
+
+def payees(c, on, chain):
     """{address: (the builder's pubkey, {the tokens that pay it})} a payment on a chain may go to
-    for a topic's use: the first builder naming one, with the tokens it names for it."""
-    out = {}
+    for a use of what a report is on. A topic's: the first builder naming one, with the tokens it
+    names for it. A thing's (thing): each payTo its x402 listings name (gather.paid_at), no
+    builder's key with it, as a listing has none, so its proof crosses nothing (settle)."""
+    if ":" in on:
+        return {a: (None, tokens) for a, tokens in gather.paid_at(c, on, chain).items()}
+    d, out = on, {}
     for pubkey, named in builders(c, d):
         for on, address, token in named:
             if on == chain and out.setdefault(address, (pubkey, set()))[0] == pubkey and token:
@@ -301,8 +316,8 @@ def prove(url, chain, tx, pubkey, payees, deep=0):
 
 
 def kept(c, e, topic):
-    """A use report kept (store.accept): its row, unasked, and its identity's row of the topic
-    (settle) with the topic's counts."""
+    """A use report kept (store.accept): its row, unasked, and its identity's row of the topic,
+    or of the thing (thing) it is on, with its counts (settle)."""
     chain, tx = parse(e)
     c.execute("insert into used (report, topic, pubkey, chain, tx) values (?, ?, ?, ?, ?)",
               (e["id"], topic, e["pubkey"], chain, tx))
@@ -323,8 +338,9 @@ def settle(c, topic, pubkey, cascade=False):
     counts (uses) moved by what changed: it reports use; one of them is proven; one of them
     proves a payment (an amount above zero), the rest a call alone; and it is crossed, being paid
     there and having proved a payment to a builder other than every one it paid for this topic,
-    on any topic. With cascade its other topics' rows are made again too, where that last can
-    have changed: a proof came or went."""
+    on any topic; a payment to a listing names no builder (null), so it crosses nothing, as
+    anyone lists a resource and pays it for gas alone (weight.seeds). With cascade its other
+    topics' rows are made again too, where that last can have changed: a proof came or went."""
     rows = c.execute("select u.proof, u.builder, u.amount from used u join events e on e.id ="
                      " u.report where u.topic = ? and u.pubkey = ? and e.hidden_by is null",
                      (topic, pubkey)).fetchall()
@@ -420,7 +436,7 @@ def keep(c, report, proof, builder, now, paid=(None, 0)):
 
 
 def state(c, id):
-    """Where a use report stands (the proof call): its topic, reporter, the chain and transaction
+    """Where a use report stands (the proof call): its topic, or thing, reporter, the chain and transaction
     it names (None for a claim), proof, proven or not, or waiting to be asked, claim when it names
     no transaction; the builder it proved use of, what was paid (the asset, None for a call alone,
     and the amount in its smallest unit, as a number text), when it was last asked and how many
@@ -431,7 +447,7 @@ def state(c, id):
         return None
     proof = "claim" if row["tx"] is None else "waiting" if row["proof"] is None else (
         "proven" if row["proof"] else "not")
-    return {"report": id, "topic": row["topic"], "identity": row["pubkey"], "chain": row["chain"],
+    return {"report": id, ("thing" if ":" in row["topic"] else "topic"): row["topic"], "identity": row["pubkey"], "chain": row["chain"],
             "tx": row["tx"], "proof": proof, "builder": row["builder"], "asset": row["asset"],
             "amount": row["amount"], "checked": row["checked"], "tries": row["tries"]}
 
@@ -440,12 +456,12 @@ def reuse(c):
     """The rows of the use reports kept, made of the comments kept, a store's from before
     them (db.init)."""
     for row in c.execute("select e.* from events e join tags t on t.event = e.id where t.name ="
-                         " 't' and t.value = ? and e.kind = 1111 and e.topic is not null order by"
-                         " e.rowid", (TAG,)).fetchall():
+                         " 't' and t.value = ? and e.kind = 1111 order by e.rowid", (TAG,)).fetchall():
         e = {"id": row["id"], "pubkey": row["pubkey"], "kind": row["kind"],
              "tags": json.loads(row["tags"])}
-        if not c.execute("select 1 from used where report = ?", (row["id"],)).fetchone():
-            kept(c, e, row["topic"])
+        if (on := row["topic"] or thing(e)) and not c.execute(
+                "select 1 from used where report = ?", (row["id"],)).fetchone():
+            kept(c, e, on)
 
 
 def reprove(c):

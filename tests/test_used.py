@@ -13,7 +13,7 @@ from eth_account import Account
 from starlette.testclient import TestClient
 
 from conftest import VOUCH, Who
-from vouch import db, kb, ledger, nostr, relay, server, store, used
+from vouch import db, gather, kb, ledger, nostr, relay, server, store, used, weight
 
 EDGAR = "SEC EDGAR's filings: <https://www.sec.gov/search-filings> and https://efts.sec.gov/x."
 CHAIN = 31337
@@ -575,6 +575,102 @@ def test_the_proof_call_reads_a_reports_state_and_the_app_proves_as_a_report_is_
         assert "proof" in http.post("/api/nope", json={}).json()["error"]
 
 
+WEATHER = "https://x402.weather.example/current"  # a resource x402's Bazaar lists
+
+
+def offered(*ways, resource=WEATHER):
+    """A resource as x402's Bazaar lists it (tests/test_gather.py's shape), paid each way given:
+    (network, payTo, asset)."""
+    return {"accepts": [{"amount": "5", "asset": asset, "extra": {"name": "USD Coin"},
+                         "maxTimeoutSeconds": 300, "network": network, "payTo": payee,
+                         "scheme": "exact"} for network, payee, asset in ways],
+            "description": "Current weather, as JSON.", "resource": resource, "type": "http",
+            "x402Version": 2}
+
+
+def bazaar(w, *items):
+    """The Bazaar's list, the items its whole, read into the relay's store (gather.bazaar)."""
+    page = json.dumps({"items": list(items), "pagination": {"limit": 1000, "offset": 0,
+                                                            "total": len(items)}})
+    with db.connect(w.relay.path) as c:
+        gather.bazaar(c, lambda url: page, now=w.now)
+
+
+def reviewed(who, at, hash=None, text="the weather in Paris as JSON, in 300 ms"):
+    """A review of a thing by where it lives, as the review call and the CLI's used sign one."""
+    return used.review(who.secret, at, text, "0.9", "weather", tx=hash and f"{CHAIN}:{hash}",
+                       event=None, topic=None)[0]
+
+
+def test_a_review_of_a_thing_the_bazaar_lists_is_proven_against_the_address_its_listing_pays(
+        tmp_path, node, ann, bob, carl, dave):
+    """A review on a thing by its URL, no topic written, naming its payment's transaction, is a
+    use report on that thing: proven as one on a topic is (prove), against each payTo of the
+    resources x402's Bazaar lists it by, in the token that way names, x402 writing both
+    checksummed; no builder's key is named, as a listing has none. Not proven: a payment to
+    another address or in another token, nor one on a thing no listing says a way to pay. The
+    proof call says the thing it is on. An I tag that is no NIP-73 id is on no thing, so on no
+    topic of its words either."""
+    w = World(tmp_path, node, ann)
+    payee = "0x" + "Ab" * 20
+    bazaar(w, offered((f"eip155:{CHAIN}", payee, "0x" + TOKEN[2:].upper())))
+    node.token(tx(1), eth(carl), eth(bob), payee.lower())  # a facilitator's, for its payer
+    node.token(tx(2), eth(carl), eth(dave), payee.lower(), token="0x" + "ff" * 20)
+    node.token(tx(3), eth(carl), eth(carl), eth(ann))
+    node.token(tx(4), eth(carl), eth(dave), payee.lower())
+    paid = reviewed(bob, WEATHER, tx(1))
+    w.put(paid, reviewed(dave, WEATHER, tx(2)), reviewed(carl, WEATHER, tx(3)),
+          reviewed(dave, "https://unlisted.example/", tx(4)), reviewed(carl, WEATHER),
+          carl.sign(1111, "no thing", [["I", "sec-edgar"], ["K", "web"], ["t", "used"],
+                                       ["i", f"ethereum:{CHAIN}:tx:{tx(1)}"]]))
+    w.prove(4)
+    assert w.rows("topic", "proof", "builder", "asset", "amount") == [
+        (WEATHER, 1, None, USDC, "5"), (WEATHER, 0, None, None, "0"),
+        (WEATHER, 0, None, None, "0"), ("https://unlisted.example/", 0, None, None, "0"),
+        (WEATHER, None, None, None, "0")]
+    assert w.counts(WEATHER) == {"reporting": 3, "proven": 1, "paid": 1, "crossed": 0}
+    assert w.counts()["reporting"] == 0  # sec-edgar's: an I of its words is no report on it
+    with db.connect(w.relay.path) as c:
+        said = used.state(c, paid["id"])
+    assert said["thing"] == WEATHER and "topic" not in said
+    assert (said["proof"], said["builder"], said["asset"]) == ("proven", None, USDC)
+
+
+def test_a_listings_ways_to_pay_name_their_chain_by_caip_2_or_by_x402_v1s_name(tmp_path, node, ann):
+    """An EVM network as CAIP-2 names it (eip155:8453, x402 v2's) or by x402 v1's name (base),
+    each payTo lowercase with the tokens that pay it there; a network of no EVM chain (Solana's),
+    a payTo or an asset that is no address names none. Each resource naming the thing counts."""
+    w = World(tmp_path, node, ann)
+    a, b, t, u = ("0x" + n * 40 for n in "abcd")
+    bazaar(w, offered(("base", a.upper().replace("0X", "0x"), t), ("eip155:8453", b, u),
+                      ("eip155:1", a, u), ("solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp",
+                                           "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", u),
+                      ("eip155:8453", "nobody", t), ("eip155:8453", b, "usdc")),
+           offered(("eip155:8453", a, u), resource=WEATHER + "#now"))
+    with db.connect(w.relay.path) as c:
+        assert used.payees(c, WEATHER, 8453) == {a: (None, {t, u}), b: (None, {u})}
+        assert used.payees(c, WEATHER, 1) == {a: (None, {u})}
+        assert used.payees(c, WEATHER, CHAIN) == {}
+
+
+def test_a_payment_proven_to_a_listing_crosses_nothing_so_seeds_no_weight(
+        tmp_path, node, ann, bob, carl):
+    """Anyone lists a resource and pays it for gas alone (tree/conversation.md): bob, proven
+    paying ann for sec-edgar and paying a listing's address, has crossed to no other builder,
+    on either, and is no seed of weight."""
+    w = World(tmp_path, node, ann)
+    payee = "0x" + "ab" * 20
+    bazaar(w, offered((f"eip155:{CHAIN}", payee, TOKEN)))
+    node.mine(tx(1), eth(bob), eth(ann))
+    node.token(tx(2), eth(carl), eth(bob), payee)
+    w.put(report(bob, w.edgar, hash=tx(1), at=w.now - 5), reviewed(bob, WEATHER, tx(2)))
+    w.prove(2)
+    assert w.counts() == w.counts(WEATHER) == {"reporting": 1, "proven": 1, "paid": 1,
+                                                 "crossed": 0}
+    with db.connect(w.relay.path) as c:
+        assert bob.pubkey not in weight.seeds(c)
+
+
 def test_a_report_kept_before_the_relay_counted_them_is_counted_as_a_store_from_before(
         tmp_path, ann, bob):
     path = tmp_path / "events.db"
@@ -582,13 +678,14 @@ def test_a_report_kept_before_the_relay_counted_them_is_counted_as_a_store_from_
     edgar = ann.topic("sec-edgar", EDGAR)
     now = int(time.time())
     with db.connect(path) as c:
-        for e in (edgar, report(bob, edgar, hash=tx(1), at=now)):
+        for e in (edgar, report(bob, edgar, hash=tx(1), at=now), reviewed(bob, WEATHER)):
             assert store.accept(c, e)[0]
         for table in ("used", "reporters", "uses"):
             c.execute(f"drop table {table}")
     db.init(path)
     with db.connect(path) as c:
         assert used.counts(c, "sec-edgar") == {"reporting": 1, "proven": 0, "paid": 0, "crossed": 0}
+        assert used.counts(c, WEATHER)["reporting"] == 1
         assert tuple(c.execute("select chain, tx from used").fetchone()) == (CHAIN, tx(1))
 
 

@@ -331,7 +331,10 @@ relay, so no one's word.
 - **On a topic or a thing.** A report is a comment on a topic, or on a thing named by where it
   lives with no topic written first, its root an `I` tag of its NIP-73 id: a URL as RFC 3986
   normalizes it (`K` web) or a package's purl (`K` pkg), `nostr.external`. One on a thing names
-  no builder, so nothing proves its payment. A thing's page (`thing`, `vouch show <URL or purl>`)
+  no builder: its payment is proven against the addresses its x402 listings name (the Bazaar's
+  resources, each way to pay its `payTo` and token on an EVM chain, CAIP-2's `eip155:<id>` or
+  x402 v1's name, `gather.paid_at`), no builder's key with the proof, so it crosses nothing:
+  anyone lists a resource and pays it for gas alone. A thing's page (`thing`, `vouch show <URL or purl>`)
   holds its reports newest first, each a line (Search), each topic whose shown version names it by an `i` tag of
   the same id, its `k` beside it (`vouch topic write --thing`), and where it is listed: what
   each listing naming it says, as last read, those naming it first first (a server's remote

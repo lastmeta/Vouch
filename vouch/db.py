@@ -148,8 +148,8 @@ create table if not exists nip05 (      -- each identity whose current profile (
 create index if not exists nip05_due on nip05 (checked);
 create table if not exists used (       -- each use report kept (used.py): the transaction it names
     report text primary key references events(id),  -- by NIP-73's i tag, if any, and what the
-    topic text not null,                -- chain said of it, asked off the write path
-    pubkey text not null,
+    topic text not null,                -- chain said of it, asked off the write path; what it is
+    pubkey text not null,               -- on, a topic's name or a thing's NIP-73 id (used.thing)
     chain integer,                      -- null when it names no transaction: a claim
     tx text,
     proof integer,                      -- 1 proven, 0 not; null till asked, or where it could
