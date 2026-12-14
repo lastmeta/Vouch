@@ -34,7 +34,6 @@ PAID_S = TIMELY_S + nostr.FUTURE_S  # a day's pay is credited this long past its
 MAX_EVENT = 4096  # the bytes of a money event at most, as its id hashes it (nostr.serialized): its
 # kind's tags make it 0.8 KB at most, a back of a topic whose name is 255 bytes
 NO_CHAIN = "Vouch reads no chain yet, so nothing is withdrawn or owed"
-CITED = re.compile(r"nostr:((?:note|nevent)1[02-9ac-hj-np-z]+)")
 PAYEE = re.compile(r"ethereum:([0-9]+):address:(0x[0-9a-f]{40})")  # NIP-73's EVM address, an i tag
 LEVELS = 10  # of patience diff, a fork's words matched to its parent's (kept): Bazaar's bound
 
@@ -470,15 +469,8 @@ class World:
     def cited(self, v):
         """The authors a version's nostr: links to the conversation name, once a link, of
         notes dated no later than it (as the version it forks, parent)."""
-        out = []
-        for name in CITED.findall(v["content"]):
-            try:
-                id = nostr.decode(name)["id"]
-            except (ValueError, KeyError):
-                continue
-            if who := self.author(id, v["created_at"]):
-                out.append(who)
-        return out
+        return [who for _, id in nostr.cited(v["content"])
+                if id and (who := self.author(id, v["created_at"]))]
 
     def weighed(self, v):
         """A version's editors, each to the words of it that are theirs (authors), and its

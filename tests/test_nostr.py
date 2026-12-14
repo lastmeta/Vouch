@@ -127,6 +127,26 @@ def test_an_naddr_holds_the_topic_its_author_and_kind():
                                   "kind": 30818, "relays": ["wss://relay.example"]}
 
 
+def test_an_nevent_holds_the_event_its_author_kind_and_relays_and_a_text_its_links_in_order():
+    """nevent names an event as NIP-19 does, each part but its id its caller's to give; cited
+    reads a text's nostr: links to events (NIP-21: note1 and nevent1), each as written, with
+    the id it names, or None where it names none (a checksum that fails, no id), in order."""
+    name = nostr.nevent("ab" * 32, "cd" * 32, 1111, ["wss://relay.example"])
+    assert name.startswith("nevent1")
+    assert nostr.decode(name) == {"type": "nevent", "id": "ab" * 32, "pubkey": "cd" * 32,
+                                  "kind": 1111, "relays": ["wss://relay.example"]}
+    assert nostr.decode(nostr.nevent("ab" * 32)) == {"type": "nevent", "id": "ab" * 32,
+                                                     "relays": []}
+    bare, note = nostr.nevent("ab" * 32, "cd" * 32), nostr.note("ef" * 32)
+    broken = bare[:-1] + ("p" if bare[-1] == "q" else "q")
+    idless = nostr.bech32("nevent", bytes([2, 32]) + bytes.fromhex("cd" * 32))
+    short = nostr.bech32("note", bytes(31))
+    text = (f"Held (nostr:{bare}). Again nostr:{bare}, nostr:{note}\nnostr:{broken} nostr:{idless}"
+            f" nostr:{short} nostr:{nostr.naddr(30818, 'cd' * 32, 'x')} nostr:{nostr.npub('cd' * 32)}")
+    assert nostr.cited(text) == [(bare, "ab" * 32), (bare, "ab" * 32), (note, "ef" * 32),
+                                 (broken, None), (idless, None), (short, None)]
+
+
 def test_filters_match_as_nip01_says():
     e = nostr.sign("11" * 32, 1, "x", [["t", "vouch"], ["e", "aa" * 32]], 100)
     held = nostr.subscribed

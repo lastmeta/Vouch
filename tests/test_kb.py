@@ -195,6 +195,11 @@ def test_a_topic_whose_current_version_its_author_deleted_shows_none(c, ann):
     assert kb.topic(c, "fred-api") is None
 
 
+def linked(*events):
+    """events as a read says them (kb.rerun): each with its nevent, the link that cites it."""
+    return [{**e, "nevent": nostr.nevent(e["id"])} for e in events]
+
+
 def comment(who, on, text, at, scope=None):
     """A NIP-22 comment on a version, as the CLI signs one: scoped to its address by A, or by
     the A tags given in its place."""
@@ -211,7 +216,7 @@ def test_a_topic_gathers_the_comments_on_any_of_its_versions(c, ann, bob):
     c1, c2, c3 = comment(bob, a, "on ann's", T + 3), comment(bob, b, "on bob's", T + 4), \
         comment(bob, other, "elsewhere", T + 5)
     kept(c, c1, c2, c3)
-    assert kb.topic(c, "fred-api")["comments"] == [c1, c2]
+    assert kb.topic(c, "fred-api")["comments"] == linked(c1, c2)
 
 
 def test_a_topics_comments_are_found_by_their_topic_and_none_on_another_is_read(
@@ -248,7 +253,7 @@ def test_a_topics_comments_are_found_by_their_topic_and_none_on_another_is_read(
                               f" ({','.join('?' * n)})", [e["id"] for e in free])) == {
             **{e["id"]: "fred-api" for e in (*on, hidden)},
             **{e["id"]: "sec-edgar" for e in elsewhere}, **{e["id"]: None for e in none}}
-        assert kb.topic(c, "sec-edgar")["comments"][:2] == elsewhere
+        assert kb.topic(c, "sec-edgar")["comments"][:2] == linked(*elsewhere)
         del whole[:]
         reads = []
         c.set_trace_callback(reads.append)
@@ -260,7 +265,7 @@ def test_a_topics_comments_are_found_by_their_topic_and_none_on_another_is_read(
         return got, set(whole)
 
     got, read_whole = read(0)
-    assert got["comments"] == on and read_whole == {e["id"] for e in (a, *on)}
+    assert got["comments"] == linked(*on) and read_whole == {e["id"] for e in (a, *on)}
     assert read(20) == (got, read_whole)
 
 
@@ -295,6 +300,7 @@ def test_a_topics_read_answers_a_page_of_its_versions_and_one_of_its_comments(
             a2["id"], 7, 6)
         return ([v["id"] for v in got["versions"]], got["comments"], got.get("next"),
                 set(whole) - {a2["id"]})
+    said = linked(*said)
     v = [e["id"] for e in (a, b, *free, a2)]
     first = f"{v[4]}:{said[1]['id']}"  # three of 22 KB of tags pass most, as two comments of 30 KB
     assert read("") == (v[:5], said[:2], first, {e["id"] for e in said[:2]})
@@ -882,7 +888,7 @@ def test_a_store_from_before_its_rows_said_what_is_derived_of_an_event_has_them_
         assert [tuple(c.execute("select defers, target, plus, root, topic, first from events"
                                 " where id = ?", (e["id"],)).fetchone()) for e in late] == [
             (None, None, None, ask["id"], None, None), (None, None, None, None, "fred-api", None)]
-        assert kb.topic(c, "fred-api")["comments"] == [comments[0], late[1]]
+        assert kb.topic(c, "fred-api")["comments"] == linked(comments[0], late[1])
         assert store.shown(c, "fred-api") == bobs["id"]
         assert store.plus(c, [e["id"] for e in events[:5]]) == {
             events[0]["id"]: 0, bobs["id"]: 2, events[2]["id"]: 4, events[3]["id"]: 1,
@@ -1292,11 +1298,12 @@ def test_a_things_page_holds_its_reviews_newest_first_and_each_topic_whose_shown
     page = kb.thing(c, at, "", 50_000)
     c.set_trace_callback(None)
     newest = reviews[::-1]
-    assert (page["thing"], page["reviews"], page["next"]) == (at, newest[:2], newest[1]["id"])
+    assert (page["thing"], page["reviews"], page["next"]) == (at, linked(*newest[:2]),
+                                                             newest[1]["id"])
     assert [t["topic"] for t in page["topics"]] == ["elevenlabs"]
     assert page["topics"][0] == kb.behind(c, tts)
     rest = kb.thing(c, at, page["next"], 50_000)
-    assert rest["reviews"] == newest[2:] and "next" not in rest
+    assert rest["reviews"] == linked(*newest[2:]) and "next" not in rest
     for sql in reads:
         plan = " ".join(r["detail"] for r in c.execute(f"explain query plan {sql}"))
         assert "events_kind" not in plan and ("from tags" not in sql or "tags_value" in plan), plan

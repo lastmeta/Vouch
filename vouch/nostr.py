@@ -362,6 +362,33 @@ def naddr(kind, pubkey_hex, d, relays=()):
     return bech32("naddr", tlv)
 
 
+def nevent(id_hex, author=None, kind=None, relays=()):
+    """The NIP-19 name of an event: its id, any relays, its author and its kind where given."""
+    tlv = bytes([0, 32]) + bytes.fromhex(id_hex)
+    for r in relays:
+        tlv += bytes([1, len(r.encode())]) + r.encode()
+    tlv += bytes([2, 32]) + bytes.fromhex(author) if author else b""
+    tlv += bytes([3, 4]) + kind.to_bytes(4, "big") if kind is not None else b""
+    return bech32("nevent", tlv)
+
+
+LINKED = re.compile(r"nostr:((?:note|nevent)1[02-9ac-hj-np-z]+)")  # a text's link to an event
+# (NIP-21), as a topic's version cites one: what a version's talkers earn by (ledger.cited)
+
+
+def cited(text):
+    """[(link, id)]: each nostr: link a text makes to an event (LINKED), as written and in order,
+    with the id it names, None where it names none (it does not decode, or holds no id)."""
+    out = []
+    for name in LINKED.findall(text):
+        try:
+            id = decode(name).get("id")
+        except ValueError:
+            id = None
+        out.append((name, id if id and HEX64.fullmatch(id) else None))
+    return out
+
+
 def decode(text):
     """A NIP-19 name (npub, note, naddr, nevent; a nostr: link too) as a dict of its parts."""
     hrp, data = unbech32(text.removeprefix("nostr:"))

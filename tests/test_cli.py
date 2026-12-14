@@ -569,6 +569,37 @@ def test_a_topic_names_the_thing_it_is_about_so_the_things_page_shows_it(run, ke
     assert run("show", "x")[0] == 1
 
 
+def test_a_topic_cites_the_reviews_it_rests_on_by_their_nevent_and_a_q_tag_each(run, keyfile):
+    """A thing's and a topic's read give each review its nevent (NIP-19, its id), and
+    topic write gives each nostr: link its content makes to an event a q tag (NIP-18: its id,
+    its author as the relay keeps it), once an event: so a sentence cites the review it rests on,
+    and a reader follows the link to it. A link that names no event (a checksum failed) or one
+    the relay does not keep is refused before anything is sent."""
+    keyfile.write_text(f"VOUCH_KEY_VOUCH={VOUCH.secret}\n")
+    at = "https://api.example.com/v1/send"
+    code, review = run("--as", "ann", "used", at, "it sent 40 mails", "--rating", "1", "--for",
+                       "send-email")
+    assert code == 0
+    ann = keys.identity("ann", keys.secret("ann"))
+    link = nostr.nevent(review["id"])
+    assert [r["nevent"] for r in run("show", at)[1]["reviews"]] == [link]
+    code, wrote = run("--as", "bob", "topic", "write", "Example mail", "--thing", at, "--text",
+                      f"It sends mail (nostr:{link}).\nIt sent 40 a minute nostr:{link}")
+    assert code == 0
+    tags = run("show", wrote["id"])[1]["event"]["tags"]
+    assert [t for t in tags if t[0] == "q"] == [["q", review["id"], "", ann["pubkey"]]]
+    assert run("show", link)[1]["event"]["content"] == "it sent 40 mails"
+    code, on = run("--as", "carl", "used", "example mail", "it did", "--rating", "1", "--for",
+                   "send-email")
+    assert [c["nevent"] for c in run("show", "example mail")[1]["comments"]] == [
+        nostr.nevent(on["id"])]
+    broken = link[:-1] + ("p" if link[-1] == "q" else "q")
+    for wrong, why in ((broken, "names no event"), (nostr.nevent("ab" * 32), "does not keep")):
+        code, said = run("--as", "bob", "topic", "write", "x", "--text", f"It held nostr:{wrong}")
+        assert code == 1 and why in said and wrong in said
+    assert run("show", "x")[0] == 1
+
+
 def test_a_use_report_tags_by_p_the_author_shown_and_each_builders_version(
         keyfile, monkeypatch, ann, bob, carl):
     """A builder whose version is not the one shown hears the report too (the topic's read says

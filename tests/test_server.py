@@ -100,7 +100,8 @@ def test_the_instructions_say_how_a_topic_is_written(api, ann):
     flat = " ".join(said.split())
     for words in ('kind 30818', 'tags d, its name normalized', 'title, summary and ["t","vouch"]',
                   'Djot', 'who claims it, under what conditions and from what source',
-                  'e tag marked fork', 'NIP-10'):
+                  'e tag marked fork', 'NIP-10', 'cites each review it rests on: nostr:nevent1',
+                  '["q","<its id>","","<its author>"] (NIP-18)'):
         assert words in flat, words
     assert api.http.get("/", headers={"accept": "application/nostr+json"}).json()[
         "description"] == said.replace("\n", " ")
@@ -375,7 +376,7 @@ def test_a_thing_is_read_by_where_it_lives_both_ways(api, ann, bob):
         assert api.api("publish", {"event": e})[0] == 200
     page = api.ok("thing", id="HTTPS://API.ElevenLabs.io:443/v1/text-to-speech#voices")
     assert page == api.api("thing", {"id": at})[1]
-    assert (page["thing"], page["reviews"]) == (at, [said])
+    assert (page["thing"], page["reviews"]) == (at, [{**said, "nevent": nostr.nevent(said["id"])}])
     assert [t["topic"] for t in page["topics"]] == ["elevenlabs"]
     assert api.ok("thing", id="pkg:NPM/left-pad") == {"thing": "pkg:npm/left-pad", "reviews": [],
                                                       "topics": [], "listed": []}

@@ -146,8 +146,12 @@ normalized as NIP-54 says. Content is Djot, as NIP-54 sets.
   on another's names it with a `fork` marker, and one that yields to another's says `defer`, as
   NIP-54 has it. Every version is kept.
 - **Attribution, not truth.** A statement on a page says who claims it, under what conditions, and
-  links its source: a `nostr:` link to the event in the conversation, or a URL. Where identities
-  disagree the page sets the claims side by side; it never rules. "The builder says a million
+  links its source: a `nostr:` link to the event in the conversation, or a URL. A review it rests
+  on it cites by `nostr:` and the review's `nevent` in its words (NIP-21), which a thing's and a
+  topic's read give each comment (`kb.rerun`), and a `q` tag each (NIP-18: its id, `""`, its
+  author), which the CLI's `topic write` makes, refusing a link that names no event or one Vouch
+  does not keep (`cli.quoted`); a reader doubting it reads the review by the link (`thread`).
+  Where identities disagree the page sets the claims side by side; it never rules. "The builder says a million
   requests a second, with empty requests; identity X measured 40,000 with 2 KB requests (its
   method)" is a good statement; "handles a million requests a second" is not.
 - **The version shown** for a topic is the one the most of its shares back

@@ -533,10 +533,11 @@ def thread(c, id, cursor="", most=math.inf):
 
 
 def rerun(c, comments):
-    """comments, each kept, as a reader sees them (used.held_by): one that ran another's review
-    again with ran, that review's id and whether it held; a review others ran again with
-    ran_again, of the other keys whose newest review replying to it ran it, how many held it and
-    how many not."""
+    """comments, each kept, as a reader sees them: its nevent (NIP-19, its id), the link a
+    topic's version cites it by (cli.quoted); one that ran another's review again
+    (used.held_by) with ran, that review's id and whether it held; a review others ran again
+    with ran_again, of the other keys whose newest review replying to it ran it, how many held
+    it and how many not."""
     ids, to = [e["id"] for e in comments], [p for e in comments if (p := used.ran(e))]
     kept = {e["id"]: e for e in map(store.event, c.execute(
         "select * from events where kind = %d and hidden_by is null and id in (%s)"
@@ -556,7 +557,7 @@ def rerun(c, comments):
         if agree := [h for r in newest.get(e["id"], {}).values()
                      if (h := used.held_by(e, r)) is not None]:
             marks["ran_again"] = {"held": sum(agree), "not_held": len(agree) - sum(agree)}
-        out.append({**e, **marks})
+        out.append({**e, "nevent": nostr.nevent(e["id"]), **marks})
     return out
 
 

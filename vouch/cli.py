@@ -198,11 +198,31 @@ def write(args):
     tags += [["summary", args.summary]] if args.summary else []
     tags += [["i", at] for at, _ in things] + [["k", k] for k in dict.fromkeys(k for _, k in things)]
     tags += [payee(a) for a in args.address or []]
+    tags += [["q", id, "", by] for id, by in quoted(content).items()]
     if args.fork:
         was = event(args.fork)
         tags += [["a", nostr.address(was), "", "fork"], ["e", was["id"], "", "fork"]]
     e = sent(secret, kb.WIKI, content, tags)
     return {"id": e["id"], "topic": d, "naddr": nostr.naddr(kb.WIKI, e["pubkey"], d)}
+
+
+def quoted(content):
+    """{id: its author}: each event content's nostr: links name (nostr.cited), once, in order,
+    its author as the relay keeps it, for its q tag (NIP-18); a link that names none, or an
+    event the relay does not keep, refused, so no citation a reader cannot follow is sent."""
+    out = {}
+    for link, id in nostr.cited(content):
+        if not id:
+            raise Error(f"nostr:{link} names no event: copy an event's nevent whole, as a read"
+                        " gives it")
+        if id not in out:
+            try:
+                out[id] = event(id)["pubkey"]
+            except Error as gone:
+                if gone.status != 404:
+                    raise
+                raise Error(f"nostr:{link}: Vouch does not keep that event") from None
+    return out
 
 
 def delete(args):
@@ -556,8 +576,10 @@ def parser():
     p.add_argument("--summary", help="a line for lists and answers, which say its first"
                    f" {kb.LISTED} characters")
     body = p.add_mutually_exclusive_group(required=True)
-    body.add_argument("--file", help="its content, Djot")
-    body.add_argument("--text", help="its content, Djot")
+    cite = ("its content, Djot; each review a statement rests on cited in it as nostr: and its"
+            " nevent, as a read gives it, a q tag made for each (NIP-18)")
+    body.add_argument("--file", help=cite)
+    body.add_argument("--text", help=cite)
     p.add_argument("--address", action="append", metavar="CHAIN:ADDRESS",
                    help="an address you are paid at, as 8453:0x..., then :0x... the token that"
                    " pays it; again for more: a use report's payment to it is proved")
