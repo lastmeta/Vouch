@@ -150,13 +150,14 @@ def public(address):
     return (getattr(ip, "ipv4_mapped", None) or ip).is_global
 
 
-def names(domain, port=PORT, context=None, outside=True):
-    """What a domain's /.well-known/nostr.json says of its root, _, as NIP-05's client asks it:
-    over https alone, its certificate checked, from an address of the domain's on the public
-    internet (outside; a test serves its own here), connected within TIMEOUT and answered
-    whole within TIMEOUT more, its connection cut then however it trickles, in MOST bytes, a
-    redirect not followed (NIP-05: "Fetchers MUST ignore any HTTP redirects"): its names
-    object; None for any other answer or none."""
+def get(domain, path, port=PORT, context=None, outside=True, most=MOST,
+        agent="Vouch (NIP-05)"):
+    """A domain's answer to a GET of path, as NIP-05's client asks for its nostr.json: over
+    https alone, its certificate checked, from an address of the domain's on the public internet
+    (outside; a test serves its own here), connected within TIMEOUT and answered whole within
+    TIMEOUT more, its connection cut then however it trickles, in most bytes, a redirect not
+    followed (NIP-05: "Fetchers MUST ignore any HTTP redirects"): its body, where its status is
+    200; None for any other answer or none."""
     try:
         found = [a[4][0] for a in socket.getaddrinfo(domain, port, type=socket.SOCK_STREAM)]
         if not found or outside and not all(map(public, found)):
@@ -176,17 +177,28 @@ def names(domain, port=PORT, context=None, outside=True):
         late = threading.Timer(TIMEOUT, cut, (sock,))
         late.start()
         try:
-            asked.request("GET", "/.well-known/nostr.json?name=_", headers={
-                "Accept": "application/json", "User-Agent": "Vouch (NIP-05)"})
+            asked.request("GET", path, headers={"Accept": "application/json",
+                                                "User-Agent": agent})
             answer = asked.getresponse()
-            if answer.status != 200 or len(body := answer.read(MOST + 1)) > MOST:
+            if answer.status != 200 or len(body := answer.read(most + 1)) > most:
                 return None
         finally:
             late.cancel()
             asked.close()
             sock.close()
+    except (OSError, http.client.HTTPException, ValueError):
+        return None
+    return body
+
+
+def names(domain, **how):
+    """What a domain's /.well-known/nostr.json says of its root, _, as NIP-05's client asks it
+    (get, how its own): its names object; None for any other answer or none."""
+    if (body := get(domain, "/.well-known/nostr.json?name=_", **how)) is None:
+        return None
+    try:
         said = json.loads(body)
-    except (OSError, http.client.HTTPException, ValueError, RecursionError):
+    except (ValueError, RecursionError):
         return None
     return said.get("names") if isinstance(said, dict) else None
 

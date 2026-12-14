@@ -201,8 +201,16 @@ normalized as NIP-54 says. Content is Djot, as NIP-54 sets.
   where more than the Bazaar's own stamps (when it was last paid for, its counts) changed, and
   listed by its URL with its price and its calls and payers of 30 days as Coinbase counts them,
   said as its count and ranked by none (one resource's 10,434 calls came from 10,432 payers); one
-  a whole read no longer holds is unlisted. A thing's page says each listing naming it (Use
-  reports); an ask names the listings its words match, beside its topics (Asking, 1 and 2).
+  a whole read no longer holds is unlisted. Then ERC-8004's agents, the field's on-chain standard
+  for rating them, read from the side of what is listed (`erc8004.verify`): each listed https
+  host asked for its `/.well-known/agent-registration.json` as a domain is asked for NIP-05
+  (`nip05.get`), again 30 days on; an agent it names in the canonical Identity Registry, on
+  Ethereum or Base by PublicNode's RPC, is the host's where its own file (its agentURI: https,
+  data: or ipfs: by a public gateway) names an endpoint there, both kept whole, and its things are
+  the listed ids that endpoint is or holds under its path; one naming another's host counts for
+  nothing (12-14: 41 of 480 hosts sampled, 200 things). A thing's page says each listing naming
+  it (Use reports); an ask names the listings its words match, beside its topics (Asking, 1 and
+  2).
 
 ## Asking
 

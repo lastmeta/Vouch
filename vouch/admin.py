@@ -16,7 +16,7 @@ from websockets.exceptions import WebSocketException
 from websockets.sync.client import connect
 
 import vouch
-from vouch import chain, cli, db, gather, keys, ledger, weight
+from vouch import chain, cli, db, erc8004, gather, keys, ledger, weight
 
 BACKUP_S = 26 * 3600  # a daily backup, and two hours' grace
 KEEP = 30  # backups kept, the newest; VOUCH_KEEP when set, as the server's (deploy/compose.yml)
@@ -207,7 +207,7 @@ def main(argv=None):
     sub.add_parser("gather", help="what the MCP registry lists, read into the store: changed"
                    " since the last read; then what npm and PyPI say of each package version its"
                    " servers name, or a review names unlisted, not yet read; then x402's Bazaar,"
-                   " whole once a day")
+                   " whole once a day; then each listed host's ERC-8004 agent, every 30 days")
     sub.add_parser("weigh", help="each reviewer's weight the seeds reach, and each thing's"
                    " verdict, as NIP-85's ranks by the weight key, VOUCH_KEY_WEIGHT, kept where"
                    " they changed")
@@ -237,7 +237,12 @@ def main(argv=None):
                 print(f"{gather.BAZAAR}: {pages} page{'s' * (pages != 1)} read, {resources}"
                       f" resource{'s' * (resources != 1)} listed")
             else:
-                print(f"{gather.BAZAAR}: read whole within a day, not read again")
+                print(f"{gather.BAZAAR}: read whole within a day, not read again", flush=True)
+            with db.connect(path) as c:
+                hosts, agents = erc8004.verify(c, int(time.time()), erc8004.ask,
+                                               erc8004.token_uri)
+            print(f"ERC-8004: {hosts} listed host{'s' * (hosts != 1)} asked, {agents} agent"
+                  f"{'s' * (agents != 1)} verified as one's")
         elif args.command == "weigh":
             print(weigh(path))
         elif args.command == "listing":

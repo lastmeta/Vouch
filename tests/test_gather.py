@@ -10,7 +10,7 @@ from urllib.error import HTTPError
 import pytest
 
 from conftest import VOUCH, Who
-from vouch import admin, db, gather, kb, nostr, store
+from vouch import admin, db, erc8004, gather, kb, nostr, store
 
 T = 1_800_000_000  # a now, fixed
 API = "https://registry.modelcontextprotocol.io/v0/servers?version=latest&limit=100"
@@ -276,15 +276,20 @@ def test_admin_gather_reads_the_registry_and_its_packages_into_the_store(tmp_pat
     monkeypatch.setattr(gather, "fetch", lambda url: (
         registry if url.startswith(f"https://{gather.REGISTRY}/") else bazaar
         if url.startswith(f"https://{gather.BAZAAR}/") else registries)(url))
+    hosts = []
+    monkeypatch.setattr(erc8004, "ask", lambda host, path: hosts.append(host))
     assert admin.main(["gather"]) == 0
     assert capsys.readouterr().out == (
         "registry.modelcontextprotocol.io: 1 page read, 2 servers listed or changed\n"
         "npm and PyPI: 2 package versions read, 1 not found\n"
-        "api.cdp.coinbase.com: 1 page read, 2 resources listed\n")
+        "api.cdp.coinbase.com: 1 page read, 2 resources listed\n"
+        f"ERC-8004: {len(hosts)} listed hosts asked, 0 agents verified as one's\n")
+    assert "compare.ac" in hosts
     registry = Source(page([]))
     assert admin.main(["gather"]) == 0
     assert capsys.readouterr().out.endswith(
-        "api.cdp.coinbase.com: read whole within a day, not read again\n")
+        "api.cdp.coinbase.com: read whole within a day, not read again\n"
+        "ERC-8004: 0 listed hosts asked, 0 agents verified as one's\n")
 
 
 def test_a_store_from_before_listed_kept_versions_has_them_read_from_its_pages(tmp_path):
