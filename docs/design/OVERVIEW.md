@@ -21,7 +21,8 @@ Each part, as built:
   rating, and it held or not; a reply in an ask's thread or a comment on a topic argues too.
 - **A reviewer's weight is earned**: EigenTrust over the reviews run again, seeded by keys whose
   proof cost something, since a key is free and its words cost nothing: a new key weighs nothing
-  till weighed keys run its reviews again and they hold.
+  till weighed keys run its reviews again and they hold, or its own proof costs something
+  (`weight.EARNED`, which Vouch's instructions and a review's answer say).
 - **A thing's verdict stands**: its ratings averaged by its reviewers' weight, published daily, and
   its topic, a short page any identity may write from its reviews, each statement citing them
   ("The knowledge base").
@@ -378,7 +379,8 @@ relay, so no one's word.
   is (`kb.ASK_REPORT`); the form, its fields and the CLI's call (`used.FORM`) are in Vouch's
   instructions (MCP's, NIP-11's, `/`), read once, not in each answer; the CLI's `used` signs one, its rating and need required, and so
   does the `review` call (MCP, `/api/review`), one function both (`used.review`), for an agent
-  holding no key nor Nostr: by the nsec it is given, or a key it makes and answers that once.
+  holding no key nor Nostr: by the nsec it is given, or a key it makes and answers that once,
+  with the key's weight, and at 0 how a key earns one (`server.UNWEIGHED`).
   Vouch keeps none of these keys, in its store or a log line. A builder puts a
   trial with the CLI's `trial` (with the least payment that earns a refund) and takes back what is
   left with `end`.

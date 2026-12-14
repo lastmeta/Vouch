@@ -431,8 +431,9 @@ def test_a_review_in_one_call_signed_by_the_nsec_given_or_one_made_and_answered_
                   text="0.44 credits a character", rating=0.8, need="Text to Speech",
                   cost="0.03 USD", tx="8453:" + tx.upper().replace("0X", "0x"))
     me = nostr.pubkey(nostr.secret(made["nsec"]))
+    unweighed = {"weight": 0, "message": server.UNWEIGHED}
     assert made == {"id": made["id"], "thing": at, "identity": me, "npub": nostr.npub(me),
-                    "nsec": made["nsec"]} and made["nsec"].startswith("nsec1")
+                    **unweighed, "nsec": made["nsec"]} and made["nsec"].startswith("nsec1")
     assert api.ok("thing", id=at)["reviews"][0]["id"] == made["id"]
     said = api.ok("thread", id=made["id"])["event"]
     assert (said["pubkey"], said["content"]) == (me, "0.44 credits a character")
@@ -444,14 +445,14 @@ def test_a_review_in_one_call_signed_by_the_nsec_given_or_one_made_and_answered_
     code, on = api.api("review", {"name": "Left Pad", "text": "padded", "rating": 1,
                                   "need": "pad", "nsec": made["nsec"]})
     assert (code, on) == (200, {"id": on["id"], "topic": "left-pad", "identity": me,
-                                "npub": nostr.npub(me)})
+                                "npub": nostr.npub(me), **unweighed})
     tags = api.ok("thread", id=on["id"])["event"]["tags"]
     assert [t[0] for t in tags[:7]] == ["A", "K", "P", "a", "e", "k", "p"]
     assert ["p", ann.pubkey] in tags and ["rating", "1"] in tags
     again = api.ok("review", name=nostr.nevent(made["id"]), text="read 3 voices aloud too",
                    rating=0.9, need="text-to-speech", nsec=bob.secret)
     assert again == {"id": again["id"], "thing": at, "identity": bob.pubkey,
-                     "npub": nostr.npub(bob.pubkey)}
+                     "npub": nostr.npub(bob.pubkey), **unweighed}
     page = {r["id"]: r for r in api.ok("thing", id=at)["reviews"]}
     assert page[again["id"]]["ran"] == {"review": made["id"], "held": True}
     ask = ann.ask("left pad")
@@ -1049,6 +1050,28 @@ def test_mcp_offers_no_stream_at_listen(vouch):
                       "params": {"notifications": {}, "_meta": meta}}) as r:
             assert (r.status_code, r.headers["content-type"]) == (404, "application/json")
             assert json.loads(r.read())["error"]["code"] == -32601  # JSON-RPC: method not found
+
+
+def test_a_reviews_answer_says_its_keys_weight_and_where_none_each_way_a_key_earns_one(
+        api, tmp_path, ann, monkeypatch):
+    """A review counts in a verdict once its key weighs, and a stranger's, kept and counted in
+    none, was told no why (12-14 12:45): review's answer says its key's weight, the weight key's
+    rank of it, and where it is 0 each way a key earns one, as weight.seeds and weight.trust have
+    them, which the instructions say too."""
+    from vouch import weight
+    by = Who("weight")
+    monkeypatch.setattr(weight, "KEY", by.pubkey)
+    with db.connect(tmp_path / "events.db") as c:
+        assert store.accept(c, by.sign(30382, "", [["d", ann.pubkey], ["rank", "80"]]))[0]
+    new = api.ok("review", name="pkg:npm/left-pad", text="padded", rating=1, need="pad")
+    weighed = api.ok("review", name="pkg:npm/left-pad", text="padded", rating=1, need="pad",
+                     nsec=ann.secret)
+    assert (new["weight"], weighed["weight"], "message" in weighed) == (0, 80, False)
+    flat = " ".join(api.tool("instructions").split())
+    for way in ("weighed keys run its reviews again and they hold", "names a domain",
+                "(NIP-05)", "it paid two builders"):
+        assert way in new["message"] and way in flat, way
+    assert new["message"].startswith("Kept for good. Your key weighs nothing yet")
 
 
 def test_an_ask_by_text_names_after_the_listed_things_those_its_weighed_reviews_found(

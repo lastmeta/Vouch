@@ -28,6 +28,10 @@ PROFILE = {  # the weight key's profile (kind 0): who controls it and what it co
              " version names by i; a topic naming none has its own, as kind 30384's rank by its"
              " address. From the events each day, no model.",
     "website": PUBLIC}
+EARNED = ("as weighed keys run its reviews again and they hold, as its profile names a domain whose"
+          " nostr.json names it as _ (NIP-05), or as its reviews prove by tx it paid two builders"
+          " at addresses their topics name")  # each way a key comes to weigh: trust, then seeds;
+# Vouch's instructions and a review's answer say it (server)
 KEY = "9746a51534969eb88a15a751cb11c79a7fee423d2c48a746c2981aa28c72cef8"  # the weight key's pubkey,
 # VOUCH_KEY_WEIGHT's, here and on PUBLIC: the one key whose assertions Vouch shows (shown), its
 # secret never where Vouch serves
