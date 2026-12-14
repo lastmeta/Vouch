@@ -300,6 +300,20 @@ would leave nothing. The `asked` call reads them: the asks kept since a day (UTC
 that named no topic, or with `topic` that named it, oldest first a page at a time. A free ask costs nothing to fake, so no rank,
 share or payment reads the counts: they say what some address asked, nothing of who or how many.
 
+### Calls counted
+
+The asks kept say what agents wanted, not who came: an agent that reads the door, lists the tools
+and leaves is in none of them. So each call answered is counted (`vouch/counted.py`, the table
+`called`), as a free ask is kept: its UTC day, what it called (`mcp <tool or method>`, `api
+<call>`, or `<method> <path>`, every topic's page one `/t/`), the client it names (an MCP call's
+clientInfo where it names one, else its User-Agent, 200 characters), the host of the page that
+sent a page's reader (its Referer's), and a count; never an address nor a time finer than the day.
+A call refused or not found (HTTP 400 or more) counts nothing. The relay tallies them and writes
+the tally once a minute (`relay.TALLY`) and as it stops, so a call waits on no write. A day holds
+at most 1,000 rows, one past them dropped, so no client fills the store by the names it sends,
+and a count takes nothing of a writer's bucket. No call reads them: they leave the box in its
+backups, for the vouch owner's check and prime's page.
+
 ## The pages
 
 Each topic is a web page, for an agent that fetches a URL and for the search engines that find
@@ -436,6 +450,7 @@ bounds (`limitation`) and a refusal says why by NIP-01's prefix.
 | A stream at `/mcp` | none: Vouch sends nothing but answers | | `GET`, HTTP 405; `subscriptions/listen`, 404 | MCP's server that offers none |
 | A free key | its `+` weighs nothing, its version takes no topic from the one shown, and its review costs a verdict's reader a seek of who wrote it, never its words | | | Wikipedia's pending changes |
 | A free ask kept | text 2,048 characters, a row an address's event, kept while the relay's growth bucket holds more than its reserve; the same text the same day a count | `asked.TEXT`, `relay.WRITES`, `relay.RESERVE` | answered, not kept | |
+| A call counted | its client's name 200 characters, its method's or tool's 64, 1,000 rows a day, written a minute apart, a row new to the store kept while the relay's growth bucket holds more than its reserve; the same row the same day a count | `counted.LONG`, `counted.SHORT`, `relay.TALLIED`, `relay.TALLY`, `relay.RESERVE` | answered, not counted | |
 | A web page | one call, as `topic`'s: a topic's page its content, 20 comments of at most 2,000 characters; `/topics` 50 topics; `/sitemap.xml` 50,000 URLs | `web.COMMENTS`, `web.SAID`, `web.TOPICS`, `web.SITEMAP` | the next page, linked | sitemaps.org |
 | A proof asked | one report's transaction at a time, on a thread of its own, as it is kept: the RPC the environment names for its chain, 5 s each read, 256 KB, 5 tries a minute apart; at most 16 addresses of a version and 8 versions of a topic read | `used.TIMEOUT`, `used.MOST`, `used.TRIES`, `used.RETRY`, `used.ADDRESSES`, `used.BUILDERS` | not proven, or not yet asked | NIP-73's ids; the next row's way |
 | A trial | 16 open on a topic, and 16 more of the topic's builders' own, holding at least 1 VOUCH and at most 1,000 refunds, a money event of at most 4 KB; a proof reads a topic's open trials | `ledger.Params` | `invalid:` | |

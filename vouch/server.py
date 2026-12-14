@@ -25,8 +25,8 @@ from starlette.requests import ClientDisconnect
 from starlette.responses import JSONResponse, PlainTextResponse, Response
 from starlette.routing import Route, WebSocketRoute
 
-from vouch import (asked as asks, anchors, chain, db, kb, keys, ledger, nip05, nostr, port, store,
-                   used, web, weight)
+from vouch import (asked as asks, anchors, chain, counted, db, kb, keys, ledger, nip05, nostr, port,
+                   store, used, web, weight)
 from vouch.relay import MAX_MESSAGE, MAX_SUBS, UNSENT, Refused, Relay, address, again, client
 
 NIPS = [1, 2, 9, 10, 11, 22, 25, 50, 54, 73]
@@ -771,13 +771,52 @@ def app(path, secret, reader=None, check=None, rpcs=None):
     @contextlib.asynccontextmanager
     async def lifespan(app):  # the SDK's, the relay's asking each domain a
         # profile names and its proving each use report's payment
-        async with sdk(app), relay.checking(), relay.proving_reports():
+        async with sdk(app), relay.checking(), relay.proving_reports(), relay.tallying():
             yield
     served.router.lifespan_context = lifespan
     served.routes.append(WebSocketRoute("/", relay.serve))
+    served.add_middleware(Counted, relay=relay)  # inside the two below: what they refuse is not
     served.add_middleware(RequestBodyLimitMiddleware, max_body_size=MAX_MESSAGE)  # /api's too
     served.add_middleware(Bounded, relay=relay)
     return served
+
+
+class Counted:
+    """Each call answered counted (counted.calls, Relay.count) once its answer is sent, a
+    WebSocket once it is accepted: inside Bounded, so a call it refuses counts nothing, and an
+    MCP call's body read as it passes to the app, its methods and tools counted."""
+    def __init__(self, app, relay):
+        self.app, self.relay = app, relay
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] not in ("http", "websocket"):
+            return await self.app(scope, receive, send)
+        headers = {k: v.decode("latin-1") for k, v in scope["headers"]
+                   if k in (b"user-agent", b"referer")}
+        agent, came = headers.get(b"user-agent", ""), headers.get(b"referer", "")
+        if scope["type"] == "websocket":
+            async def accepted(message):
+                await send(message)
+                if message["type"] == "websocket.accept":
+                    self.relay.count(counted.calls("WS", scope["path"], 101, b"", agent, came))
+            return await self.app(scope, receive, accepted)
+        body, status = [], 500
+        mcp = scope["path"] == "/mcp"
+
+        async def read():
+            message = await receive()
+            if mcp and message["type"] == "http.request":
+                body.append(message.get("body", b""))
+            return message
+
+        async def sent(message):
+            nonlocal status
+            if message["type"] == "http.response.start":
+                status = message["status"]
+            await send(message)
+        await self.app(scope, read, sent)
+        self.relay.count(counted.calls(scope["method"], scope["path"], status, b"".join(body),
+                                       agent, came))
 
 
 PIECE = 64 * 1024  # bytes of an answer's body handed to uvicorn at once, whose send waits while

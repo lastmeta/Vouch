@@ -226,6 +226,14 @@ create table if not exists asked_topics (  -- each topic a row names, to find a 
     ask integer not null references asked(id),
     primary key (topic, day, ask)
 ) without rowid;
+create table if not exists called (     -- each call answered, by its UTC day, what it called and
+    day integer not null,               -- the client it named (counted.py): never an address nor
+    what text not null,                 -- a time finer than the day; `mcp <tool or method>`,
+    agent text not null,                -- `api <call>` or `<method> <path>`; its User-Agent, an
+    came text not null,                 -- initialize's clientInfo; the host a page's Referer
+    n integer not null,                 -- names, or ''; how many that day
+    primary key (day, what, agent, came)
+) without rowid;
 create table if not exists deposits (   -- each Deposited log of Vouch.sol read: VOUCH in
     contract text not null,             -- its address, lowercase
     block integer not null,

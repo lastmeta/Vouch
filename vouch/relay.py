@@ -26,7 +26,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.responses import JSONResponse
 from starlette.websockets import WebSocketDisconnect
 
-from vouch import asked, chain, db, kb, ledger, nip05, nostr, store, used
+from vouch import asked, chain, counted, db, kb, ledger, nip05, nostr, store, used
 
 MAX_SUBS = 20  # subscriptions a connection holds at once
 MAX_FILTERS = 10  # filters a REQ holds
@@ -52,6 +52,8 @@ RESERVE = 1_200_000  # the last of them, kept for identities with a stake: what 
 # kept at once, as PostgreSQL keeps 3 of its 100 connections for its superusers; each identity
 # its stake's share of them, wherever it sends from (Relay.shares)
 ALL = "all"  # whose that bucket is
+TALLY = 60  # seconds between writes of the calls counted (Relay.count)
+TALLIED = 1000  # rows of a day's calls counted at most
 CALLS = (60, 1)  # and of requests: each WebSocket message, each HTTP call
 CONNECTIONS = 10  # WebSockets an address holds at once, and HTTP calls it has answered at once
 ANSWERED = 100  # HTTP calls the relay has answered at once, every address's together, as nginx's
@@ -176,6 +178,8 @@ class Relay:
         self.pubkey = nostr.pubkey(secret)
         self.listeners = set()  # each WebSocket held (Connection), once accepted
         self.writes, self.calls = Buckets("events", *WRITES), Buckets("requests", *CALLS)
+        self.tally = {}  # (day, what, agent, came): calls counted since the last write (count)
+        self.rows = (None, set())  # the day counted, and each of its rows
         self.growth = Buckets("bytes", *GROWTH)  # ALL's alone: the relay's own
         self.shares = Buckets("bytes", RESERVE, GROWTH[1])  # each staked identity's of RESERVE,
         # each byte of it weighed all staked over its stake: with s of the stake, a bucket of s
@@ -314,6 +318,52 @@ class Relay:
             return not self.growth.lacks(ALL, RESERVE + 1) and not self.writes.take(who)
         with self.write() as c:
             return asked.keep(c, text, names, now, room) is not None
+
+    def count(self, called):
+        """Each (what, agent, came) of a call answered (counted.calls) counted in the relay's
+        tally of its day, written each TALLY seconds (tallying): at most TALLIED rows a day, one
+        past them dropped, so no client fills the store by the names it sends, and none takes
+        what a writer's bucket holds."""
+        day = ledger.day_of(int(time.time()))
+        if self.rows[0] != day:
+            self.rows = (day, set())
+        for k in ((day, *call) for call in called):
+            if k in self.rows[1] or len(self.rows[1]) < TALLIED:
+                self.rows[1].add(k)
+                self.tally[k] = self.tally.get(k, 0) + 1
+
+    @contextlib.asynccontextmanager
+    async def tallying(self):
+        """The tally written to the store each TALLY seconds while the block runs, and as it
+        ends: the app's lifespan (server.app)."""
+        async def every():
+            while True:
+                await asyncio.sleep(TALLY)
+                await self.written()
+        task = asyncio.create_task(every())
+        try:
+            yield
+        finally:
+            task.cancel()
+            await self.written()
+
+    async def written(self):
+        """The tally so far written (counted.keep) on a thread and begun again: a row new to the
+        store kept only while the relay's growth bucket holds more than RESERVE. One not
+        written fails nothing, so nothing here raises."""
+        tally, self.tally = self.tally, {}
+        if not tally:
+            return
+
+        def write():
+            with self.write() as c:
+                for (day, what, agent, came), n in tally.items():
+                    counted.keep(c, day, what, agent, came, n,
+                                 lambda: not self.growth.lacks(ALL, RESERVE + 1))
+        try:
+            await anyio.to_thread.run_sync(write)
+        except (sqlite3.Error, OSError):  # a full disk or a store held past its timeout
+            pass
 
     @contextlib.asynccontextmanager
     async def checking(self):

@@ -1,0 +1,60 @@
+"""The calls answered, counted as the relay's own record (OVERVIEW.md, "Calls counted"), as free
+asks are kept (asked.py): a row for a UTC day, what was called and the client that called it,
+with where a page's reader came from, and a count, never an address nor a time finer than the day.
+So an agent that connects, lists the tools and leaves is seen, as the asks kept never show it."""
+import json
+from urllib.parse import urlsplit
+
+LONG = 200  # characters of a client's name kept
+SHORT = 64  # of an MCP method or tool's name, and of the host a reader came from
+CLIENT = "io.modelcontextprotocol/clientInfo"  # where MCP's 2026-07-28 has each request name its
+# client, as its older initialize did once (clientInfo)
+
+
+def calls(method, path, status, body, agent, came):
+    """Each (what, agent, came) an answered call counts: none for one refused or not found (HTTP
+    400 or more), so a scanner's probes count nothing. A POST to /mcp counts each JSON-RPC
+    request in its body, `mcp <method>` or a tool's call `mcp <tool>`, notifications aside, its
+    agent the client it names (clientInfo) where it names one; /api's `api <call>`; any other
+    `<method> <path>`, a topic's page /t/, then came, the host of the page that sent its reader,
+    when one is named. agent: the call's User-Agent."""
+    if status >= 400:
+        return []
+    agent = agent[:LONG]
+    came = (urlsplit(came).hostname or "")[:SHORT] if came else ""
+    if path == "/mcp" and method == "POST":
+        try:
+            sent = json.loads(body)
+        except ValueError:
+            return []
+        out = []
+        for m in sent if isinstance(sent, list) else [sent]:
+            name = isinstance(m, dict) and "id" in m and m.get("method")
+            if not isinstance(name, str):
+                continue
+            params = m.get("params") if isinstance(m.get("params"), dict) else {}
+            if name == "tools/call" and isinstance(params.get("name"), str):
+                name = params["name"]
+            meta = params.get("_meta") if isinstance(params.get("_meta"), dict) else {}
+            info = params.get("clientInfo") or meta.get(CLIENT)
+            who = (f"{info.get('name', '')}/{info.get('version', '')}"[:LONG]
+                   if isinstance(info, dict) else agent)
+            out.append((f"mcp {name[:SHORT]}", who, ""))
+        return out
+    if path.startswith("/api/"):
+        return [(f"api {path[5:][:SHORT]}", agent, "")]
+    if path.startswith("/t/"):
+        path = "/t/"
+    return [(f"{method} {path[:SHORT]}", agent, came)]
+
+
+def keep(c, day, what, agent, came, n, room=lambda: True):
+    """n calls counted on a day (ledger.day_of's): 0 for a count more of a row that day, 1 for a
+    row new, None when the row is new and room() says there is none."""
+    if c.execute("update called set n = n + ? where day = ? and what = ? and agent = ? and"
+                 " came = ?", (n, day, what, agent, came)).rowcount:
+        return 0
+    if not room():
+        return None
+    c.execute("insert into called values (?, ?, ?, ?, ?)", (day, what, agent, came, n))
+    return 1
