@@ -419,6 +419,32 @@ def test_a_things_page_and_a_topics_read_say_each_review_a_line(api, ann, bob):
             json.dumps(whole))
 
 
+def test_a_things_page_and_a_topics_read_say_a_reviews_proof_where_it_names_a_transaction(
+        api, ann, bob, carl, dave, erin):
+    """A review naming its transaction says where its proof stands on a thing's page and in a
+    topic's read, the word a topic's web page marks it by (web.PROOF): paid, proven (a call
+    alone), waiting or not; a claim, naming none, says nothing, so the line an LLM pays to read
+    grows only where a proof tells one review from another."""
+    at = "https://api.elevenlabs.io/v1/text-to-speech"
+    assert api.api("publish", {"event": ann.topic("elevenlabs", "Voices.")})[0] == 200
+
+    def review(who, name, n=0):
+        return api.ok("review", name=name, text="Read 3 voices aloud.", rating=0.8,
+                      need="text to speech", tx=f"31337:0x{n:064x}" if n else "",
+                      nsec=who.secret)["id"]
+    paid, call, waiting, not_, claim, thing = (
+        review(bob, "elevenlabs", 1), review(carl, "elevenlabs", 2), review(dave, "elevenlabs", 3),
+        review(erin, "elevenlabs", 4), review(ann, "elevenlabs"), review(bob, at, 5))
+    with db.connect(api.path) as c:
+        used.keep(c, paid, 1, ann.pubkey, 1, ("ethereum:31337:coin", 5))
+        used.keep(c, call, 1, ann.pubkey, 2)
+        used.keep(c, not_, 0, None, 3)
+        used.keep(c, thing, 1, None, 4, ("ethereum:31337:coin", 5))
+    said = {r["id"]: r.get("proof", "-") for r in api.ok("topic", name="elevenlabs")["comments"]}
+    assert said == {paid: "paid", call: "proven", waiting: "waiting", not_: "not", claim: "-"}
+    assert [r["proof"] for r in api.ok("thing", id=at)["reviews"]] == ["paid"]
+
+
 def test_a_review_in_one_call_signed_by_the_nsec_given_or_one_made_and_answered_once_kept_nowhere(
         api, tmp_path, caplog, ann, bob):
     """review, over MCP and /api alike, signs the review the command line's used signs (one

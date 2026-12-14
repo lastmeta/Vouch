@@ -452,6 +452,16 @@ def state(c, id):
             "amount": row["amount"], "checked": row["checked"], "tries": row["tries"]}
 
 
+def proofs(c, ids):
+    """{id: where its proof stands, a word} of each of ids that is a use report kept: claim, it
+    names no transaction; waiting, not yet asked of its chain; paid, a payment proven; proven, a
+    call alone, nothing paid; not, its transaction proves neither (state says one whole)."""
+    return {r["report"]: "claim" if r["tx"] is None else "waiting" if r["proof"] is None else
+            "not" if not r["proof"] else "proven" if r["amount"] == "0" else "paid"
+            for r in c.execute("select report, tx, proof, amount from used where report in (%s)"
+                               % ",".join("?" * len(ids)), ids)}
+
+
 def reuse(c):
     """The rows of the use reports kept, made of the comments kept, a store's from before
     them (db.init)."""

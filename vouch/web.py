@@ -22,7 +22,7 @@ HEADERS = {"content-security-policy": "default-src 'none'; style-src 'unsafe-inl
 STYLE = ("body{font:16px/1.5 system-ui,sans-serif;max-width:50em;margin:2em auto;padding:0 1em}"
          "pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f4f4f4;padding:.5em}"
          "dt{font-weight:bold}li{margin:.5em 0}")
-PROOF = {"claim": "a claim, it names no transaction",
+PROOF = {"claim": "a claim, it names no transaction",  # each word of used.proofs
          "waiting": "its transaction is not yet proven on its chain",
          "proven": "a call to the builder, proven on its chain, nothing paid",
          "paid": "a payment to the builder, proven on its chain",
@@ -63,16 +63,17 @@ def read_topic(c, name):
     """What a topic's page shows, as the store keeps it: the version shown with what weighs it
     and who wrote it (kb.showing), the verdicts it says (kb.verdicts), how many versions by how
     many authors, the first COMMENTS of its comments, each with where its proof stands where it
-    is a use report, and whether more are left; None when it shows none."""
+    is a use report (used.proofs), and whether more are left; None when it shows none."""
     d = kb.normalize(name)
     if not (found := kb.showing(c, d)):
         return None
     now, line = found
     count, authors, _ = store.counted(c, d, now["id"])
     comments, _, more = store.after(c, "events_comments", "topic", d, "", READ)
+    proofs = used.proofs(c, [e["id"] for e in comments[:COMMENTS]])
     return {"topic": d, "event": now, "line": line, "verdicts": kb.verdicts(c, now),
             "versions": count, "authors": authors,
-            "comments": [{**e, "proof": used.state(c, e["id"])} for e in comments[:COMMENTS]],
+            "comments": [{**e, "proof": proofs.get(e["id"])} for e in comments[:COMMENTS]],
             "more": more or len(comments) > COMMENTS}
 
 
@@ -82,10 +83,7 @@ def topic_html(base, found):
     by, behind = kb.by_text(line), kb.behind_text(line)
     items = []
     for c in found["comments"]:
-        proof = c["proof"]
-        kind = "paid" if proof and proof["proof"] == "proven" and proof["amount"] != "0" \
-            else proof and proof["proof"]
-        mark = f"<b>use report: {esc(PROOF[kind])}</b> " if proof else ""
+        mark = f"<b>use report: {esc(PROOF[c['proof']])}</b> " if c["proof"] else ""
         items.append(f"<li><p>{mark}{esc(nostr.npub(c['pubkey']))}, {day(c['created_at'])}</p>"
                      f"<pre>{esc(short(c['content']))}</pre></li>")
     more = (f"<p>More comments: the topic call, {esc(base)}/api/topic.</p>"

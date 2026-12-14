@@ -586,7 +586,9 @@ def calls(relay):
 
         Returns thing, its id as Vouch keeps it; reviews, the comments on it (NIP-22, kind 1111,
         its id their I tag), newest first, each a line: its id, kind, author, created_at, rating
-        where it has one, content, the first 192 characters of its words, and nevent, the link
+        where it has one, proof where it names a transaction, as the proof call proves it (paid;
+        proven, a call alone, nothing paid; waiting; or not), content, the first 192 characters
+        of its words, and nevent, the link
         a topic cites it by (thread reads one whole); one that ran another's again with ran,
         that review's id and whether it held (both rated 0.5 or more, or both under), one others
         ran again with ran_again, how many other keys held it and how many not, each key's

@@ -49,8 +49,10 @@ in the protocol needs it to be the only one.
 - **Search**: NIP-50, a `search` field in a relay's filter, results by match quality; the
   `search` call over `/api` and MCP answers each a line (`kb.line`), a topic's version its name,
   title and summary, so an agent asking which topics exist reads none's content. A thing's page
-  and a topic's read say each comment so too, a review with its rating: the page an agent reads
-  before it picks says its verdict and what each review says, and `thread` reads one whole.
+  and a topic's read say each comment so too, a review with its rating, and with its proof
+  where it names a transaction (`used.proofs`: paid, proven, waiting or not; a claim's word, the
+  most of them, unsaid): the page an agent reads before it picks says its verdict and what each
+  review says and proves, and `thread` reads one whole.
 - **Vouch's events carry the tag `["t", "vouch"]`**, so a relay or client can follow Vouch's
   conversation alone.
 
