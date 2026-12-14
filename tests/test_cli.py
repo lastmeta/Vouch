@@ -504,6 +504,28 @@ def test_a_thing_is_reviewed_by_where_it_lives_with_no_topic_written(run, keyfil
     assert [r["content"] for r in run("show", "pkg:npm/left-pad")[1]["reviews"]] == ["padded"]
 
 
+def test_a_topic_names_the_thing_it_is_about_so_the_things_page_shows_it(run, keyfile):
+    """topic write --thing names a thing the topic is about by where it lives, an i tag of its
+    NIP-73 id normalized as a review's root is (nostr.external) and k its type, again for more:
+    so the thing's page shows the topic, its verdict. A topic's name, or a URL naming a user, is
+    refused before anything is sent."""
+    keyfile.write_text(f"VOUCH_KEY_VOUCH={VOUCH.secret}\n")
+    at = "https://api.elevenlabs.io/v1/text-to-speech"
+    code, wrote = run("--as", "ann", "topic", "write", "ElevenLabs", "--summary", "voices",
+                      "--text", "Text to speech.", "--thing", "HTTPS://API.ElevenLabs.io/v1/"
+                      "text-to-speech#x", "--thing", "pkg:npm/elevenlabs")
+    assert code == 0
+    tags = run("show", wrote["id"])[1]["event"]["tags"]
+    assert [t for t in tags if t[0] in ("i", "k")] == [["i", at], ["i", "pkg:npm/elevenlabs"],
+                                                         ["k", "web"], ["k", "pkg"]]
+    for thing in (at, "pkg:npm/elevenlabs"):
+        assert [t["topic"] for t in run("show", thing)[1]["topics"]] == ["elevenlabs"]
+    for wrong, why in (("eleven labs", "where it lives"), ("https://me:pw@example.com/", "would publish")):
+        code, said = run("--as", "ann", "topic", "write", "x", "--text", "y", "--thing", wrong)
+        assert code == 1 and why in said
+    assert run("show", "x")[0] == 1
+
+
 def test_a_use_report_tags_by_p_the_author_shown_and_each_builders_version(
         keyfile, monkeypatch, ann, bob, carl):
     """A builder whose version is not the one shown hears the report too (the topic's read says

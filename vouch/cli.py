@@ -193,8 +193,13 @@ def write(args):
     d = kb.normalize(args.name)
     if not d or content is None:
         raise Error("a topic needs a name with letters or numbers, and --file or --text")
+    things = [lives(t) for t in args.thing or []]
+    if None in things:
+        raise Error("--thing names a thing by where it lives: its URL, or its package's purl"
+                    " (pkg:npm/left-pad)")
     tags = [["d", d], ["title", args.title or args.name]]
     tags += [["summary", args.summary]] if args.summary else []
+    tags += [["i", at] for at, _ in things] + [["k", k] for k in dict.fromkeys(k for _, k in things)]
     tags += [payee(a) for a in args.address or []]
     if args.fork:
         was = event(args.fork)
@@ -278,6 +283,15 @@ def least(text):
     return usage.asset(int(chain_id), token), int(amount)
 
 
+def lives(text):
+    """(its NIP-73 id, k) of a thing named by where it lives (nostr.external), None when text
+    names none (a topic's name)."""
+    try:
+        return nostr.external(text)
+    except ValueError as e:
+        raise Error(str(e)) from None
+
+
 def used(args):
     """A use report: a comment tagged used, with the transaction named by an i tag when one is
     given (NIP-73). On a thing named by where it lives, its root its NIP-73 id (nostr.external),
@@ -285,11 +299,7 @@ def used(args):
     builder's."""
     _, secret = signer(args)
     tx = [["i", "ethereum:%d:tx:%s" % onchain(args.tx, "a transaction", TX, 64)]] if args.tx else []
-    try:
-        thing = nostr.external(args.name)
-    except ValueError as e:
-        raise Error(str(e)) from None
-    if thing:
+    if thing := lives(args.name):
         at, k = thing
         tags = [["I", at], ["K", k], ["i", at], ["k", k], ["t", "used"], *tx]
         return {"id": sent(secret, kb.COMMENT, args.text, tags)["id"], "thing": at}
@@ -535,6 +545,10 @@ def parser():
     p.add_argument("--address", action="append", metavar="CHAIN:ADDRESS",
                    help="an address you are paid at, as 8453:0x..., then :0x... the token that"
                    " pays it; again for more: a use report's payment to it is proved")
+    p.add_argument("--thing", action="append", metavar="URL_OR_PURL",
+                   help="a thing it is about, by where it lives: its URL, or its package's purl"
+                   " (pkg:npm/left-pad); again for more: while your version is the one shown,"
+                   " the thing's page shows the topic, its verdict")
     p.add_argument("--fork", metavar="EVENT_ID", help="the version yours is built on")
     p.set_defaults(run=write)
     p = topic.add_parser("delete", parents=[signs], help="take your versions of a topic out"
