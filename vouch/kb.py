@@ -31,6 +31,7 @@ CANDIDATES = 1000  # rows of the listings' index an ask reads to find what to sc
 # shares, each word's best (found)
 LISTINGS = 10  # listings a thing's page says at most, as an answer's topics: one repository a bulk
 # filler names is in thousands of the MCP registry's (3,599 on 12-14)
+TOLD = 2  # of each verdict an answer says, the reviews whose words it says, the most weighed
 
 
 ASK_REPORT = ("\n\nIf you use one of these, report it, so the next agent knows what happened: "
@@ -97,6 +98,21 @@ def line(e):
             "created_at": e["created_at"], **said}
 
 
+def judged(c, v, score=None):
+    """A version's card as an answer names it: what weighs it (behind) and the verdicts it says
+    (verdicts), each as an answer says it (told)."""
+    return {**behind(c, v, score), "verdicts": [told(c, x) for x in verdicts(c, v)]}
+
+
+def told(c, v):
+    """A verdict (weight.shown) as an answer says it: the first TOLD reviews it rests on, the
+    most weighed, each with its words as a list says them (listed), so a key the weight key
+    does not rank has no word in an answer."""
+    rests = v["rests_on"]
+    return {**v, "rests_on": [*({**r, "content": listed(store.get(c, r["review"])["content"])}
+                                for r in rests[:TOLD]), *rests[TOLD:]]}
+
+
 def behind(c, v, score=None):
     """A version's card with what weighs it, as the store keeps them: the VOUCH staked behind
     its +, kept in its row (store.plus), and the shares behind it (store.backed); and who
@@ -135,7 +151,7 @@ def match(c, text):
     (store.words) whose stems its version lacks, as Google's results say "Missing:", so a miss
     reads as one: how many (missed), and the first MISSING of them in the ask's order
     (missing). It reads the index's rows of the ask's words and the cards of the best MOST
-    alone."""
+    alone, each with the verdicts its version says (judged)."""
     if not (stem := store.stemmed(c, asked := store.words(text))):
         return []
     said = list(dict.fromkeys(stem.values()))
@@ -155,7 +171,7 @@ def match(c, text):
     best = ranked[0][0] if ranked else 0
     named = [(s, row) for s, row in ranked[:MOST] if s >= RELEVANT * best]
     lacks = {row: [w for w in asked if stem.get(w) not in tf[row]] for _, row in named}
-    return [{**behind(c, store.at(c, row), s), "missing": lacks[row][:MISSING],
+    return [{**judged(c, store.at(c, row), s), "missing": lacks[row][:MISSING],
              "missed": len(lacks[row])} for s, row in named]
 
 
@@ -184,7 +200,8 @@ def found(c, text):
     holding an id to review it by, at least RELEVANT of the best's score, the best of each
     namespace alone, as a search engine collapses a site's results (a bulk filler's thousands of
     near-same listings fill none), FOUND at most; each its source, name, title and description
-    as a list says them, its first id (gather.ids) and how many reviews are on any of its ids.
+    as a list says them, its first id (gather.ids), how many reviews are on any of its ids and
+    the verdict of each of its ids, as published (weight.shown), as an answer says it (told).
     What is scored is read by champion lists (Manning et al., Introduction to Information
     Retrieval, 7.1.3): each of the ask's words its share of CANDIDATES of its rows, best impact
     first, all of a rarer word's, then those listings' rows of the ask's words, so an ask reads
@@ -222,7 +239,11 @@ def found(c, text):
     return [{"source": r["source"], "name": r["name"],
              "title": r["title"] and listed(r["title"]),
              "description": listed(r["description"] or ""), "id": r["id"],
-             "reviews": reviewed(c, r["source"], r["name"])} for r in named]
+             "reviews": reviewed(c, r["source"], r["name"]), "verdicts": [
+                 told(c, v) for (id,) in c.execute(
+                     "select id from listed where source = ? and name = ? order by n",
+                     (r["source"], r["name"])) if (v := weight.shown(c, weight.THING, id))]}
+            for r in named]
 
 
 def reviewed(c, source, name):
@@ -250,10 +271,10 @@ def answer_text(topics, listed=()):
     """Vouch's answer as it reads: a line for what it says, then of each topic, best first, a
     line with its title and summary, one with the ask's words it lacks where it lacks one
     (match's missing), one with who wrote it where a domain did (by_text), one
-    with what weighs it (behind_text), one with its use (used_text) and its link; then the
-    listed things found (found), a line saying them, and of each a line with its title, name
-    and description and one with its reviews and its id; then, once for all, the asking for a
-    report of one used (ASK_REPORT)."""
+    with what weighs it (behind_text), its verdicts' (verdict_lines), one with its use
+    (used_text) and its link; then the listed things found (found), a line saying them, and of
+    each a line with its title, name and description, one with its reviews and its id and its
+    verdicts'; then, once for all, the asking for a report of one used (ASK_REPORT)."""
     lines = topic_lines(topics) if topics else [
         "Vouch's knowledge base has no topic for this yet. Ask again in other words, as a builder"
         " of it would say what it does and how it works, or build it and write the topic: a"
@@ -267,7 +288,8 @@ def answer_text(topics, listed=()):
             reviews = (f"{t['reviews']} review{'s' * (t['reviews'] > 1)}" if t["reviews"]
                        else "Not yet reviewed")
             name = f"{t['title']} ({t['name']})" if t["title"] else t["name"]
-            lines.append(f"\n{n}. {name}: {t['description']}\n{reviews}: its id {t['id']}")
+            lines.append(f"\n{n}. {name}: {t['description']}\n{reviews}: its id {t['id']}"
+                         + "".join(map(verdict_lines, t.get("verdicts", ()))))
     return "\n".join(lines) + (ASK_REPORT if topics or listed else "")
 
 
@@ -281,6 +303,7 @@ def topic_lines(topics):
                    f"{f' and {more} more' if (more := t['missed'] - len(t['missing'])) else ''}\n"
                    if t.get("missing") else "")
         lines.append(f"\n{n}. {t['title']}: {t['summary']}\n{missing}{by_text(t)}{behind_text(t)}"
+                     f"{''.join(map(verdict_lines, t.get('verdicts', ())))}"
                      f"\n{used_text(t)}{trial_text(t)}\nnostr:{t['naddr']}")
     return lines
 
@@ -367,7 +390,7 @@ def answer_of(c, ask_id):
     served = c.execute("select version, score from served where ask = ? order by rank",
                        (ask_id,)).fetchall()
     return {"answer": store.get(c, row["answer"]),
-            "topics": [behind(c, v, r["score"]) for r in served
+            "topics": [judged(c, v, r["score"]) for r in served
                        if (v := store.get(c, r["version"]))]}
 
 
@@ -421,6 +444,16 @@ def verdict_text(v):
     of = f"of {cnt} comment{'s' if cnt != 1 else ''}"
     return (f"{v['rank']} of 100: {n} weighed review{'s' if n != 1 else ''} {of}" if "rank" in v
             else f"none yet: no weighed review {of}")
+
+
+def verdict_lines(v):
+    """A verdict's lines in an answer, each after a line break: its line (verdict_text), naming
+    its thing by its id where it is a thing's, then one of each review whose words it says
+    (told): its rating, its reviewer's weight and its words, quoted."""
+    on = f" on {v['thing']}" if "thing" in v else ""
+    return f"\nVerdict{on}: {verdict_text(v)}" + "".join(
+        f'\nRated {r["rating"]} by a reviewer weighed {r["weight"]} of 100: "{r["content"]}"'
+        for r in v["rests_on"] if "content" in r)
 
 
 def showing(c, d):

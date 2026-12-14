@@ -312,7 +312,7 @@ def test_an_ask_finds_a_listed_thing_by_what_its_listing_says(c):
     assert kb.found(c, "air conditioner prices") == [{
         "source": gather.REGISTRY, "name": "ac.compare/air-conditioners", "title": "compare.ac",
         "description": "US air conditioners in stock, with dated store prices.",
-        "id": "https://compare.ac/api/mcp", "reviews": 0}]
+        "id": "https://compare.ac/api/mcp", "reviews": 0, "verdicts": []}]
     assert names(kb.found(c, "motion graphics")) == ["ai.impractical/motion"]
     assert kb.found(c, "publish") == [] and kb.found(c, "the") == []
     assert kb.found(c, "air motion") == []  # each holds one of two words (kb.fits)

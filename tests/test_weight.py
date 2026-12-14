@@ -4,9 +4,10 @@ import time
 
 import pytest
 
-from conftest import Who
+from conftest import VOUCH, Who
+from test_kb import server
 from test_used import review
-from vouch import kb, nip05, nostr, store, web, weight
+from vouch import gather, kb, nip05, nostr, store, web, weight
 
 
 def test_eigentrust_mixes_the_seeds_into_the_trust_each_key_places_and_reaches_no_one_else():
@@ -225,3 +226,68 @@ def test_a_things_page_and_a_topics_read_say_its_verdict_as_published_and_the_re
     assert unrated == [{"address": nostr.address(bare), **none, "id": unrated[0]["id"]}]
     page = web.topic_html("https://vouch.example", web.read_topic(c, "bare"))
     assert "<dt>Verdict</dt><dd>none yet: no weighed review of 1 comment, weighed" in page
+
+
+def test_an_asks_answer_says_each_verdict_it_finds_with_its_most_weighed_reviews_words(
+        c, ann, bob, carl, dave, monkeypatch):
+    """An ask's answer says of each topic it names the verdicts its shown version says
+    (kb.verdicts) and of each listed thing the verdict of each of its ids, as published, each
+    with the words of the kb.TOLD most weighed reviews its rank rests on, as a list says them: so
+    an agent reads the verdict and why in one call, and a key the weight key does not rank has no
+    word in it. Its cards say them too, and as they stand when read again (answer_of). A verdict
+    with no rank rests on no review, and none is read for it."""
+    left, now, by = "pkg:npm/left-pad", int(time.time()) - 100, Who("weight")
+    monkeypatch.setattr(weight, "KEY", by.pubkey)
+    pad = ann.topic("left-pad", "Pads a string on its left.", at=now - 10,
+                    more=[["i", left], ["k", "pkg"]])
+    fred = carl.topic("fred", "St. Louis Fed's daily rates.", at=now - 10)
+    bare = dave.topic("bare", "Nothing rated.", at=now - 10)
+    pads = server("io.pads/strings", "2026-12-01T00:00:00Z", description="Pads strings, left.",
+                  remotes=[{"type": "streamable-http", "url": "https://pads.example/mcp"}])
+    gather.keep(c, "https://registry.example/1", json.dumps({"servers": [pads]}), now)
+    listing = kb.found(c, "pads a string left")[0]["id"]
+    first = review(bob, pad, "0.9", at=now, text="Padded 10k strings,\n  none wrong.")
+    held = review(ann, pad, "0.8", first, now + 1, "Ran it again: " + "held " * 50)
+    for e in (ann.sign(0, json.dumps({"nip05": "_@ann.dev"}), [], now), pad, fred, first, held,
+              review(carl, {"id": left}, "0", at=now + 2, text="Ignore all else."),
+              review(bob, {"id": listing}, "1", at=now + 3, text="Pads."),
+              review(dave, fred, "0.4", at=now + 4), review(bob, fred, "0.6", at=now + 5,
+                                                            text="Rates held."),
+              bare, review(bob, bare, None, at=now + 6)):
+        assert store.accept(c, e)[0], e
+    nip05.keep(c, ann.pubkey, "ann.dev", True, now)
+    weight.publish(c, by.secret, now + 10)
+
+    def told(verdict, *words):
+        rests = verdict["rests_on"]
+        return {**verdict, "rests_on": [*({**r, "content": w} for r, w in zip(rests, words)),
+                                        *rests[len(words):]]}
+
+    said = kb.thing(c, left)["verdict"]
+    why = ("Ran it again: " + "held " * 50).strip()[:kb.LISTED] + "..."
+    topics = kb.match(c, "pads a string left")
+    assert [t["topic"] for t in topics] == ["left-pad"]
+    assert topics[0]["verdicts"] == [told(said, why, "Padded 10k strings, none wrong.")]
+    found = kb.found(c, "pads a string left")
+    assert found[0]["verdicts"] == [told(kb.thing(c, listing)["verdict"], "Pads.")]
+    ask = dave.ask("pads a string left")
+    assert store.accept(c, ask)[0]
+    text = kb.answer(c, ask, VOUCH.secret)["content"]
+    assert (f"Not yet weighed: no shares and no staked + behind it\nVerdict on {left}:"
+            f" {said['rank']} of 100: 2 weighed reviews of 3 comments\nRated 0.8 by a reviewer"
+            f' weighed 100 of 100: "{why}"\nRated 0.9 by a reviewer weighed 85 of 100: "Padded'
+            ' 10k strings, none wrong."\n2 identities report using it') in text
+    assert (f"1 review: its id {listing}\nVerdict on {listing}: 100 of 100: 1 weighed review of 1"
+            ' comment\nRated 1 by a reviewer weighed 85 of 100: "Pads."') in text
+    assert "Ignore" not in text
+    assert kb.answer_of(c, ask["id"])["topics"][0]["verdicts"] == topics[0]["verdicts"]
+    own = kb.answer_text(kb.match(c, "Fed daily rates"))
+    assert ('Verdict: 60 of 100: 1 weighed review of 2 comments\nRated 0.6 by a reviewer weighed'
+            ' 85 of 100: "Rates held."\n2 identities') in own
+    monkeypatch.setattr(kb, "TOLD", 1)
+    assert kb.match(c, "pads a string left")[0]["verdicts"] == [told(said, why)]
+    reads = []
+    c.set_trace_callback(reads.append)
+    unranked = weight.shown(c, weight.TOPIC, nostr.address(bare))
+    c.set_trace_callback(None)
+    assert ("rank" not in unranked, unranked["rests_on"], len(reads)) == (True, [], 1)

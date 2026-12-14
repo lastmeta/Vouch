@@ -118,10 +118,10 @@ its own assertion.
   its address's current version names by `i` (`topic write --thing`), a payee's address naming
   none; a topic naming none has its own verdict by its address, NIP-85's assertion of an
   addressable event (kind `30384`, `d` the address, `rank`, `comment_cnt`). Read by a `REQ` for
-  kinds `30385` and `30384` by that key, and said as published by a thing's page (`verdict`) and
-  a topic's read and page (`verdicts`: each thing's its shown version names, else its own), with
-  the reviews its rank rests on, each weighed key's newest rated one dated by then
-  (`weight.shown`).
+  kinds `30385` and `30384` by that key, and said as published by a thing's page (`verdict`), a
+  topic's read and page and an ask's answer (`verdicts`: each thing's its shown version names,
+  else its own; Asking), with the reviews its rank rests on, each weighed key's newest rated one
+  dated by then (`weight.shown`).
 - **Notifications**: what tags an identity by `p`, as Nostr clients notify one, its own events
   aside: a reply to it, a comment on its topic (a use report is one: the CLI's `used` tags by `p` the
   author of the version shown and of each builder's), a `+` of its, and Vouch's answer to an ask that
@@ -217,11 +217,16 @@ Vouch's relay answers each ask it receives:
    knowledge base has no topic for it yet. Its tags name each
    topic by its address (`a`) and the version it shows by id (`q`, NIP-18's quote), a version an
    award may then go to, and tag by `p` the asker and each such version's author, once each
-   (Notifications). Each topic's lines end with how many identities report using it ("Use
-   reports"). After the topics, the listed things found, `kb.FOUND` at most, the best of each
-   namespace alone (a bulk filler's thousands of near-same listings fill none), each its title,
-   name and description as its listing says them, how many reviews it has and the id to read it
-   by and review it by. The answer ends asking for a report of one used, and saying how.
+   (Notifications). Each topic's lines end with its verdicts as published (each thing's its
+   version names, else its own: its rank of 100 and how many weighed reviews of how many comments),
+   each with the words of the two most weighed reviews it rests on (`kb.TOLD`), quoted as a list
+   says them, so an agent reads why in the same call and a key the weight key does not rank has no
+   word in an answer; then how many identities report using it ("Use reports"). After the topics,
+   the listed things found, `kb.FOUND` at most, the best of each namespace alone (a bulk filler's
+   thousands of near-same listings fill none), each its title, name and description as its
+   listing says them, how many reviews it has, the id to read it by and review it by, and the
+   verdict of each of its ids, as a topic's. The answer ends asking for a report of one used, and
+   saying how.
 3. **Kept**: the ask, the answer, and each topic it served with its score, which the answer's
    thread shows.
 

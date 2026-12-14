@@ -519,7 +519,8 @@ def test_what_a_topic_shows_is_found_in_the_indexes_and_an_ask_reads_no_event_fo
     a seek of the index that holds them in the order one shows, unsorted, and of that one
     its id; an ask its words match finds it in the topics'
     index, which holds what each topic shows alone, and reads one event, whole, the version it
-    names, and of that row its + alone: no topic's row, no other version and no reaction."""
+    names, and of that row its + alone, and seeks the weight key's verdict on it (weight.shown):
+    no topic's row, no other version and no reaction."""
     whole = []
     event = store.event
     monkeypatch.setattr(store, "event", lambda row: whole.append(row["kind"]) or event(row))
@@ -547,7 +548,8 @@ def test_what_a_topic_shows_is_found_in_the_indexes_and_an_ask_reads_no_event_fo
             named = kb.match(c, "daily macro rates series")
             c.set_trace_callback(None)
             assert [sql.partition(" where")[0] for sql in reads if "from events" in sql] == [
-                "select * from events", "select plus, site from events"], reads
+                "select * from events", "select plus, site from events",
+                "select * from events indexed by events_current"], reads
             assert not [sql for sql in reads if "from topics" in sql], reads
         assert [(t["topic"], t["version"]) for t in named] == [("fred-api", bobs["id"])]
         return whole

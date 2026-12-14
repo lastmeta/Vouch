@@ -195,7 +195,7 @@ def shown(c, kind, d):
     comment_cnt; created_at, when it was weighed; id, its event's; and rests_on, each review its
     rank averages (about, verdicts): each key's newest rated review of it dated by then, by a
     key the weight key ranks above 0 now (USER), its rating and that rank as weight, the most
-    weighed first. None till one is published."""
+    weighed first; none, unread, where it has no rank. None till one is published."""
     row = c.execute("select * from events indexed by events_current where kind = ? and pubkey = ?"
                     " and d = ? and superseded_by is null and hidden_by is null",
                     (kind, KEY, d)).fetchone()
@@ -203,6 +203,12 @@ def shown(c, kind, d):
         return None
     e = store.event(row)
     said = {t[0]: t[1] for t in e["tags"] if len(t) > 1}
+    out = {("thing" if kind == THING else "address"): d,
+           **({"rank": int(said["rank"])} if "rank" in said else {}),
+           "comment_cnt": int(said.get("comment_cnt", 0)), "created_at": e["created_at"],
+           "id": e["id"], "rests_on": []}
+    if "rank" not in said:  # no weighed key rated it: its rank rests on no review
+        return out
     if kind == THING:  # its own reviews, and those on each topic address whose version names it
         at = [nostr.address(v) for v in map(store.event, c.execute(
             "select e.* from tags t join events e on e.id = t.event where t.name = 'i' and"
@@ -224,10 +230,6 @@ def shown(c, kind, d):
         "select d, tags from events indexed by events_current where kind = ? and pubkey = ? and"
         " d in (%s) and superseded_by is null and hidden_by is null" % ",".join("?" * len(newest)),
         (USER, KEY, *newest))} if newest else {}  # SQLite plans no in () by an index
-    rests = sorted(({"review": id, "pubkey": k, "rating": rating, "weight": weighed[k]}
-                    for k, (id, rating) in newest.items() if weighed.get(k)),
-                   key=lambda r: -r["weight"])
-    return {("thing" if kind == THING else "address"): d,
-            **({"rank": int(said["rank"])} if "rank" in said else {}),
-            "comment_cnt": int(said.get("comment_cnt", 0)), "created_at": e["created_at"],
-            "id": e["id"], "rests_on": rests}
+    return {**out, "rests_on": sorted(
+        ({"review": id, "pubkey": k, "rating": rating, "weight": weighed[k]}
+         for k, (id, rating) in newest.items() if weighed.get(k)), key=lambda r: -r["weight"])}

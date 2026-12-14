@@ -184,7 +184,10 @@ def calls(relay):
         missing, the ask's words it lacks (the first 10), and missed, how many; and listed, the
         things the MCP registry lists that your words match, after the topics, best first, one a
         publisher, each with its source, name, title, description, id (to read it by, thing, and
-        review it by, used) and reviews, how many. Asked by event:
+        review it by, used) and reviews, how many. Each topic and listed thing has verdicts, as
+        thing says a verdict (a topic's of each thing its version names, else its own; a listed
+        thing's of each of its ids), the first 2 of rests_on each with its words (content), as the
+        text quotes them: a key Vouch's weight key does not rank has none. Asked by event:
         ask, its id, and answer, Vouch's reply event. Refused: neither text nor event, or over
         1024 different words."""
         if event is None:
