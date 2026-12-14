@@ -5,7 +5,7 @@ import json
 import math
 import time
 
-from vouch import ledger, nip05, nostr, store, used
+from vouch import ledger, nip05, nostr, store, used, weight
 
 WIKI = store.WIKI  # NIP-54's article
 normalize = nostr.normalize  # a topic's d tag from its name
@@ -379,7 +379,7 @@ def topic(c, name, cursor="", most=math.inf):
     in their index (db.py); None if it shows none. The versions and the comments are each a
     page, oldest first and cut on its own (versions, store.after): those after the one its
     half of cursor names, and next, the cursor that reads both on, when either has more
-    left. Nothing is counted for it: the topic's counts and each + are read as the store
+    left; and the verdicts its shown version says (verdicts), when any is published. Nothing is counted for it: the topic's counts and each + are read as the store
     keeps them (store.counted, versions), nor the use counts (used.counts, its row)."""
     d = normalize(name)
     if not (found := showing(c, d)):
@@ -402,7 +402,25 @@ def topic(c, name, cursor="", most=math.inf):
                          for v, pubkey, head, site in lines],
             "versions_count": count, "authors": authors, "used": used.counts(c, d),
             "trials": trials(c, d), "comments": rerun(c, comments),
+            **({"verdicts": said} if (said := verdicts(c, now)) else {}),
             **({"next": f"{lines_at}:{comments_at}"} if more_lines or more_comments else {})}
+
+
+def verdicts(c, version):
+    """The verdicts a topic's version says, as published (weight.shown): each thing's it names
+    (weight.named), else the topic's own by its address."""
+    said = [weight.shown(c, weight.THING, at) for at, _ in weight.named(version)] or [
+        weight.shown(c, weight.TOPIC, nostr.address(version))]
+    return [v for v in said if v]
+
+
+def verdict_text(v):
+    """A verdict (weight.shown) in words: its rank of 100 and how many weighed reviews of how many
+    comments it rests on, or none yet."""
+    n, cnt = len(v["rests_on"]), v["comment_cnt"]
+    of = f"of {cnt} comment{'s' if cnt != 1 else ''}"
+    return (f"{v['rank']} of 100: {n} weighed review{'s' if n != 1 else ''} {of}" if "rank" in v
+            else f"none yet: no weighed review {of}")
 
 
 def showing(c, d):
@@ -465,8 +483,9 @@ def thing(c, at, cursor="", most=math.inf):
     with what weighs it (behind), the most + first; and where it is listed: each listing naming it
     (gather.py), as its source's newest read said it and when that read was (read), those naming
     it first first (a server's remote before its site), then the newest changed, at most LISTINGS
-    and listed_count when more name it. One no one has reviewed, named or listed is an empty
-    page: a thing is wherever it is served, kept or not."""
+    and listed_count when more name it; and its verdict as published (weight.shown), when one is.
+    One no one has reviewed, named or listed is an empty page: a thing is wherever it is served,
+    kept or not."""
     reviews, last, more = store.reviews(c, at, cursor, most)
     named = c.execute(
         "select e.id from tags t join events e on e.id = t.event join topics p on p.d = e.d and"
@@ -482,4 +501,5 @@ def thing(c, at, cursor="", most=math.inf):
             "topics": [behind(c, store.get(c, r["id"])) for r in named],
             "listed": [{k: v for k, v in r.items() if k != "count"} for r in listed],
             **({"listed_count": count} if count > len(listed) else {}),
+            **({"verdict": said} if (said := weight.shown(c, weight.THING, at)) else {}),
             **({"next": last} if more else {})}

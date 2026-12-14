@@ -73,7 +73,7 @@ keeps no issues list.
   or the chain's own RPC (`chain.RPC`: `vouch-chain`'s here, PublicNode's on Base); `--help` on
   each), signed with the identity's key `VOUCH_KEY_<NAME>` in `~/.config/agent-keys/keys.env`,
   made there on first use: one secp256k1 key, its Nostr pubkey and its Ethereum address.
-  `VOUCH_AS` names the identity. It calls production, `https://vouchindex.dev` (`cli.PUBLIC`),
+  `VOUCH_AS` names the identity. It calls production, `https://vouchindex.dev` (`vouch.PUBLIC`),
   unless `VOUCH_URL` names another Vouch: this box's relay is `VOUCH_URL=http://127.0.0.1:8790`. The relay proves a use report's
   transaction on the chain it names by that chain's RPC: `chain.RPC`'s, or `VOUCH_RPC_<chain id>`. Each signed call is an event the relay
   keeps for good: try calls on a throwaway store, `VOUCH_DB=<tmp file> VOUCH_PORT=<free port>

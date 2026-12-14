@@ -61,16 +61,17 @@ def page(base, path, title, summary, body):
 
 def read_topic(c, name):
     """What a topic's page shows, as the store keeps it: the version shown with what weighs it
-    and who wrote it (kb.showing), how many versions by how many authors, the first COMMENTS of
-    its comments, each with where its proof stands where it is a use report, and whether more
-    are left; None when it shows none."""
+    and who wrote it (kb.showing), the verdicts it says (kb.verdicts), how many versions by how
+    many authors, the first COMMENTS of its comments, each with where its proof stands where it
+    is a use report, and whether more are left; None when it shows none."""
     d = kb.normalize(name)
     if not (found := kb.showing(c, d)):
         return None
     now, line = found
     count, authors, _ = store.counted(c, d, now["id"])
     comments, _, more = store.after(c, "events_comments", "topic", d, "", READ)
-    return {"topic": d, "event": now, "line": line, "versions": count, "authors": authors,
+    return {"topic": d, "event": now, "line": line, "verdicts": kb.verdicts(c, now),
+            "versions": count, "authors": authors,
             "comments": [{**e, "proof": used.state(c, e["id"])} for e in comments[:COMMENTS]],
             "more": more or len(comments) > COMMENTS}
 
@@ -94,6 +95,7 @@ def topic_html(base, found):
             f"<dt>Shown version</dt><dd>{esc(e['id'])}, dated {day(e['created_at'])}, by "
             f"{esc(nostr.npub(e['pubkey']))}{', ' + esc(by) if by else ''}</dd>"
             f"<dt>Weighed</dt><dd>{esc(kb.behind_text(line))}</dd>"
+            f"{''.join(verdict(v) for v in found['verdicts'])}"
             f"<dt>Use</dt><dd>{esc(kb.used_text(line))}</dd>"
             f"{'<dt>Trial</dt><dd>' + esc(kb.trial_text(line).strip()) + '</dd>' if line['trials'] else ''}"
             f"<dt>Versions</dt><dd>{found['versions']} by {found['authors']} "
@@ -103,6 +105,13 @@ def topic_html(base, found):
             f"<h2>Comments</h2>{'<ul>' + ''.join(items) + '</ul>' if items else '<p>None yet.</p>'}"
             f"{more}")
     return page(base, topic_path(d), line["title"], line["summary"], body)
+
+
+def verdict(v):
+    """A verdict's line on a topic's page: a thing's named by its id."""
+    of = f"{v['thing']}: " if "thing" in v else ""
+    return (f"<dt>Verdict</dt><dd>{esc(of + kb.verdict_text(v))}, weighed"
+            f" {day(v['created_at'])}</dd>")
 
 
 def missing(base, name):

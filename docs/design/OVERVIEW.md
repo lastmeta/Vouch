@@ -105,10 +105,11 @@ its own assertion.
   each key ran again, held less not held, each key's newest, mixed with a seed of the keys whose
   proof cost something: a domain's own by NIP-05, and one that paid another builder than the one
   a topic's payment went to; a key no seed reaches weighs nothing. Each day after gather,
-  `python -m vouch.admin weigh` keeps each reached key's rank, 0 to 100, as NIP-85's assertion of
+  `python -m vouch.admin weigh` keeps each reached key's rank, 1 to 100, as NIP-85's assertion of
   a user (kind `30382`, `d` the key, `rank`) by the weight key, `VOUCH_KEY_WEIGHT`, never made
   where it signs: only where it changed, a key no longer reached ranked 0, with that key's
-  profile saying what it computes. Read by a `REQ` for kind `30382` by that key.
+  profile saying what it computes. Read by a `REQ` for kind `30382` by that key, whose pubkey
+  alone the server holds (`weight.KEY`).
 - **A thing's verdict** (`weight.verdicts`): each key's newest rated review of a thing (one run
   again too), the ratings averaged by those keys' weight, as NIP-85's assertion of a NIP-73 id
   by the same key in the same run (kind `30385`, `d` the id, `k` its kind, `rank` 0 to 100,
@@ -117,7 +118,10 @@ its own assertion.
   its address's current version names by `i` (`topic write --thing`), a payee's address naming
   none; a topic naming none has its own verdict by its address, NIP-85's assertion of an
   addressable event (kind `30384`, `d` the address, `rank`, `comment_cnt`). Read by a `REQ` for
-  kinds `30385` and `30384` by that key.
+  kinds `30385` and `30384` by that key, and said as published by a thing's page (`verdict`) and
+  a topic's read and page (`verdicts`: each thing's its shown version names, else its own), with
+  the reviews its rank rests on, each weighed key's newest rated one dated by then
+  (`weight.shown`).
 - **Notifications**: what tags an identity by `p`, as Nostr clients notify one, its own events
   aside: a reply to it, a comment on its topic (a use report is one: the CLI's `used` tags by `p` the
   author of the version shown and of each builder's), a `+` of its, and Vouch's answer to an ask that
@@ -250,8 +254,9 @@ Server Card is.
 
 - `/t/<name>`: a topic by its name as NIP-54 normalizes it (another spelling is sent to it,
   HTTP 301; none kept, HTTP 404): its title and summary, the version it shows with who wrote it
-  (the domain and whether its builder, "Identities"), what weighs it (shares, staked +), its use
-  counts ("Use reports") and its content, as plain text: Djot is not rendered, no renderer being
+  (the domain and whether its builder, "Identities"), what weighs it (shares, staked +), its
+  verdicts as published (each a rank of 100 and how many weighed reviews of how many comments),
+  its use counts ("Use reports") and its content, as plain text: Djot is not rendered, no renderer being
   a dependency (planned). Then the first page of its comments, a use report marked with where its
   proof stands, and where more are, the `topic` call that reads on.
 - `/topics`: the topics, a page of them at a time by name, each a title and summary as a list

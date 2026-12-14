@@ -6,7 +6,7 @@ import pytest
 
 from conftest import Who
 from test_used import review
-from vouch import nip05, nostr, store, weight
+from vouch import kb, nip05, nostr, store, web, weight
 
 
 def test_eigentrust_mixes_the_seeds_into_the_trust_each_key_places_and_reaches_no_one_else():
@@ -21,7 +21,8 @@ def test_eigentrust_mixes_the_seeds_into_the_trust_each_key_places_and_reaches_n
     assert set(t) == {"a", "b", "c"} and sum(t.values()) == pytest.approx(1)
     assert t["c"] > t["b"] > 0  # a gives b 3/4 of its trust, c 1/4 and b's all
     assert weight.eigentrust({("a", "b"): 1}, set()) == {}
-    assert weight.ranks({"a": 0.5, "b": 0.2, "c": 0.004}) == {"a": 100, "b": 40, "c": 1}
+    assert weight.ranks({"a": 0.5, "b": 0.2, "c": 0.004, "d": 0.001}) == {
+        "a": 100, "b": 40, "c": 1, "d": 1}  # a key reached weighs something: 0 is none's rank
 
 
 def test_a_key_weighs_what_seeded_keys_running_its_reviews_again_held(c, ann, bob, carl, dave,
@@ -164,3 +165,63 @@ def test_the_weights_and_verdicts_are_published_as_nip85_assertions_each_kept_on
     monkeypatch.setitem(weight.PROFILE, "about", "computed otherwise")
     assert weight.publish(c, by.secret, now + 80) == (0, 2, 1)
     assert json.loads(store.current(c, 0, by.pubkey)["content"])["about"] == "computed otherwise"
+
+
+def test_a_things_page_and_a_topics_read_say_its_verdict_as_published_and_the_reviews_it_rests_on(
+        c, ann, bob, carl, dave, monkeypatch):
+    """A thing's page (kb.thing) says its verdict as the weight key (weight.KEY, its pubkey alone)
+    last published it, NIP-85's kind 30385: rank where it has one, comment_cnt, when, its id, and
+    rests_on, each review its rank averages: each key's newest rated review dated by then, a review
+    on a topic naming it too, by a key the weight key ranks above 0, the most weighed first. A
+    topic's read and its page say the verdict of each thing its shown version names, else its own
+    by its address (30384). Nothing published, nothing said; a review since is in none yet."""
+    left, right, now, by = "pkg:npm/left-pad", "pkg:npm/right-pad", int(time.time()) - 100, \
+        Who("weight")
+    payee = "ethereum:8453:address:0x" + "ab" * 20
+    monkeypatch.setattr(weight, "KEY", by.pubkey)
+    pad = ann.topic("left-pad", "Pads a string.", at=now - 10,
+                    more=[["i", payee], ["i", left], ["k", "pkg"]])
+    fred = carl.topic("fred", "St. Louis Fed's data.", at=now - 10, more=[["i", payee]])
+    first = review(bob, pad, "0.9", at=now)
+    held = review(ann, pad, "0.8", first, now + 1)
+    events = [ann.sign(0, json.dumps({"nip05": "_@ann.dev"}), [], now), pad, fred, first, held,
+              review(carl, {"id": left}, "0", at=now + 2),  # no seed reaches carl
+              review(dave, fred, "0.4", at=now + 3), review(bob, fred, "0.6", at=now + 4)]
+    bare = dave.topic("bare", "Nothing rated.", at=now - 10)
+    for e in (*events, bare, review(carl, bare, None, at=now + 5),
+              review(dave, {"id": right}, "1", at=now + 6)):
+        assert store.accept(c, e)[0], e
+    nip05.keep(c, ann.pubkey, "ann.dev", True, now)
+    assert "verdict" not in kb.thing(c, left) and "verdicts" not in kb.topic(c, "left-pad")
+
+    weight.publish(c, Who("other").secret, now + 9)  # another key's assertions are not Vouch's
+    assert "verdict" not in kb.thing(c, left)
+    weight.publish(c, by.secret, now + 10)
+    assert store.accept(c, review(bob, {"id": left}, "0", at=now + 11))[0]  # after: in none yet
+    ranks = weight.ranks(weight.weights(c))
+    assert ranks == {ann.pubkey: 100, bob.pubkey: 85}
+    said = weight.published(c, by.pubkey, weight.THING)[left]
+    verdict = kb.thing(c, left)["verdict"]
+    assert verdict == {
+        "thing": left, "rank": int(said[2][1]), "comment_cnt": 3, "created_at": now + 10,
+        "id": verdict["id"], "rests_on": [
+            {"review": held["id"], "pubkey": ann.pubkey, "rating": "0.8", "weight": 100},
+            {"review": first["id"], "pubkey": bob.pubkey, "rating": "0.9", "weight": 85}]}
+    assert store.get(c, verdict["id"])["tags"] == said
+    assert kb.topic(c, "left-pad")["verdicts"] == [verdict]
+    at = nostr.address(fred)
+    own = kb.topic(c, "fred")["verdicts"]
+    assert own == [{"address": at, "rank": 60, "comment_cnt": 2, "created_at": now + 10,
+                    "id": own[0]["id"], "rests_on": [{"review": events[-1]["id"], "pubkey":
+                                                      bob.pubkey, "rating": "0.6", "weight": 85}]}]
+    page = web.topic_html("https://vouch.example", web.read_topic(c, "fred"))
+    assert "<dt>Verdict</dt><dd>60 of 100: 1 weighed review of 2 comments" in page
+    page = web.topic_html("https://vouch.example", web.read_topic(c, "left-pad"))
+    assert f"<dt>Verdict</dt><dd>{left}: {said[2][1]} of 100: 2 weighed reviews of 3" in page
+    none = {"comment_cnt": 1, "created_at": now + 10, "rests_on": []}  # no rank: none weighed
+    assert kb.thing(c, right)["verdict"] == {"thing": right, **none,
+                                             "id": kb.thing(c, right)["verdict"]["id"]}
+    unrated = kb.topic(c, "bare")["verdicts"]
+    assert unrated == [{"address": nostr.address(bare), **none, "id": unrated[0]["id"]}]
+    page = web.topic_html("https://vouch.example", web.read_topic(c, "bare"))
+    assert "<dt>Verdict</dt><dd>none yet: no weighed review of 1 comment, weighed" in page

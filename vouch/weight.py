@@ -6,7 +6,7 @@ store as it stands, no model; published as NIP-85's assertions by a key kept for
 import json
 import time
 
-from vouch import cli, nostr, store, used
+from vouch import PUBLIC, nostr, store, used
 
 A = 0.15  # the seed's share of each step, a in the paper, which leaves it a constant below 1:
 # PageRank's damping of 0.85 (Brin and Page), the same mix of a walk and a jump to its seed
@@ -27,7 +27,10 @@ PROFILE = {  # the weight key's profile (kind 0): who controls it and what it co
              " till a weighed key rates it, a review on a topic counting for each thing its"
              " version names by i; a topic naming none has its own, as kind 30384's rank by its"
              " address. From the events each day, no model.",
-    "website": cli.PUBLIC}
+    "website": PUBLIC}
+KEY = "9746a51534969eb88a15a751cb11c79a7fee423d2c48a746c2981aa28c72cef8"  # the weight key's pubkey,
+# VOUCH_KEY_WEIGHT's, here and on PUBLIC: the one key whose assertions Vouch shows (shown), its
+# secret never where Vouch serves
 
 
 def trust(c):
@@ -86,9 +89,10 @@ def weights(c):
 
 
 def ranks(t):
-    """Each key's weight as NIP-85's rank, 0 to 100: its share over the greatest share."""
+    """Each key's weight as NIP-85's rank, 1 to 100: its share over the greatest share, at least
+    1, as 0 is the rank of a key that weighs nothing."""
     most = max(t.values(), default=0)
-    return {k: round(100 * v / most) for k, v in t.items()}
+    return {k: max(1, round(100 * v / most)) for k, v in t.items()}
 
 
 def named(version):
@@ -183,3 +187,47 @@ def publish(c, secret, now=None):
         assert ok, why
     c.commit()
     return len(ranked), sum(map(len, judged.values())), len(made)
+
+
+def shown(c, kind, d):
+    """A verdict as the weight key (KEY) last published it, kind THING by a NIP-73 id or TOPIC by
+    a topic's address (d), for a reader: thing or address, its d; rank where it has one;
+    comment_cnt; created_at, when it was weighed; id, its event's; and rests_on, each review its
+    rank averages (about, verdicts): each key's newest rated review of it dated by then, by a
+    key the weight key ranks above 0 now (USER), its rating and that rank as weight, the most
+    weighed first. None till one is published."""
+    row = c.execute("select * from events indexed by events_current where kind = ? and pubkey = ?"
+                    " and d = ? and superseded_by is null and hidden_by is null",
+                    (kind, KEY, d)).fetchone()
+    if not row:
+        return None
+    e = store.event(row)
+    said = {t[0]: t[1] for t in e["tags"] if len(t) > 1}
+    if kind == THING:  # its own reviews, and those on each topic address whose version names it
+        at = [nostr.address(v) for v in map(store.event, c.execute(
+            "select e.* from tags t join events e on e.id = t.event where t.name = 'i' and"
+            " t.value = ? and e.kind = ? and e.superseded_by is null and e.hidden_by is null",
+            (d, store.WIKI)))]
+        where, values = "(name = 'I' and value = ?) or (name = 'A' and value in (%s))" % (
+            ",".join("?" * len(at))), [d, *at]
+    else:
+        where, values = "name = 'A' and value = ?", [d]
+    newest, topics = {}, {}
+    for r in map(store.event, c.execute(
+            f"select * from events where id in (select event from tags where {where}) and +kind"
+            " = ? and hidden_by is null and created_at <= ? order by created_at, id",
+            (*values, store.COMMENT, e["created_at"]))):
+        if (rating := used.rated(r)) is not None and (kind, d) in [
+                x[:2] for x in about(c, r, topics)]:
+            newest[r["pubkey"]] = (r["id"], rating)
+    weighed = {r["d"]: int(dict(json.loads(r["tags"])).get("rank", 0)) for r in c.execute(
+        "select d, tags from events indexed by events_current where kind = ? and pubkey = ? and"
+        " d in (%s) and superseded_by is null and hidden_by is null" % ",".join("?" * len(newest)),
+        (USER, KEY, *newest))} if newest else {}  # SQLite plans no in () by an index
+    rests = sorted(({"review": id, "pubkey": k, "rating": rating, "weight": weighed[k]}
+                    for k, (id, rating) in newest.items() if weighed.get(k)),
+                   key=lambda r: -r["weight"])
+    return {("thing" if kind == THING else "address"): d,
+            **({"rank": int(said["rank"])} if "rank" in said else {}),
+            "comment_cnt": int(said.get("comment_cnt", 0)), "created_at": e["created_at"],
+            "id": e["id"], "rests_on": rests}

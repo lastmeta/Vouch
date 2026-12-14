@@ -24,7 +24,7 @@ from eth_utils import is_checksum_address
 from websockets.exceptions import WebSocketException
 from websockets.sync.client import connect
 
-from vouch import chain, kb, keys, ledger, nostr, store
+from vouch import PUBLIC, chain, kb, keys, ledger, nostr, store
 from vouch import used as usage
 
 TIMEOUT = 60  # seconds a call may take
@@ -52,9 +52,6 @@ class Error(Exception):
 
 class Down(Error):
     """Vouch not reached, or answering 5xx (its proxy while a ship restarts it)."""
-
-
-PUBLIC = "https://vouchindex.dev"  # Vouch's own server (deploy/RUNBOOK.md)
 
 
 def url():
