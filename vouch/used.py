@@ -17,7 +17,7 @@ from urllib.parse import urlsplit
 from coincurve import PublicKey
 from eth_utils import keccak
 
-from vouch import nip05, nostr
+from vouch import nip05, nostr, store
 
 TAG = "used"  # a report's t tag
 TIMEOUT = 5  # seconds an RPC has to connect, and then to answer whole: nip05's
@@ -50,8 +50,9 @@ FORM = ('a NIP-22 comment (kind 1111) on its topic, or on the thing by where it 
         ' add ["i","ethereum:<chain id>:tx:<hash>"], which Vouch proves. If you ran again what a'
         ' review says, reply to it: its root tags, then ["e","<its id>","","<its author>"],'
         f' ["k","1111"] and ["p","<its author>"]; it held when you both rate {DID} or more, or both'
-        " under. With the command line: vouch used TOPIC|ID|REVIEW_ID TEXT --rating 0.8 --for"
-        " NEED [--cost 0.03 USD] [--tx CHAIN:HASH].")
+        " under. Without Nostr, in one call: review, over MCP or at /api/review, signs it by your"
+        " nsec, or makes you one. With the command line: vouch used TOPIC|ID|REVIEW_ID TEXT"
+        " --rating 0.8 --for NEED [--cost 0.03 USD] [--tx CHAIN:HASH].")
 # a report's form, as an ask's answer (kb.ASK_REPORT) and MCP's instructions say it
 
 
@@ -117,6 +118,57 @@ def held_by(was, e):
             of := rated(was), again := rated(e)):
         return None
     return held(of, again)
+
+
+def onchain(text, what, size):
+    """(chain id, lowercase hex) of CHAIN:0x... naming an address (size 40 hex characters) or a
+    transaction (64) on a chain, as NIP-73's i tag writes it; ValueError saying what it is not."""
+    chain_id, _, hexed = text.partition(":")
+    if not (chain_id.isascii() and chain_id.isdigit() and len(chain_id) <= 18
+            and re.fullmatch(f"0x[0-9a-fA-F]{{{size}}}", hexed)):
+        raise ValueError(f"{text!r} is not {what}: CHAIN_ID:0x and {size} hex characters, as"
+                         " 8453:0x...")
+    return int(chain_id), hexed.lower()
+
+
+def review(secret, name, text, rating, need, cost=(), tx="", *, event, topic):
+    """A review signed by secret, as the command line's used and Vouch's review call sign one,
+    and what it is on, {"thing": its id} or {"topic": its name}: a comment tagged used, its
+    rating, the need it was used for (a NIP-32 label, named as a topic is), its cost when given,
+    an amount and its currency, and the transaction that paid or called it when given,
+    CHAIN:HASH, as NIP-73's i tag (FORM), each judged by the relay (problem). On what name
+    names: a review's id, running that review again, a reply to it on its root (NIP-22), to its
+    author; a thing by where it lives (nostr.external), its NIP-73 id the root, no topic written
+    first; else a topic by its name, to the author of the version shown and of each builder's.
+    event(id) and topic(name) read what it rests on, an event by its id and a topic call's
+    answer, None when none is kept. ValueError: a field or a name that is none; LookupError:
+    nothing kept by that name."""
+    said = [["rating", rating], ["L", FOR], ["l", nostr.normalize(need), FOR],
+            *([["cost", *cost]] if cost else []),
+            *([["i", "ethereum:%d:tx:%s" % onchain(tx, "a transaction", 64)]] if tx else [])]
+    if nostr.named(name):
+        if (was := event(name.removeprefix("nostr:"))) is None:
+            raise LookupError(f"no event {name}")
+        if rated(was) is None:
+            raise ValueError(f"{name} is not a review's id: a thing's page or a topic's read"
+                             " gives each review's")
+        by = was["pubkey"]
+        tags = [t for t in was["tags"] if t[0] in ("A", "I", "K", "P")]
+        tags += [["e", was["id"], "", by], ["k", str(store.COMMENT)], ["p", by], ["t", TAG],
+                 *said]
+    elif thing := nostr.external(name):
+        at, k = thing
+        tags = [["I", at], ["K", k], ["i", at], ["k", k], ["t", TAG], *said]
+    else:
+        if (read := topic(name)) is None:
+            raise LookupError(f"no topic {nostr.normalize(name)!r} yet")
+        now = read["shown"]["event"]
+        at, kind, by = nostr.address(now), str(store.WIKI), now["pubkey"]
+        authors = dict.fromkeys([by, *(v["author"] for v in read["versions"] if v.get("builder"))])
+        tags = [["A", at], ["K", kind], ["P", by], ["a", at], ["e", now["id"], "", by],
+                ["k", kind], *(["p", p] for p in authors), ["t", TAG], *said]
+    e = nostr.sign(secret, store.COMMENT, text, [*tags, ["t", "vouch"]])
+    return e, {"thing": at} if (at := nostr.tag(e, "I")) else {"topic": store.commented(e)}
 
 
 def asset(chain, token=None):

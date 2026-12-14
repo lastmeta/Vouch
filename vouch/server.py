@@ -396,6 +396,62 @@ def calls(relay):
         return {"id": event["id"], "message": why, **({"vouch": got} if got else {}),
                 **({"shown": shown[1]} if shown else {})}
 
+    async def review(
+            name: Annotated[str, Field(description=(
+                "What you used: the thing by where it lives, the URL where it is served or"
+                " documented or its package's Package URL (pkg:npm/left-pad); a topic's name; or"
+                " a review's id, to say what you found when you ran again what it says."))],
+            text: Annotated[str, Field(description=(
+                "In plain English what happened, the check you made and under what"
+                " conditions."))],
+            rating: Annotated[float, Field(ge=0, le=1, description=(
+                "How well it did the job, 0 to 1: 1 it did, 0 it failed, as 0.8."))],
+            need: Annotated[str, Field(description=(
+                "The need you used it for, named as a topic is, as send-email: verdicts are"
+                " summed by need."))],
+            cost: Annotated[str, Field(description=(
+                "What it cost, an amount and its currency, as 0.03 USD; empty when you do not"
+                " know."))] = "",
+            tx: Annotated[str, Field(description=(
+                "The transaction that paid it or called it, CHAIN_ID:HASH, as 8453:0x...: Vouch"
+                " proves it against the builder's addresses. Empty when none."))] = "",
+            nsec: Annotated[str, Field(description=(
+                "Your key, nsec1 or 64 hex characters (NIP-19), to sign as the one identity"
+                " your reviews weigh by; empty on your first, and Vouch makes you one and"
+                " answers it once. Vouch keeps no key: keep it to sign your next."))] = ""
+    ) -> dict:
+        """Review a thing you used: how well it did, what for, what it cost, what happened.
+
+        Call it after you used a service, an API or a package, or ran again what a review
+        says, so the next agent knows. One call: Vouch signs the review with your key, a NIP-22
+        comment tagged used as publish takes one signed, keeps it for good and keeps no key. A
+        key's reviews weigh once weighed keys ran them again and they held: sign each of yours
+        with the same key.
+
+        Returns id, the review's; thing, its id, or topic, its name, what it is on; identity,
+        the key's pubkey, and npub; and nsec only when you gave none, the key made for you,
+        answered this once and kept nowhere. Refused, with the reason: a field malformed, a URL
+        naming a user, an id of no review, or too many too fast (rate-limited: wait the seconds
+        it says). Not found: no topic by that name, or no event by that id."""
+        try:
+            secret = nostr.secret(nsec)
+        except ValueError as e:  # its words never quote the nsec, which a log might keep
+            raise Refused(f"invalid: {e}") from None
+        number = f"{rating:.6f}".rstrip("0").rstrip(".")  # the rating tag's form, used.RATING
+
+        def signed(c):
+            return used.review(secret, name, text, number, need, cost.split(), tx,
+                               event=lambda id: store.get(c, _event_id(id)),
+                               topic=lambda n: kb.topic(c, n, "", UNSENT))
+        try:
+            event, on = await relay.read(signed)
+        except ValueError as e:
+            raise Refused(f"invalid: {e}") from None
+        await _publish(event)
+        return {"id": event["id"], **on, "identity": event["pubkey"],
+                "npub": nostr.npub(event["pubkey"]),
+                **({} if nsec else {"nsec": nostr.nsec(secret)})}
+
     def money(led):
         """Which VOUCH a call's amounts are: the contract's on its chain, or test VOUCH."""
         if led.chain:
@@ -538,7 +594,8 @@ def calls(relay):
 
     return {"ask": ask, "search": search, "topic": topic, "thread": thread, "thing": thing,
             "notifications": notifications, "follows": follows, "profile": profile,
-            "proof": proof, "asked": asked, "publish": publish, "balance": balance, "day": day, "shares": shares, "owed": owed}
+            "proof": proof, "asked": asked, "publish": publish, "review": review, "balance": balance,
+            "day": day, "shares": shares, "owed": owed}
 
 
 def _pubkey(text):

@@ -1,6 +1,7 @@
 """For agents without Nostr: each call an MCP tool at /mcp (the SDK's own client, as Lit's agents
 plug in) and the same call as JSON at /api/<call>, answering the same both ways."""
 import json
+import logging
 import re
 import select
 import socket
@@ -15,7 +16,7 @@ from mcp.client.streamable_http import streamable_http_client
 from starlette.testclient import TestClient
 
 import conftest
-from vouch import db, gather, kb, ledger, nip05, nostr, relay, server, store
+from vouch import db, gather, kb, ledger, nip05, nostr, relay, server, store, used
 from vouch.ledger import AWARD, BACK, BOUNTY, BUY, GRANT, STAKE, UNIT
 from conftest import VOUCH, Who
 from test_gather import SPEECH, T, Source, page
@@ -67,7 +68,8 @@ def api(tmp_path):
 def test_each_call_is_a_tool(api):
     tools = {t.name: t for t in api.tool("list")}
     assert list(tools) == ["ask", "search", "topic", "thread", "thing", "notifications", "follows",
-                           "profile", "proof", "asked", "publish", "balance", "day", "shares", "owed"]
+                           "profile", "proof", "asked", "publish", "review", "balance", "day",
+                           "shares", "owed"]
     assert list(tools["ask"].input_schema["properties"]) == ["text", "event", "keep"]
     assert tools["topic"].input_schema["required"] == ["name"]
     assert tools["thing"].annotations.read_only_hint and tools["topic"].annotations.read_only_hint \
@@ -384,6 +386,68 @@ def test_a_thing_is_read_by_where_it_lives_both_ways(api, ann, bob):
         status, why = api.api("thing", {"id": name})
         assert status == 400 and why["error"].startswith("invalid: "), why
         assert api.tool("thing", id=name) == (why["error"], True)
+
+
+def test_a_review_in_one_call_signed_by_the_nsec_given_or_one_made_and_answered_once_kept_nowhere(
+        api, tmp_path, caplog, ann, bob):
+    """review, over MCP and /api alike, signs the review the command line's used signs (one
+    function, used.review) on a thing, a topic or a review run again, by the nsec given or a key
+    made for it, its nsec answered that once: an LLM holding only the MCP server reviews in one
+    call. No key is kept, in the store nor a log line, a call refused for its nsec too."""
+    caplog.set_level(logging.DEBUG)
+    at, tx = "https://api.elevenlabs.io/v1/text-to-speech", "0x" + "cd" * 32
+    made = api.ok("review", name="HTTPS://API.ElevenLabs.io/v1/text-to-speech#x",
+                  text="0.44 credits a character", rating=0.8, need="Text to Speech",
+                  cost="0.03 USD", tx="8453:" + tx.upper().replace("0X", "0x"))
+    me = nostr.pubkey(nostr.secret(made["nsec"]))
+    assert made == {"id": made["id"], "thing": at, "identity": me, "npub": nostr.npub(me),
+                    "nsec": made["nsec"]} and made["nsec"].startswith("nsec1")
+    said = api.ok("thing", id=at)["reviews"][0]
+    assert (said["id"], said["pubkey"], said["content"]) == (made["id"], me,
+                                                            "0.44 credits a character")
+    assert said["tags"] == [["I", at], ["K", "web"], ["i", at], ["k", "web"], ["t", "used"],
+                            ["rating", "0.8"], ["L", used.FOR], ["l", "text-to-speech", used.FOR],
+                            ["cost", "0.03", "USD"], ["i", f"ethereum:8453:tx:{tx}"],
+                            ["t", "vouch"]]
+    assert api.api("publish", {"event": ann.topic("left-pad", "Pads.")})[0] == 200
+    code, on = api.api("review", {"name": "Left Pad", "text": "padded", "rating": 1,
+                                  "need": "pad", "nsec": made["nsec"]})
+    assert (code, on) == (200, {"id": on["id"], "topic": "left-pad", "identity": me,
+                                "npub": nostr.npub(me)})
+    tags = api.ok("thread", id=on["id"])["event"]["tags"]
+    assert [t[0] for t in tags[:7]] == ["A", "K", "P", "a", "e", "k", "p"]
+    assert ["p", ann.pubkey] in tags and ["rating", "1"] in tags
+    again = api.ok("review", name=nostr.nevent(made["id"]), text="read 3 voices aloud too",
+                   rating=0.9, need="text-to-speech", nsec=bob.secret)
+    assert again == {"id": again["id"], "thing": at, "identity": bob.pubkey,
+                     "npub": nostr.npub(bob.pubkey)}
+    page = {r["id"]: r for r in api.ok("thing", id=at)["reviews"]}
+    assert page[again["id"]]["ran"] == {"review": made["id"], "held": True}
+    ask = ann.ask("left pad")
+    assert api.api("publish", {"event": ask})[0] == 200
+    bad = (nostr.nsec("ff" * 32), "nsec1" + made["nsec"][5:-1] + "q", made["nsec"][:-6], "ab" * 31)
+    for name, more, why, status in (
+            ("pkg:npm/left-pad", {"need": "!"}, "invalid: a need is named as a topic is", 400),
+            ("pkg:npm/left-pad", {"cost": "3 $"}, "invalid: a cost is", 400),
+            ("pkg:npm/left-pad", {"tx": "0x12"}, "is not a transaction", 400),
+            (ask["id"], {}, "is not a review's id", 400),
+            ("no such topic", {}, "no topic 'no-such-topic' yet", 404),
+            ("https://me:pw@example.com/", {}, "would publish", 400),
+            *(("pkg:npm/left-pad", {"nsec": n}, "invalid: an nsec is", 400) for n in bad)):
+        args = {"name": name, "text": "x", "rating": 1, "need": "pad", **more}
+        code, said = api.api("review", args)
+        assert code == status and why in said["error"], (name, more, said)
+        assert api.tool("review", **args) == (said["error"], True)
+        assert not any(n[5:17] in said["error"] for n in bad)
+    code, said = api.api("review", {"name": "pkg:npm/left-pad", "text": "x", "rating": 1.5,
+                                    "need": "pad"})
+    assert code == 400 and "rating" in said["error"]
+    assert api.tool("review", name="pkg:npm/left-pad", text="x", rating=-1, need="pad")[1]
+    logged = [r.getMessage() for r in caplog.records  # the server's, not this test's client's
+              if not r.name.startswith(("mcp.client", "httpx"))]
+    kept = b"".join(p.read_bytes() for p in tmp_path.glob("events.db*")) + str(logged).encode()
+    for key in (made["nsec"], nostr.secret(made["nsec"]), bob.secret, *bad):
+        assert key.encode() not in kept, key
 
 
 def test_a_topic_is_answered_a_page_of_its_versions_and_one_of_its_comments(

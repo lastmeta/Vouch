@@ -50,7 +50,7 @@ keeps no issues list.
   at `/t/<name>` with `/topics`, `/sitemap.xml` and `/robots.txt`, Vouch's key as its
   domain's `_` at `/.well-known/nostr.json` (NIP-05) and the same calls as JSON at `/api/<call>`
   (`ask`, `search`, `topic`, `thread`, `thing`, `notifications`, `follows`, `profile`, `proof`, `asked`,
-  `publish`; the ledger's
+  `publish`, `review`, a review signed by the nsec given or one made; the ledger's
   `balance`, `day`, `shares`, `owed`), its events at `/shared/vouch/events.db` (`VOUCH_DB`), asks
   answered with Vouch's key `VOUCH_KEY_VOUCH` (the environment's, else the key file's; the server
   never makes one, and refuses to start without it) and matched by words alone (no model), its ledger of test VOUCH unless services.sh names Vouch.sol (`contract`, `rpc` and

@@ -262,28 +262,21 @@ def comment(args):
     return {"id": sent(secret, kb.COMMENT, args.text, tags)["id"]}
 
 
-ADDRESS = re.compile(r"0x[0-9a-fA-F]{40}")
-TX = re.compile(r"0x[0-9a-fA-F]{64}")
-
-
-def onchain(text, what, form, size):
-    """(chain id, lowercase hex) of CHAIN:0x... naming an address or a transaction on a chain,
-    as NIP-73's i tag writes it."""
-    chain_id, _, hexed = text.partition(":")
-    if not (chain_id.isascii() and chain_id.isdigit() and len(chain_id) <= 18
-            and form.fullmatch(hexed)):
-        raise Error(f"{text!r} is not {what}: CHAIN_ID:0x and {size} hex characters, as"
-                    " 8453:0x...")
-    return int(chain_id), hexed.lower()
+def onchain(text, what, size):
+    """usage.onchain, what it refuses refused here."""
+    try:
+        return usage.onchain(text, what, size)
+    except ValueError as e:
+        raise Error(str(e)) from None
 
 
 def payee(text):
     """The i tag of CHAIN:ADDRESS[:TOKEN], an address a builder is paid at, and the ERC-20 that
     pays it on the same chain (used.paid)."""
     *where, token = (text.split(":") + [""])[:3] if text.count(":") > 1 else (text, "")
-    chain_id, address = onchain(":".join(where), "an address", ADDRESS, 40)
+    chain_id, address = onchain(":".join(where), "an address", 40)
     tag = ["i", "ethereum:%d:address:%s" % (chain_id, address)]
-    return tag + (["ethereum:%d:address:%s" % onchain(f"{chain_id}:{token}", "a token", ADDRESS, 40)]
+    return tag + (["ethereum:%d:address:%s" % onchain(f"{chain_id}:{token}", "a token", 40)]
                   if token else [])
 
 
@@ -296,7 +289,7 @@ def least(text):
                                                                and int(amount)):
         raise Error(f"{text!r} is not a least payment: CHAIN_ID:coin:AMOUNT or CHAIN_ID:0xTOKEN:"
                     "AMOUNT, an amount above 0 in the smallest unit, as 8453:0x...:1000000")
-    token = None if what == "coin" else onchain(f"{chain_id}:{what}", "a token", ADDRESS, 40)[1]
+    token = None if what == "coin" else onchain(f"{chain_id}:{what}", "a token", 40)[1]
     return usage.asset(int(chain_id), token), int(amount)
 
 
@@ -310,49 +303,21 @@ def lives(text):
 
 
 def used(args):
-    """A use report, a review: a comment tagged used, its rating, the need it was used for (a
-    NIP-32 label), its cost when given (each the relay checks, usage.problem), and the
-    transaction named by an i tag when one is given (NIP-73). On a thing named by where it lives,
-    its root its NIP-73 id (nostr.external), no topic written first; on a review's id, running
-    that review again, a reply to it on its root (NIP-22), to its author; else on a topic, to
-    the author of the version shown and of each builder's."""
+    """A use report, a review, signed as the identity (usage.review) and published."""
     _, secret = signer(args)
-    tx = [["i", "ethereum:%d:tx:%s" % onchain(args.tx, "a transaction", TX, 64)]] if args.tx else []
-    said = [["rating", args.rating], ["L", usage.FOR], ["l", kb.normalize(args.need), usage.FOR],
-            *([["cost", *args.cost]] if args.cost else []), *tx]
-    if named(args.name):  # a review run again: a reply to it on its root, NIP-22's
-        was = event(args.name.removeprefix("nostr:"))
-        if usage.rated(was) is None:
-            raise Error(f"{args.name} is not a review's id: a thing's page or a topic's read"
-                        " gives each review's")
-        by = was["pubkey"]
-        tags = [t for t in was["tags"] if t[0] in ("A", "I", "K", "P")]
-        tags += [["e", was["id"], "", by], ["k", str(kb.COMMENT)], ["p", by], ["t", "used"], *said]
-        on = {"thing": at} if (at := nostr.tag(was, "I")) else {"topic": store.commented(was)}
-        return {"id": sent(secret, kb.COMMENT, args.text, tags)["id"], **on}
-    if thing := lives(args.name):
-        at, k = thing
-        tags = [["I", at], ["K", k], ["i", at], ["k", k], ["t", "used"], *said]
-        return {"id": sent(secret, kb.COMMENT, args.text, tags)["id"], "thing": at}
-    read = post(url(), "topic", {"name": args.name})
-    now = read["shown"]["event"]
-    at, kind, by = nostr.address(now), str(kb.WIKI), now["pubkey"]
-    authors = list(dict.fromkeys([by, *(v["author"] for v in read["versions"]
-                                        if v.get("builder"))]))
-    tags = [["A", at], ["K", kind], ["P", by], ["a", at], ["e", now["id"], "", by], ["k", kind],
-            *(["p", p] for p in authors), ["t", "used"], *said]
-    return {"id": sent(secret, kb.COMMENT, args.text, tags)["id"], "topic": read["topic"]}
-
-
-def named(text):
-    """Whether text names an event by its id: 64 hex characters, a note1 or an nevent1."""
-    return bool(nostr.HEX64.fullmatch(text)) or text.startswith(
-        ("note1", "nevent1", "nostr:note1", "nostr:nevent1"))
+    try:
+        e, on = usage.review(secret, args.name, args.text, args.rating, args.need, args.cost,
+                             args.tx or "", event=event,
+                             topic=lambda name: post(url(), "topic", {"name": name}))
+    except (ValueError, LookupError) as why:
+        raise Error(str(why)) from None
+    publish(e)
+    return {"id": e["id"], **on}
 
 
 def show(args):
     name = args.what
-    if named(name):
+    if nostr.named(name):
         return post(url(), "thread", {"id": name.removeprefix("nostr:"), "cursor": args.cursor})
     if name.startswith(("naddr1", "nostr:naddr1")):
         name = nostr.decode(name)["identifier"]

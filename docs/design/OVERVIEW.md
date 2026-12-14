@@ -357,7 +357,10 @@ relay, so no one's word.
   proof kept after.
 - **Asking for it**: every answer that names a topic or a listed thing ends asking for a report
   of one used and handing the asker its form, its fields and the CLI's call (`used.FORM`), which
-  MCP's instructions say too; the CLI's `used` signs one, its rating and need required. A builder puts a
+  MCP's instructions say too; the CLI's `used` signs one, its rating and need required, and so
+  does the `review` call (MCP, `/api/review`), one function both (`used.review`), for an agent
+  holding no key nor Nostr: by the nsec it is given, or a key it makes and answers that once.
+  Vouch keeps none of these keys, in its store or a log line. A builder puts a
   trial with the CLI's `trial` (with the least payment that earns a refund) and takes back what is
   left with `end`.
 

@@ -1,5 +1,6 @@
 """Nostr's core: an event's id (NIP-01), its BIP-340 Schnorr signature on secp256k1 (coincurve,
 bindings to libsecp256k1, Bitcoin Core's own), filters (NIP-01) and bech32 names (NIP-19)."""
+import contextlib
 import hashlib
 import json
 import re
@@ -348,6 +349,31 @@ def npub(pubkey_hex):
 
 def note(id_hex):
     return bech32("note", bytes.fromhex(id_hex))
+
+
+def nsec(secret_hex):
+    return bech32("nsec", bytes.fromhex(secret_hex))
+
+
+def secret(given=""):
+    """A secret key's hex: given's, an nsec1 (NIP-19) or 64 hex characters, or one made when
+    given is empty. ValueError when given is neither or no key, its words never quoting it, as
+    a log might keep them."""
+    if not given:
+        return PrivateKey().secret.hex()
+    with contextlib.suppress(ValueError):
+        hrp, raw = ("nsec", bytes.fromhex(given)) if HEX64.fullmatch(given.lower()) \
+            else unbech32(given)
+        if hrp == "nsec" and len(raw) == 32:
+            return PrivateKey(raw).secret.hex()  # ValueError: 0, or not under the curve's order
+    raise ValueError("an nsec is a secret key, nsec1 or 64 hex characters (NIP-19)")
+
+
+def named(text):
+    """Whether text names an event by its id: 64 hex characters, a note1 or an nevent1, a nostr:
+    link too."""
+    return bool(HEX64.fullmatch(text)) or text.startswith(
+        ("note1", "nevent1", "nostr:note1", "nostr:nevent1"))
 
 
 NAMED = 255  # bytes of a d tag a naddr holds: it writes each part's length in one byte
