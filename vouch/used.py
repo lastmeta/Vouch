@@ -109,6 +109,16 @@ def ran(e):
     return nostr.tag(e, "e") if rated(e) is not None and nostr.tag(e, "k") == "1111" else None
 
 
+def held_by(was, e):
+    """Whether e, a review replying to the review was (ran), held it; None where it ran nothing
+    of it again: by was's own author, on another root (its I, or its A), or either unrated."""
+    root = lambda x: (nostr.tag(x, "I"), nostr.tag(x, "A"))  # noqa: E731
+    if was["pubkey"] == e["pubkey"] or root(was) != root(e) or None in (
+            of := rated(was), again := rated(e)):
+        return None
+    return held(of, again)
+
+
 def asset(chain, token=None):
     """What a payment is in, as a trial's least and a proof name it: the chain's own coin, or
     the ERC-20 token at that address of the chain."""

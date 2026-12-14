@@ -431,11 +431,10 @@ def thread(c, id, cursor="", most=math.inf):
 
 
 def rerun(c, comments):
-    """comments, each kept, as a reader sees them (used.ran): one that ran another's review
-    again, a review by another key in view on the same root (its I, or its A), with ran, that
-    review's id and whether it held; a review others ran again with ran_again, of the other keys
-    whose newest review replying to it is on its root, how many held it and how many not."""
-    root = lambda e: (nostr.tag(e, "I"), nostr.tag(e, "A"))
+    """comments, each kept, as a reader sees them (used.held_by): one that ran another's review
+    again with ran, that review's id and whether it held; a review others ran again with
+    ran_again, of the other keys whose newest review replying to it ran it, how many held it and
+    how many not."""
     ids, to = [e["id"] for e in comments], [p for e in comments if (p := used.ran(e))]
     kept = {e["id"]: e for e in map(store.event, c.execute(
         "select * from events where kind = %d and hidden_by is null and id in (%s)"
@@ -449,13 +448,11 @@ def rerun(c, comments):
             newest.setdefault(on, {})[e["pubkey"]] = e
     out = []
     for e in comments:
-        rating, marks = used.rated(e), {}
-        if (was := kept.get(used.ran(e))) and was["pubkey"] != e["pubkey"] \
-                and root(was) == root(e) and (of := used.rated(was)) is not None:
-            marks["ran"] = {"review": was["id"], "held": used.held(of, rating)}
-        if rating is not None and (agree := [
-                used.held(rating, used.rated(r)) for by, r in newest.get(e["id"], {}).items()
-                if by != e["pubkey"] and root(r) == root(e)]):
+        marks = {}
+        if (was := kept.get(used.ran(e))) and (held := used.held_by(was, e)) is not None:
+            marks["ran"] = {"review": was["id"], "held": held}
+        if agree := [h for r in newest.get(e["id"], {}).values()
+                     if (h := used.held_by(e, r)) is not None]:
             marks["ran_again"] = {"held": sum(agree), "not_held": len(agree) - sum(agree)}
         out.append({**e, **marks})
     return out

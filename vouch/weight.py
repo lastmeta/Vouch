@@ -1,0 +1,71 @@
+"""A reviewer's weight: EigenTrust (Kamvar, Schlosser and Garcia-Molina, WWW 2003) over the reviews
+each key ran again (used.held_by), mixed with a seed of the keys whose proof cost something, so a
+key no seed reaches weighs nothing: a symmetric reputation cannot be sybilproof (Cheng and
+Friedman, 2005). From the store as it stands, no model."""
+from vouch import store, used
+
+A = 0.15  # the seed's share of each step, a in the paper, which leaves it a constant below 1:
+# PageRank's damping of 0.85 (Brin and Page), the same mix of a walk and a jump to its seed
+TOL, STEPS = 1e-6, 100  # converged when the trust moved by less than TOL a key, L1, else after
+# STEPS: networkx's pagerank's defaults
+
+
+def trust(c):
+    """{(i, j): s_ij} of each key i that ran another key j's review again: of j's reviews it ran,
+    held less not held, each by i's newest review replying to it (sat(i, j) - unsat(i, j))."""
+    newest = {}  # (the review run again, who ran it) -> the newest review that did
+    for e in map(store.event, c.execute(
+            "select e.* from tags t join events e on e.id = t.event where t.name = 'k' and"
+            " t.value = '1111' and e.kind = ? and e.hidden_by is null order by e.created_at,"
+            " e.id", (store.COMMENT,))):
+        if on := used.ran(e):
+            newest[on, e["pubkey"]] = e
+    s = {}
+    for (on, by), e in newest.items():
+        if (was := store.get(c, on)) and (held := used.held_by(was, e)) is not None:
+            s[by, was["pubkey"]] = s.get((by, was["pubkey"]), 0) + (1 if held else -1)
+    return s
+
+
+def seeds(c):
+    """The keys whose proof cost something: each domain's own by NIP-05 (nip05.py), and each
+    that proved a payment to a builder other than the one a topic's payment went to, in view
+    (used.settle's crossed): a builder's own keys pay it at no cost, but not others."""
+    return {r[0] for r in c.execute("select pubkey from nip05 where verified = 1 union select"
+                                    " pubkey from reporters where crossed = 1")}
+
+
+def eigentrust(s, seeded):
+    """{key: t} of each key reached, its share of the trust, all summing to 1: t = (1 - A) C^T t
+    + A p, p even over the seeds, row i of C each s_ij clipped at 0 over their sum, or p where
+    none is above 0 (the paper's c_ij, its equation 4); {} with no seed."""
+    if not seeded:
+        return {}
+    p = {k: 1 / len(seeded) for k in seeded}
+    rows = {}
+    for (i, j), n in s.items():
+        if n > 0 and i != j:
+            rows.setdefault(i, {})[j] = n
+    rows = {i: {j: n / sum(row.values()) for j, n in row.items()} for i, row in rows.items()}
+    t = dict(p)
+    for _ in range(STEPS):
+        after = {k: A * v for k, v in p.items()}
+        for i, ti in t.items():
+            for j, cij in rows.get(i, p).items():
+                after[j] = after.get(j, 0) + (1 - A) * cij * ti
+        moved = sum(abs(after.get(k, 0) - t.get(k, 0)) for k in after.keys() | t.keys())
+        t = after
+        if moved < TOL * len(t):
+            break
+    return {k: v for k, v in t.items() if v > 0}
+
+
+def weights(c):
+    """{key: its share of the trust} of each key the seeds reach, from the store."""
+    return eigentrust(trust(c), seeds(c))
+
+
+def ranks(t):
+    """Each key's weight as NIP-85's rank, 0 to 100: its share over the greatest share."""
+    most = max(t.values(), default=0)
+    return {k: round(100 * v / most) for k, v in t.items()}
