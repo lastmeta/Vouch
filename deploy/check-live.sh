@@ -4,7 +4,8 @@
 # there, a REQ over wss is answered to its EOSE, /api/ask answers an ask by text (keep false:
 # not kept, so no builder reads it in asked), /mcp lists its tools, /topics and /robots.txt answer as pages, web runs the tag's image
 # (when one is given), its disk is under 80% full, and Vouch's own health check in web
-# (vouch.admin check) is quiet. A line each, ✓ or ✗; -q, only the ✗ lines (the vouch owner's
+# (vouch.admin check) is quiet, each call named vouch/check-live, as Vouch's own clients name
+# themselves (vouch/counted.py, OURS). A line each, ✓ or ✗; -q, only the ✗ lines (the vouch owner's
 # daily CHECK). Exit 1 on any ✗.
 # Another stack than the box's, as one on the dev box's Docker: BOX, the command that runs a line
 # in the folder holding its vouch/ (./box.sh, the box's /root, when unset); AT, the address its
@@ -22,7 +23,7 @@ tag=$(sed -n 's/^tag=vouch-web://p' <<<"$env") host=$(sed -n 's/^host=//p' <<<"$
 url=https://$host
 [ -z "$want" ] || { [ "$tag" = "$want" ] && say ok "the box runs $tag" || say no "the box runs ${tag:-no web}, not $want"; }
 [ "${disk:-100}" -lt 80 ] && say ok "the box's disk is $disk% full" || say no "the box's disk is ${disk:-?}% full (docker system df there)"
-how=(-s --max-time 15 ${AT:+--connect-to "::$AT:"} ${CA:+--cacert "$CA"})
+how=(-s --max-time 15 -A vouch/check-live ${AT:+--connect-to "::$AT:"} ${CA:+--cacert "$CA"})
 code() { curl "${how[@]}" -o /dev/null -w '%{http_code} %{redirect_url}' "$@"; }
 r=$(curl "${how[@]}" -H 'Accept: application/nostr+json' "$url/")
 grep -q '"name":"Vouch"' <<<"$r" && say ok "$url answers its NIP-11 document over HTTPS" \
@@ -35,7 +36,8 @@ from websockets.sync.client import connect
 host = sys.argv[1]
 ctx = ssl.create_default_context(cafile=os.environ.get("CA") or None)
 sock = socket.create_connection((os.environ.get("AT") or host, 443), timeout=15)
-with connect(f"wss://{host}/", sock=sock, ssl=ctx, server_hostname=host, open_timeout=15) as ws:
+with connect(f"wss://{host}/", sock=sock, ssl=ctx, server_hostname=host, open_timeout=15,
+             user_agent_header="vouch/check-live") as ws:
     ws.send(json.dumps(["REQ", "check", {"kinds": [30818], "limit": 1}]))
     while (said := json.loads(ws.recv(timeout=15)))[0] == "EVENT":
         pass

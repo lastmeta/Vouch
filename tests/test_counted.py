@@ -5,7 +5,7 @@ import json
 import time
 
 from test_server import Served
-from vouch import counted, db, ledger, relay
+from vouch import cli, counted, db, ledger, relay
 
 
 def mcp(*messages):
@@ -77,3 +77,18 @@ def test_a_day_counts_at_most_tallied_rows_one_past_them_dropped(tmp_path, monke
     with db.connect(tmp_path / "events.db") as c:
         rows = {r["agent"]: r["n"] for r in c.execute("select * from called")}
     assert rows == {"agent 0": 4, "agent 1": 1}
+
+
+def test_the_clis_calls_count_by_the_name_vouchs_own_clients_take(vouch, keyfile):
+    """Vouch's own clients name themselves vouch/<what> (counted.OURS), so the counts tell their
+    calls from an agent's not ours, though no address is kept: the CLI's HTTP call and its relay
+    each by cli.AGENT."""
+    cli.post(vouch.url, "ask", {"text": "what sends email for an agent", "keep": False})
+    with cli.relay(vouch.url) as ws:
+        ws.send(json.dumps(["REQ", "x", {"limit": 1}]))
+        ws.recv(timeout=5)
+    vouch.stop()  # the tally written as it stops
+    with db.connect(vouch.path) as c:
+        agents = {r["what"]: r["agent"] for r in c.execute("select * from called")}
+    assert agents == {"api ask": cli.AGENT, "WS /": cli.AGENT}
+    assert cli.AGENT.startswith(counted.OURS)

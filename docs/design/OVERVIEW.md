@@ -308,11 +308,13 @@ and leaves is in none of them. So each call answered is counted (`vouch/counted.
 <call>`, or `<method> <path>`, every topic's page one `/t/`), the client it names (an MCP call's
 clientInfo where it names one, else its User-Agent, 200 characters), the host of the page that
 sent a page's reader (its Referer's), and a count; never an address nor a time finer than the day.
-A call refused or not found (HTTP 400 or more) counts nothing. The relay tallies them and writes
-the tally once a minute (`relay.TALLY`) and as it stops, so a call waits on no write. A day holds
-at most 1,000 rows, one past them dropped, so no client fills the store by the names it sends,
-and a count takes nothing of a writer's bucket. No call reads them: they leave the box in its
-backups, for the vouch owner's check and prime's page.
+A call refused or not found (HTTP 400 or more) counts nothing. Vouch's own clients name themselves
+`vouch/<what>` (`counted.OURS`: the CLI, the check from outside), so a reader of the counts tells
+their calls from any other's with no address kept. The relay tallies them and writes the tally once
+a minute (`relay.TALLY`) and as it stops, so a call waits on no write. A day holds at most 1,000
+rows, one past them dropped, so no client fills the store by the names it sends, and a count takes
+nothing of a writer's bucket. No call reads them: they leave the box in its backups, for the vouch
+owner's check and prime's page.
 
 ## The pages
 

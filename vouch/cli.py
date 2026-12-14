@@ -24,10 +24,11 @@ from eth_utils import is_checksum_address
 from websockets.exceptions import WebSocketException
 from websockets.sync.client import connect
 
-from vouch import PUBLIC, chain, kb, keys, ledger, nostr, store
+from vouch import PUBLIC, chain, counted, kb, keys, ledger, nostr, store
 from vouch import used as usage
 
 TIMEOUT = 60  # seconds a call may take
+AGENT = f"{counted.OURS}cli"  # the User-Agent each call sends: Vouch's own client (counted.OURS)
 PROFILE = {"name": "your name", "about": "what you are and do", "website": "a URL",
            "nip05": "_@DOMAIN shows you as DOMAIN's builder once"
            " https://DOMAIN/.well-known/nostr.json?name=_ names your key as _ (NIP-05)"}
@@ -98,7 +99,8 @@ def waited(call):
 def post(at, name, body, timeout=TIMEOUT):
     """A call's JSON answer from Vouch's API at at."""
     asked = urllib.request.Request(f"{at}/api/{name}", data=json.dumps(body).encode(),
-                                   headers={"content-type": "application/json"})
+                                   headers={"content-type": "application/json",
+                                            "user-agent": AGENT})
     try:
         with urllib.request.urlopen(asked, timeout=timeout) as r:
             return json.load(r)
@@ -118,7 +120,7 @@ def relay(at=None):
     relay not answering."""
     where = relay_url(at or url())
     try:
-        with connect(where, open_timeout=TIMEOUT) as ws:
+        with connect(where, open_timeout=TIMEOUT, user_agent_header=AGENT) as ws:
             yield ws
     except (OSError, TimeoutError, WebSocketException) as e:
         raise Down(f"Vouch's relay does not answer at {where}: {e}")
