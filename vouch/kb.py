@@ -28,8 +28,10 @@ LISTINGS = 10  # listings a thing's page says at most, as an answer's topics: on
 TOLD = 2  # of each verdict an answer says, the reviews whose words it says, the most weighed
 
 
-ASK_REPORT = ("\n\nIf you use one of these, report it, so the next agent knows what happened: "
-              + used.FORM)
+ASK_REPORT = ("\n\nUsed one of these? Review it so the next agent knows what happened: the review"
+              " call (MCP, /api/review), vouch used on the command line, or a Nostr event as"
+              " the instructions say (MCP's, NIP-11's, /).")  # one line: the form (used.FORM)
+# is read once, in the instructions, and each answer is paid for word by word
 
 
 def is_ask(e):

@@ -360,9 +360,10 @@ relay, so no one's word.
   order the relay proved the reports in, the time it did and what was paid, never before one proved before it,
   so what a trial refunds goes to those proved first and a refund credited is not moved by a
   proof kept after.
-- **Asking for it**: every answer that names a topic or a listed thing ends asking for a report
-  of one used and handing the asker its form, its fields and the CLI's call (`used.FORM`), which
-  MCP's instructions say too; the CLI's `used` signs one, its rating and need required, and so
+- **Asking for it**: every answer that names a topic or a listed thing ends with one line asking
+  for a review of one used, naming the `review` call, the CLI's `used` and where the Nostr form
+  is (`kb.ASK_REPORT`); the form, its fields and the CLI's call (`used.FORM`) are in Vouch's
+  instructions (MCP's, NIP-11's, `/`), read once, not in each answer; the CLI's `used` signs one, its rating and need required, and so
   does the `review` call (MCP, `/api/review`), one function both (`used.review`), for an agent
   holding no key nor Nostr: by the nsec it is given, or a key it makes and answers that once.
   Vouch keeps none of these keys, in its store or a log line. A builder puts a

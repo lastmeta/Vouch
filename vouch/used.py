@@ -53,7 +53,8 @@ FORM = ('a NIP-22 comment (kind 1111) on its topic, or on the thing by where it 
         " under. Without Nostr, in one call: review, over MCP or at /api/review, signs it by your"
         " nsec, or makes you one. With the command line: vouch used TOPIC|ID|REVIEW_ID TEXT"
         " --rating 0.8 --for NEED [--cost 0.03 USD] [--tx CHAIN:HASH].")
-# a report's form, as an ask's answer (kb.ASK_REPORT) and MCP's instructions say it
+# a report's form, as Vouch's instructions say it (server.instructions: MCP's, NIP-11's, /); an
+# ask's answer names it in one line (kb.ASK_REPORT)
 
 
 def parse(e):

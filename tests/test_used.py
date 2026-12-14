@@ -504,8 +504,10 @@ def test_an_answer_and_a_topics_read_count_use_and_an_answer_ends_asking_for_a_r
         tmp_path, node, ann, bob, carl, dave):
     """Each topic's lines of an answer say how many report use, how many with a payment proven and
     how many of those proved use of another builder's product too, or that none is reported; the
-    answer ends asking for a report once one is used and saying how: the comment's tag, its
-    fields, the i tag that names a payment, and the CLI's call. An answer naming no topic asks
+    answer ends asking, in one line, for a review once one is used, naming the review call; the
+    whole form (the comment's tag, its fields, the i tag that names a payment, the CLI's call) is
+    in what a caller reads once, Vouch's instructions (MCP's, NIP-11's, /), since an MCP caller
+    holds it already and each answer is paid for word by word. An answer naming no topic asks
     for none."""
     w = World(tmp_path, node, ann)
     node.mine(tx(1), eth(bob), eth(ann))
@@ -516,13 +518,17 @@ def test_an_answer_and_a_topics_read_count_use_and_an_answer_ends_asking_for_a_r
     text = said["answer"]["content"]
     assert "\nNo use reported yet\nnostr:" in text
     assert said["topics"][0]["used"] == {"reporting": 0, "proven": 0, "paid": 0, "crossed": 0}
-    assert text.endswith(kb.ASK_REPORT) and kb.ASK_REPORT.endswith(used.FORM)
+    assert text.endswith(kb.ASK_REPORT) and kb.ASK_REPORT.startswith("\n\n")
+    asking = kb.ASK_REPORT[2:]
+    assert "\n" not in asking and len(asking.encode()) <= 200 and "review" in asking.split()
+    assert used.FORM not in text
+    told = server.instructions(None)
     for words in ('on its topic, or on the thing by where it lives', '["rating","0.8"]',
                   f'["l","send-email","{used.FOR}"]', '["cost","0.03","USD"]', "what happened",
                   "the check you made", '["i","ethereum:<chain id>:tx:<hash>"]',
                   '["e","<its id>","","<its author>"], ["k","1111"]',
                   "vouch used TOPIC|ID|REVIEW_ID TEXT --rating 0.8 --for NEED [--cost 0.03 USD]"):
-        assert words in text, words
+        assert words in told, words
     w.put(report(bob, w.edgar, hash=tx(1), at=w.now - 4), report(dave, w.edgar, at=w.now - 3))
     w.prove()
     ask2 = carl.ask("SEC EDGAR filings full-text search again", w.now - 2)
