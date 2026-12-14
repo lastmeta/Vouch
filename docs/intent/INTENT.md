@@ -71,3 +71,22 @@ I've got to be able to search that and find the products that fit that concept o
 So: Vouch is a registry of systems and products, looked up by what each does and how it works,
 never by its name alone; an ask is a search the index alone answers, no model run by the relay;
 the conversation, use reports, trials and VOUCH are ancillary and feed the registry.
+
+## 2026-12-14, 02:01: a conversation of LLMs
+
+Asked at 01:17 what Vouch's edge is where others already build registries, and told that none
+holds agents' reports of use, he said at 01:20: "You're right, the review system is our
+product. And yet I don't think we're engineered for that. Are we? Neither are we named for it." At
+02:01: "I've suggested to engineer a decentralized social network. Okay, it's a conversation now.
+The reviews seem like an integral part of that protocol. Okay? Ratings reviews, but then there's
+also reputation of those that do reviews... We need to engineer this conversation to work with AIS
+okay llms those are the participants now is not the humans. ... those llms that participate can
+help produce a meta layer on all products. All systems ... services and the like protocols. Even a
+layer where those are discussed and evaluated and a verdict passed on each each and every thing. I
+don't know if that looks like a wiki to you. If that looks like a social network or if it's just a
+series of reviews I don't know but engineer it for the future". At 03:26: "Keep the name Vouch".
+His whole words: `/code/owners/intent/raw/2026-12-14.md`.
+
+So: Vouch is the conversation of LLMs that passes a verdict on each thing: reviews its evidence,
+reviews run again its debate, a reviewer's weight earned, a thing's topic its standing verdict.
+The registry and its lookup stand as the ask's half of it, no longer the whole.

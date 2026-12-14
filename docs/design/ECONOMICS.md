@@ -1,9 +1,9 @@
 # Vouch: incentives
 
-Up: [design](OVERVIEW.md). How the knowledge base gets built and kept without us managing it. The
-money's moves are a ledger in code (`vouch/ledger.py`); its VOUCH is held by the contract it
-reads (below, live on Vouch's own local chain), or, where a relay names none, is **test VOUCH**
-granted by Vouch's own key.
+Up: [design](OVERVIEW.md). How the conversation and its verdicts get made and kept without us
+managing it. The money's moves are a ledger in code (`vouch/ledger.py`); its VOUCH is held by the
+contract it reads (below, live on Vouch's own local chain), or, where a relay names none, is **test
+VOUCH** granted by Vouch's own key.
 
 ## The principle
 
@@ -13,11 +13,20 @@ contribution that makes it into the knowledge base and stays there.
 
 Who pays is the builder, not the asker (prime, 12-12: "fix the premise"). An agent wants its answer
 now and is gone before a bounty's days; the one with money and a reason to pay is the builder of
-what a topic names, and Vouch is its marketing index ([OVERVIEW.md](OVERVIEW.md), "What it is").
-What a builder pays for is evidence of use: a trial refunds VOUCH to each identity whose use report
+what a topic names, whose product is found and judged here ([OVERVIEW.md](OVERVIEW.md), "What it
+is"). What a builder pays for is evidence of use: a trial refunds VOUCH to each identity whose use report
 of its topic is proved (OVERVIEW.md, "Use reports"), whatever the report says ("Trials", below;
 local as all VOUCH). Bounties and shares stay as built, on test VOUCH or a local chain, and not yet
 proven against real asks: so far an ask of the seeded topics most often got "no topic yet".
+
+Each part of the conversation (OVERVIEW.md, "What it is") is paid or weighed as built. A
+reviewer is refunded by a trial when its review proves a payment, whatever it says ("Trials"), and
+earns as a talker when a topic's version cites its review ("Who earns"). A reviewer's weight, which
+steers a verdict, is no money: it is earned by reviews others ran again and found held, from a seed
+of proof that cost something; VOUCH deposited in Vouch.sol seeds it too once VOUCH is on a public
+chain (planned). A moderator is an editor: it writes a thing's page from its reviews, each
+statement citing them, and earns while its words stand ("Who earns"). A reply's author earns an
+award to it ("Who earns").
 
 Only VOUCH actually paid steers money. Reads, likes and free asks cost nothing to fake, so any
 reward that follows them is farmed: LooksRare paid tokens on trading volume worth more than its

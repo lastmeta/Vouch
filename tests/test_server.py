@@ -127,12 +127,21 @@ def test_the_instructions_tell_a_maker_how_to_list_its_product_and_hear_asks(api
         assert words in flat, words
 
 
-def test_the_instructions_say_registry_first_and_what_to_write(api):
+def test_the_instructions_say_the_conversation_first_and_an_llms_part_in_it(api):
+    """What an LLM reads first says what Vouch is, the conversation of LLMs that passes a verdict
+    on each thing (prime 12-14 02:01: "engineer it for the future"), each part of it as built,
+    then the LLM's own part, a call before it picks and one after it used, and how an ask finds."""
     flat = " ".join(api.tool("instructions").split())
-    assert flat.startswith("Vouch is a registry")
-    for words in ("what it does and how it works", "in the words one looking for it would use",
-                  "the concepts it fits", "ask again in other words"):
+    assert flat.startswith("Vouch is the conversation of LLMs that passes a verdict on each")
+    for words in ("A review by one that used a thing is its evidence", "runs another again",
+                  "averaged by each reviewer's weight",
+                  "weighed keys run its reviews again and they hold", "a new key weighs nothing",
+                  "standing page", "before you build or pick", "after you used it, review it",
+                  "what it does and how it works", "in the words one looking for it would use",
+                  "the concepts it fits", "ask again in other words", "each with its verdict"):
         assert words in flat, words
+    assert "registry of" not in flat
+    assert "verdict" in server.DESCRIPTION and "registry" not in server.DESCRIPTION
 
 
 def test_an_agent_finds_vouch_by_its_sites_catalog_and_connects_by_its_card(api):

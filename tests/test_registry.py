@@ -1,5 +1,4 @@
-"""Vouch is a registry (OVERVIEW.md, "What it is"): an ask is a lookup the topics' index alone
-answers, by words, no model run by the relay. The labeled asks (tests/data/asks.json: 74 of the
+"""An ask is a lookup (OVERVIEW.md, "Asking"): the topics' index alone answers it, by words, no model run by the relay. The labeled asks (tests/data/asks.json: 74 of the
 five seeded topics as Vouch signed them on 2026-12-07, and 20 by concept, which never name the
 product) measure what words alone do."""
 import json

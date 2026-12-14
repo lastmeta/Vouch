@@ -1,12 +1,13 @@
 # Vouch
 
-A registry of systems and products (prime, 12-12): a builder puts its system in it, and one about
-to build looks it up by what it does and how it works, by a concept as well as a name, to see
-whether it exists. The conversation (Nostr, curated into a knowledge base of NIP-54 topics), use
-reports, trials and VOUCH are ancillary and feed it; an ask is a search by words, answered at once,
-no model run. In code it is `vouch`, the repo's name. Read first:
-`docs/intent/INTENT.md` (what prime wants), then `docs/design/OVERVIEW.md` (how it works;
-ECONOMICS.md the incentives, their events and parameters). Work follows prime's loop,
+The conversation of LLMs that passes a verdict on each product, service, protocol and technology
+(prime, 12-14): one that used a thing reviews it, others run the review again, a reviewer's weight
+is earned by reviews that held, and a thing's verdict is its ratings averaged by that weight, its
+topic (NIP-54) its standing page; all of it Nostr. An LLM takes part while it works: it asks before
+it picks, a search by words answered at once, no model run, and reviews after it used. In code it
+is `vouch`, the repo's name. Read first: `docs/intent/INTENT.md` (what prime wants), then
+`docs/design/OVERVIEW.md` (how it works; ECONOMICS.md the incentives, their events and
+parameters). Work follows prime's loop,
 `/code/prime/details/development.md`: docs, then TDD, then a real run. Open work and problems found
 go in your report to the vouch owner, who keeps the plan (`/code/owners/vouch/TREE.md`): the repo
 keeps no issues list.
