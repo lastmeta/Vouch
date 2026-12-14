@@ -556,12 +556,24 @@ def test_an_ask_names_a_paid_listing_by_its_price_and_payers_one_a_host(c):
     text = kb.answer_text([], kb.found(c, "weather for a city"))
     assert ("1 thing listed shares your words, with no topic yet, best match first, one a"
             " publisher: judge by what each says of itself.") in text
-    assert ("\n1. Weather Now: Current weather for a city, as JSON.\nPaid by x402: 50000 of USD"
-            " Coin's smallest unit on eip155:8453 a call; 10 payers made 12 calls in 30 days, by"
+    assert ("\n1. Weather Now: Current weather for a city, as JSON.\nPaid by x402, a call: 50000"
+            " of USD Coin's smallest unit on eip155:8453; 10 payers made 12 calls in 30 days, by"
             " Coinbase's count\nNot yet reviewed: its id"
             " https://x402.weather.example/current?units=metric") in text
     assert "price" not in kb.found(c, "air conditioner prices")[0]
 
+
+
+def test_a_paid_listing_says_one_payer_and_one_call_so_and_no_count_it_lacks():
+    """Coinbase's counts said as many as they are, and of a resource whose quality lacks one,
+    what it has (gather.counted's None), never "None payers"."""
+    t = {"name": QUOTE["resource"], "title": None, "description": "A quote.", "reviews": 0,
+         "id": QUOTE["resource"], "price": "1 of USD Coin's smallest unit on eip155:8453"}
+    said = lambda **counts: "".join(kb.listed_lines([{**t, **counts}]))  # noqa: E731
+    assert "\nPaid by x402, a call: 1 of USD Coin's smallest unit on eip155:8453; 1 payer made 1" \
+        " call in 30 days, by Coinbase's count\n" in said(payers=1, calls=1)
+    assert "; 4 calls in 30 days, by Coinbase's count\n" in said(calls=4)
+    assert "\nPaid by x402, a call: 1 of USD Coin's smallest unit on eip155:8453\n" in said()
 
 def test_a_store_from_before_listings_said_a_price_has_the_columns_at_its_start(tmp_path):
     path = tmp_path / "events.db"

@@ -386,8 +386,11 @@ def listed_lines(listed):
             name = t["title"] or t["name"]
             name += f" ({t['name']})" if t["title"] and "://" not in t["name"] else ""  # a URL
             # is said as its id is
-            paid = (f"\nPaid by x402: {t['price']} a call; {t.get('payers')} payers made"
-                    f" {t.get('calls')} calls in 30 days, by Coinbase's count" if "price" in t else "")
+            counts = " made ".join(f"{t[k]} {k if t[k] != 1 else k[:-1]}" for k in
+                                   ("payers", "calls") if k in t)
+            paid = (f"\nPaid by x402, a call: {t['price']}" + (
+                f"; {counts} in 30 days, by Coinbase's count" if counts else "")
+                if "price" in t else "")
             lines.append(f"\n{n}. {name}: {t['description']}{paid}\n{reviews}: its id {t['id']}"
                          + "".join(map(verdict_lines, t.get("verdicts", ()))))
     return lines
