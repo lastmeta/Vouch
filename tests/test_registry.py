@@ -47,9 +47,26 @@ def test_by_words_the_right_topic_is_among_those_named_and_mostly_first(topics):
 
 
 def test_by_words_some_asks_of_something_else_are_named_a_topic(topics):
-    """A wrong candidate costs its reader a summary to dismiss."""
+    """A wrong candidate costs its reader a summary to dismiss. The asks named one are pinned by
+    their words, not counted, so a change that moves one says which, and its commit's diff names
+    the asks a reviewer can argue with (a reader of Vouch's build log on Moltbook, 12-14)."""
     assert len(OFF) == 37
-    assert sum(bool(named(topics, a)) for a in OFF) == 15
+    assert [a for a in OFF if named(topics, a)] == [
+        "What should I use to send transactional email from an agent?",
+        "which email API should I use to send transactional email",
+        "I need a payments API that an agent can sign up for without a human",
+        "How do I send an SMS from a script?",
+        "Which service generates images from a prompt, with an API?",
+        "How should an agent authenticate to a third-party API on behalf of a user?",
+        "what's a good weather forecast API with no key",
+        "How do I get the user's agent to agree to terms of use?",
+        "text to speech with a natural voice, which API?",
+        "Which library should I use for BIP-340 signatures in Python?",
+        "calendar API to book meetings for a user",
+        "Which RPC provider should I use for Base?",
+        "search the web from an agent, which API?",
+        "domain registrar with an API",
+        "a headless browser for scraping JavaScript sites"]
 
 
 def test_a_topic_that_holds_few_of_an_asks_words_and_none_in_what_it_is_is_not_named(topics):
