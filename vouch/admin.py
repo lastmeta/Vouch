@@ -207,7 +207,8 @@ def main(argv=None):
     sub.add_parser("gather", help="what the MCP registry lists, read into the store: changed"
                    " since the last read; then what npm and PyPI say of each package version its"
                    " servers name, or a review names unlisted, not yet read; then x402's Bazaar,"
-                   " whole once a day; then each listed host's ERC-8004 agent, every 30 days")
+                   " whole once a day; then each listed host's ERC-8004 agent, every 30 days, and"
+                   " each such agent's feedback")
     sub.add_parser("weigh", help="each reviewer's weight the seeds reach, and each thing's"
                    " verdict, as NIP-85's ranks by the weight key, VOUCH_KEY_WEIGHT, kept where"
                    " they changed")
@@ -241,8 +242,13 @@ def main(argv=None):
             with db.connect(path) as c:
                 hosts, agents = erc8004.verify(c, int(time.time()), erc8004.ask,
                                                erc8004.token_uri)
-            print(f"ERC-8004: {hosts} listed host{'s' * (hosts != 1)} asked, {agents} agent"
-                  f"{'s' * (agents != 1)} verified as one's")
+                print(f"ERC-8004: {hosts} listed host{'s' * (hosts != 1)} asked, {agents} agent"
+                      f"{'s' * (agents != 1)} verified as one's", flush=True)
+                agents, read, rated, unread = erc8004.rate(c, int(time.time()),
+                                                           erc8004.reputation)
+            print(f"ERC-8004 feedback: {agents} agent{'s' * (agents != 1)} read, {read} feedback"
+                  f"{'s' * (read != 1)}, {rated} rating{'s' * (rated != 1)}"
+                  + (f", {unread} client{'s' * (unread != 1)} too long to read" if unread else ""))
         elif args.command == "weigh":
             print(weigh(path))
         elif args.command == "listing":

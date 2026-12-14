@@ -208,7 +208,13 @@ normalized as NIP-54 says. Content is Djot, as NIP-54 sets.
   Ethereum or Base by PublicNode's RPC, is the host's where its own file (its agentURI: https,
   data: or ipfs: by a public gateway) names an endpoint there, both kept whole, and its things are
   the listed ids that endpoint is or holds under its path; one naming another's host counts for
-  nothing (12-14: 41 of 480 hosts sampled, 200 things). A thing's page says each listing naming
+  nothing (12-14: 41 of 480 hosts sampled, 200 things). Each such agent's feedback is read whole
+  each pass from the Reputation Registry's storage (`erc8004.rate`; its logs a free RPC keeps a
+  month at most), revoked included, kept whole, and indexed a row each: a `starred` one (the
+  ERC's quality rating, 0 to 100) is a rating of 0 to 1 of the agent's things by its client's
+  address. A history too long for one call (the RPC's gas cap) is read by its clients in halves,
+  a client too long alone left unread and counted (12-14: 14,180 read in 16 calls; one agent's
+  390,890 from 78 clients, 21 unread). A thing's page says each listing naming
   it (Use reports); an ask names the listings its words match, beside its topics (Asking, 1 and
   2).
 

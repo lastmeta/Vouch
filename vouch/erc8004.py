@@ -9,7 +9,9 @@ each other (nip05.py). Each listed https host is asked AGAIN after, by gather, n
 path, each answer kept whole (db.py, gathered); an agent so verified is its host's, its things the
 listed endpoints its file names there (agents). Only the registries the ERC deploys at one address
 on every mainnet count, on a chain Vouch reads (RPC): an agent anyone mints names any endpoint, so
-a registration naming another's counts for nothing."""
+a registration naming another's counts for nothing. Each such agent's feedback in the Reputation
+Registry is read whole each pass, kept whole, each starred one a rating of 0 to 1 of its things by
+its client's address (rate)."""
 import base64
 import binascii
 import json
@@ -21,7 +23,13 @@ from eth_abi.exceptions import DecodingError
 from vouch import chain, nip05, nostr
 
 IDENTITY = "0x8004a169fb4a3325136eb29fa0ceb6d2e539a432"  # the Identity Registry on every mainnet
+REPUTATION = "0x8004baa17c55a88189ae136b182e5fda19de9b63"  # and the Reputation Registry
 # (erc-8004/erc-8004-contracts' README, read 12-14)
+FEEDBACK = "readAllFeedback(uint256,address[],string,string,bool)"  # an agent's feedback, by the
+NAMES = ("clients", "feedbackIndexes", "values", "valueDecimals", "tag1s", "tag2s",  # clients
+         "revokedStatuses")  # named or all, tags any, revoked included: its lists, as the ERC
+TYPES = ("address[]", "uint64[]", "int128[]", "uint8[]", "string[]", "string[]", "bool[]")  # names
+STARRED = "starred"  # tag1 of the ERC's quality rating, 0 to 100
 RPC = {1: "https://ethereum-rpc.publicnode.com", chain.BASE: chain.RPC[chain.BASE]}  # the chains
 # read, each by PublicNode's keyless RPC: Ethereum, where the ERC began, and Base, where most of
 # its agents are (agent0's subgraphs, 12-14: 164,576 with feedback on Base, 2,707 on Ethereum)
@@ -49,6 +57,72 @@ def token_uri(chain_id, agent):
                           returns=("string",))[0]
     except (RuntimeError, DecodingError):
         return None
+
+
+def reputation(chain_id, signature, *args, returns):
+    """A view of the Reputation Registry on chain_id, decoded. Its refusal raises RuntimeError, as
+    the RPC's gas cap refuses a history too long for one call (PublicNode's on Base, 12-14: 3,089
+    feedbacks read in one, 14,180 not); the RPC not read, or its answer not decoded, OSError."""
+    try:
+        return chain.call(RPC[chain_id], REPUTATION, signature, *args, returns=returns)
+    except DecodingError as e:
+        raise OSError(f"{signature}: {e}") from e
+
+
+def feedback(chain_id, agent, call=reputation):
+    """(history, clients unread): an agent's whole feedback, revoked included, as FEEDBACK answers
+    it, each list by its NAMES. One call answers most; one refused is read by the agent's clients
+    (getClients), each part refused read in two halves, a client whose feedback alone is refused
+    left unread (12-14: one agent's 390,890 came from 78 clients, another's 14,180 from 10,701)."""
+    def read(clients):
+        try:
+            return [call(chain_id, FEEDBACK, agent, clients, "", "", True, returns=TYPES)], []
+        except RuntimeError:
+            clients = clients or list(call(chain_id, "getClients(uint256)", agent,
+                                           returns=("address[]",))[0])
+            if len(clients) < 2:
+                return [], clients
+            (a, x), (b, y) = read(clients[:len(clients) // 2]), read(clients[len(clients) // 2:])
+            return a + b, x + y
+
+    answers, unread = read([])
+    return {name: [v for a in answers for v in a[i]] for i, name in enumerate(NAMES)}, unread
+
+
+def rating(value, decimals, tag1, revoked):
+    """A feedback's rating, 0 to 1: a starred one's value over 100; none for any other, one
+    revoked or one outside 0 to 100."""
+    stars = value / 10 ** decimals
+    return stars / 100 if tag1 == STARRED and not revoked and 0 <= stars <= 100 else None
+
+
+def rate(c, now, call=reputation):
+    """(agents read, feedbacks, ratings, clients unread): each verified agent's whole feedback
+    (feedback) kept whole (gathered, once while unchanged) and a row each in rated, its rating
+    (rating). An agent whose chain was not read keeps the rows it had till the next pass; one no
+    longer verified has its rows go. Each agent is committed as it is done."""
+    c.execute("delete from rated where (chain, agent) not in (select chain, agent from agents)")
+    done = [0, 0, 0, 0]
+    for chain_id, agent in c.execute("select distinct chain, agent from agents"
+                                     " order by chain, agent").fetchall():
+        try:
+            said, unread = feedback(chain_id, agent, call)
+        except OSError:
+            continue
+        source = f"eip155:{chain_id}:{REPUTATION}"
+        seq = kept(c, source, f"{source}:readAllFeedback({agent})",
+                   json.dumps({**said, "unread": unread}).encode(), now)
+        rows = [(chain_id, agent, client.lower(), n, value / 10 ** decimals, tag1, tag2,
+                 int(revoked), rating(value, decimals, tag1, revoked), seq)
+                for client, n, value, decimals, tag1, tag2, revoked in zip(*map(said.get, NAMES))]
+        c.execute("delete from rated where chain = ? and agent = ?", (chain_id, agent))
+        c.executemany("insert or replace into rated (chain, agent, client, n, value, tag1, tag2,"
+                      " revoked, rating, page) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", rows)
+        c.commit()
+        done = [done[0] + 1, done[1] + len(rows),
+                done[2] + sum(r[8] is not None for r in rows), done[3] + len(unread)]
+    c.commit()
+    return tuple(done)
 
 
 def hosts(c):

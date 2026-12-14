@@ -367,6 +367,19 @@ create table if not exists agents (     -- each listed thing an ERC-8004 agent v
     primary key (id, chain, agent)
 ) without rowid;
 create index if not exists agents_by on agents (host);
+create table if not exists rated (      -- each ERC-8004 feedback a verified agent was given, as
+    chain integer not null,             -- its Reputation Registry keeps it (erc8004.rate)
+    agent integer not null,
+    client text not null,               -- the address that gave it, lowercase
+    n integer not null,                 -- its feedbackIndex: that client's 1st to the agent, 2nd
+    value real not null,                -- its value over 10 to its valueDecimals
+    tag1 text not null,
+    tag2 text not null,
+    revoked integer not null,
+    rating real,                        -- a starred one's value over 100, 0 to 1; else none
+    page integer not null references gathered(seq),  -- the history it is read from
+    primary key (chain, agent, client, n)
+) without rowid;
 create table if not exists gather_read (  -- each source's next read: the registry's what changed
     source text primary key,              -- since this as its API writes a time, the Bazaar's a
     since text not null                   -- day on from this, when its last whole read began

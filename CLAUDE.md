@@ -31,7 +31,7 @@ keeps no issues list.
   (the asks by text alone kept, without who asked), `gather.py` (what the MCP registry lists, read
   in by `python -m vouch.admin gather`, each answer kept whole, the active listings indexed for an
   ask, then what npm and PyPI say of the packages named, then x402's Bazaar, whole once a day), `erc8004.py` (each listed host's ERC-8004 agent, verified
-  both ways, for gather), `web.py` (the topics' pages, `/topics`, the
+  both ways, and its feedback read whole, for gather), `web.py` (the topics' pages, `/topics`, the
   sitemap), `relay.py`
   (the WebSocket protocol), `server.py` (the app), `keys.py`, `cli.py`, `admin.py`. `sim/`: the incentives simulated by scripted identities; `nice .venv/bin/python -m
   sim.run` measures 20 seeds (five worlds each, about four minutes).

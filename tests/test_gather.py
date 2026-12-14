@@ -283,13 +283,20 @@ def test_admin_gather_reads_the_registry_and_its_packages_into_the_store(tmp_pat
         "registry.modelcontextprotocol.io: 1 page read, 2 servers listed or changed\n"
         "npm and PyPI: 2 package versions read, 1 not found\n"
         "api.cdp.coinbase.com: 1 page read, 2 resources listed\n"
-        f"ERC-8004: {len(hosts)} listed hosts asked, 0 agents verified as one's\n")
+        f"ERC-8004: {len(hosts)} listed hosts asked, 0 agents verified as one's\n"
+        "ERC-8004 feedback: 0 agents read, 0 feedbacks, 0 ratings\n")
     assert "compare.ac" in hosts
     registry = Source(page([]))
+    with db.connect(tmp_path / "events.db") as c:  # an agent verified as compare.ac's
+        c.execute("insert into agents select 'https://compare.ac/mcp', 8453, 7, 'compare.ac',"
+                  " max(seq) from gathered")
+    monkeypatch.setattr(erc8004, "reputation", lambda *a, returns: (
+        ["0x" + "a" * 40], [1], [90], [0], ["starred"], [""], [False]))
     assert admin.main(["gather"]) == 0
     assert capsys.readouterr().out.endswith(
         "api.cdp.coinbase.com: read whole within a day, not read again\n"
-        "ERC-8004: 0 listed hosts asked, 0 agents verified as one's\n")
+        "ERC-8004: 0 listed hosts asked, 0 agents verified as one's\n"
+        "ERC-8004 feedback: 1 agent read, 1 feedback, 1 rating\n")
 
 
 def test_a_store_from_before_listed_kept_versions_has_them_read_from_its_pages(tmp_path):
