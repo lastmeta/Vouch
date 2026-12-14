@@ -190,7 +190,8 @@ def main(argv=None):
     sub.add_parser("publish", help="the ledger at the last day's end, to the contract"
                    " VOUCH_CONTRACT names, by Vouch's key")
     sub.add_parser("gather", help="what the MCP registry lists, read into the store: changed"
-                   " since the last read")
+                   " since the last read; then what npm and PyPI say of each package version its"
+                   " servers name, or a review names unlisted, not yet read")
     listed = sub.add_parser("listing", help="Vouch's entry in the MCP registry, its server.json")
     listed.add_argument("url", help="where Vouch is served: https://<its domain>")
     args = parser.parse_args(argv)
@@ -206,8 +207,11 @@ def main(argv=None):
             db.init(path)
             with db.connect(path) as c:
                 pages, servers = gather.read(c, gather.fetch)
-            print(f"{gather.REGISTRY}: {pages} page{'s' * (pages != 1)} read, {servers}"
-                  f" server{'s' * (servers != 1)} listed or changed")
+                print(f"{gather.REGISTRY}: {pages} page{'s' * (pages != 1)} read, {servers}"
+                      f" server{'s' * (servers != 1)} listed or changed", flush=True)
+                read, missing = gather.packages(c, gather.fetch)
+            print(f"npm and PyPI: {read} package version{'s' * (read != 1)} read, {missing} not"
+                  " found")
         elif args.command == "listing":
             from vouch import server  # the MCP SDK's, loaded for this alone
             print(json.dumps(server.listing(args.url.rstrip("/")), indent=2))

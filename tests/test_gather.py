@@ -1,7 +1,11 @@
 """What the sources listing things say of them, read in (gather.py): the MCP registry's servers,
 each page kept whole as read, each server's listing derived from it with the NIP-73 ids it names,
-the next read asking only what changed since the last one began."""
+the next read asking only what changed since the last one began; and what npm and PyPI say of
+each package version a listing names, or a review names unlisted, read once."""
+import io
 import json
+import time
+from urllib.error import HTTPError
 
 import pytest
 
@@ -29,8 +33,9 @@ SPEECH = record("ac.compare/air-conditioners", title="compare.ac", description="
                 " conditioners in stock, with dated store prices.", websiteUrl="https://compare.ac/ai",
                 remotes=[{"type": "streamable-http", "url": "HTTPS://Compare.ac:443/api/mcp"}])
 MOTION = record("ai.impractical/motion", "0.1.24", description="Motion graphics.",
-                packages=[{"registryType": "npm", "identifier": "@ai.impractical/Motion"},
-                          {"registryType": "pypi", "identifier": "Motion_Kit"},
+                packages=[{"registryType": "npm", "identifier": "@ai.impractical/Motion",
+                           "version": "0.1.24"},
+                          {"registryType": "pypi", "identifier": "Motion_Kit", "version": "0.1.24"},
                           {"registryType": "oci", "identifier": "docker.io/impractical/motion:1"},
                           {"registryType": "mcpb", "identifier": "https://x.dev/motion.mcpb"}],
                 repository={"url": "https://github.com/impractical/motion", "source": "github"},
@@ -122,12 +127,171 @@ def test_a_deleted_server_is_kept_said_deleted(c):
     assert listings(c)["ac.compare/air-conditioners"]["status"] == "deleted"
 
 
-def test_admin_gather_reads_the_registry_into_the_store(tmp_path, monkeypatch, capsys):
+NPM_AT = "https://registry.npmjs.org/@ai.impractical%2Fmotion/0.1.24"
+PYPI_AT = "https://pypi.org/pypi/motion-kit/0.1.24/json"
+NPM_DOC = json.dumps({"name": "@ai.impractical/motion", "version": "0.1.24",
+                      "description": "Motion graphics for agents.",
+                      "dist": {"tarball": "https://registry.npmjs.org/@ai.impractical/motion/-/"
+                                          "motion-0.1.24.tgz"}})  # npm's version document
+PYPI_DOC = json.dumps({"info": {"name": "Motion-Kit", "version": "0.1.24", "summary": "Motion kit.",
+                                "description": "# Motion kit\n\nLong.", "yanked": False},
+                       "urls": [{"filename": "motion_kit-0.1.24.tar.gz",
+                                 "upload_time_iso_8601": "2026-11-02T10:05:00.000000Z"},
+                                {"filename": "motion_kit-0.1.24-py3-none-any.whl",
+                                 "upload_time_iso_8601": "2026-11-02T10:04:00.000000Z"}],
+                       "vulnerabilities": []})  # PyPI's JSON of a release
+
+
+class Registries:
+    """npm's and PyPI's APIs as fetch reads them: each URL asked, the body each gives, one not
+    held a 404 as theirs (urllib's HTTPError), one given as an error raised."""
+
+    def __init__(self, bodies):
+        self.bodies, self.asked = bodies, []
+
+    def __call__(self, url):
+        self.asked.append(url)
+        if url not in self.bodies:
+            raise HTTPError(url, 404, "Not Found", {}, io.BytesIO(b'{"error":"Not found"}'))
+        if isinstance(body := self.bodies[url], Exception):
+            raise body
+        return body
+
+
+def said(c, name):
+    row = c.execute("select * from listings where name = ?", (name,)).fetchone()
+    return {k: row[k] for k in ("source", "title", "description", "version", "status", "updated")}
+
+
+def test_each_package_a_listing_names_is_read_at_its_version_once_its_answer_kept_whole(c):
+    """npm's version document and PyPI's JSON of the release a listing names, asked by the
+    package's purl (its name as the purl makes it canonical), each kept whole beside the
+    registry's pages and its listing derived: its description (PyPI's summary), version,
+    status (deprecated, yanked) and when PyPI took its files. A thing's page says it beside the
+    listing naming it. Read again it is not."""
+    gather.read(c, Source(page([MOTION])), now=T)
+    source = Registries({NPM_AT: NPM_DOC, PYPI_AT: PYPI_DOC})
+    assert gather.packages(c, source, now=T + 60) == (2, 0)
+    assert source.asked == [NPM_AT, PYPI_AT]
+    assert [tuple(r) for r in c.execute("select source, url, at, body from gathered where source"
+                                        " != ? order by seq", (gather.REGISTRY,))] == [
+        (gather.NPM, NPM_AT, T + 60, NPM_DOC), (gather.PYPI, PYPI_AT, T + 60, PYPI_DOC)]
+    assert said(c, "@ai.impractical/motion") == {
+        "source": gather.NPM, "title": None, "description": "Motion graphics for agents.",
+        "version": "0.1.24", "status": None, "updated": None}
+    assert said(c, "motion-kit") == {
+        "source": gather.PYPI, "title": None, "description": "Motion kit.", "version": "0.1.24",
+        "status": None, "updated": "2026-11-02T10:04:00.000000Z"}
+    page_ = kb.thing(c, "pkg:npm/%40ai.impractical/motion")["listed"]
+    assert [(l["source"], l["name"], l["read"]) for l in page_] == [
+        (gather.REGISTRY, "ai.impractical/motion", T), (gather.NPM, "@ai.impractical/motion", T + 60)]
+    again = Registries({})
+    assert gather.packages(c, again, now=T + 86400) == (0, 0) and again.asked == []
+
+
+def test_a_package_is_read_again_only_at_a_version_not_yet_read(c):
+    gather.read(c, Source(page([MOTION])), now=T)
+    gather.packages(c, Registries({NPM_AT: NPM_DOC, PYPI_AT: PYPI_DOC}), now=T + 60)
+    moved = json.loads(json.dumps(MOTION))
+    moved["server"]["packages"][0]["version"] = "0.2.0"
+    moved["_meta"][OFFICIAL]["updatedAt"] = "2027-01-15T08:00:00Z"
+    gather.read(c, Source(page([moved])), now=T + 86400)
+    deprecated = json.dumps({"name": "@ai.impractical/motion", "version": "0.2.0",
+                             "description": "Motion.", "deprecated": "Use motion-next."})
+    at = NPM_AT.replace("0.1.24", "0.2.0")
+    source = Registries({at: deprecated})
+    assert gather.packages(c, source, now=T + 86400 + 60) == (1, 0) and source.asked == [at]
+    assert said(c, "@ai.impractical/motion")["version"] == "0.2.0"
+    assert said(c, "@ai.impractical/motion")["status"] == "deprecated"
+
+
+def test_a_version_its_registry_does_not_hold_is_kept_said_not_found_and_not_asked_again(c):
+    gather.read(c, Source(page([MOTION])), now=T)
+    assert gather.packages(c, Registries({}), now=T + 60) == (2, 2)
+    assert said(c, "motion-kit") == {"source": gather.PYPI, "title": None, "description": None,
+                                     "version": "0.1.24", "status": "not found", "updated": None}
+    assert c.execute("select body from gathered where url = ?", (PYPI_AT,)).fetchone()[0] == (
+        '{"error":"Not found"}')
+    again = Registries({})
+    assert gather.packages(c, again, now=T + 86400) == (0, 0) and again.asked == []
+
+
+def test_a_read_that_fails_keeps_nothing_and_is_asked_the_next_time(c, monkeypatch):
+    """A registry down or refusing (429) is asked again by the next pass; one failing
+    gather.FAILS reads in a row ends this one."""
+    gather.read(c, Source(page([MOTION])), now=T)
+    monkeypatch.setattr(gather, "FAILS", 1)
+    source = Registries({NPM_AT: OSError("reset"), PYPI_AT: PYPI_DOC})
+    assert gather.packages(c, source, now=T + 30) == (0, 0) and source.asked == [NPM_AT]
+    monkeypatch.setattr(gather, "FAILS", 2)
+    source = Registries({NPM_AT: HTTPError(NPM_AT, 503, "Unavailable", {}, io.BytesIO(b"")),
+                         PYPI_AT: PYPI_DOC})
+    assert gather.packages(c, source, now=T + 60) == (1, 0) and source.asked == [NPM_AT, PYPI_AT]
+    assert c.execute("select count(*) from gathered where url = ?", (NPM_AT,)).fetchone()[0] == 0
+    source = Registries({NPM_AT: NPM_DOC})
+    assert gather.packages(c, source, now=T + 120) == (1, 0) and source.asked == [NPM_AT]
+
+
+def review(at, created_at):
+    """A review of a thing by its NIP-73 id, as vouch used makes one."""
+    return nostr.sign("11" * 32, 1111, "Ran it.", [["I", at], ["K", "pkg"], ["i", at],
+                                                   ["k", "pkg"], ["t", "used"]], created_at)
+
+
+def test_a_reviewed_package_no_listing_names_is_read_at_its_latest_when_reviewed_since(c):
+    """A review names a package, not its version (nostr.external): one no listing names is read
+    as its registry has it when the first review of it comes, and again on a review since; one
+    a listing names is read at the version that names, not its latest."""
+    t = int(time.time()) - 3600  # the relay takes no review dated ahead of its clock
+    gather.read(c, Source(page([MOTION])), now=t)
+    gather.packages(c, Registries({NPM_AT: NPM_DOC, PYPI_AT: PYPI_DOC}), now=t + 1)
+    latest = "https://pypi.org/pypi/requests/json"
+    doc = json.dumps({"info": {"name": "requests", "version": "2.32.5", "summary": "HTTP for"
+                               " Humans.", "yanked": False}, "urls": [], "releases": {}})
+    for at in ("pkg:pypi/requests", "pkg:npm/%40ai.impractical/motion", "pkg:cargo/serde",
+               "https://compare.ac/api/mcp"):
+        assert store.accept(c, review(at, t + 30))[0]
+    source = Registries({latest: doc})
+    assert gather.packages(c, source, now=t + 60) == (1, 0) and source.asked == [latest]
+    assert said(c, "requests") == {"source": gather.PYPI, "title": None, "description": "HTTP for"
+                                   " Humans.", "version": "2.32.5", "status": None, "updated": None}
+    assert [l["source"] for l in kb.thing(c, "pkg:pypi/requests")["listed"]] == [gather.PYPI]
+    source = Registries({latest: doc})
+    assert gather.packages(c, source, now=t + 120) == (0, 0) and source.asked == []
+    assert store.accept(c, review("pkg:pypi/requests", t + 150))[0]
+    assert gather.packages(c, source, now=t + 180) == (1, 0) and source.asked == [latest]
+    npm = Registries({"https://registry.npmjs.org/left-pad/latest": json.dumps(
+        {"name": "left-pad", "version": "1.3.0", "deprecated": "use String.prototype.padStart()"})})
+    assert store.accept(c, review("pkg:npm/left-pad", t + 200))[0]
+    assert gather.packages(c, npm, now=t + 240) == (1, 0)
+    assert said(c, "left-pad")["status"] == "deprecated"
+
+
+def test_admin_gather_reads_the_registry_and_its_packages_into_the_store(tmp_path, monkeypatch,
+                                                                         capsys):
     monkeypatch.setenv("VOUCH_DB", str(tmp_path / "events.db"))
-    monkeypatch.setattr(gather, "fetch", Source(page([SPEECH, MOTION])))
+    registry, registries = Source(page([SPEECH, MOTION])), Registries({NPM_AT: NPM_DOC})
+    monkeypatch.setattr(gather, "fetch", lambda url: (
+        registry if url.startswith(f"https://{gather.REGISTRY}/") else registries)(url))
     assert admin.main(["gather"]) == 0
     assert capsys.readouterr().out == (
-        "registry.modelcontextprotocol.io: 1 page read, 2 servers listed or changed\n")
+        "registry.modelcontextprotocol.io: 1 page read, 2 servers listed or changed\n"
+        "npm and PyPI: 2 package versions read, 1 not found\n")
+
+
+def test_a_store_from_before_listed_kept_versions_has_them_read_from_its_pages(tmp_path):
+    path = tmp_path / "events.db"
+    db.init(path)
+    with db.connect(path) as c:
+        gather.read(c, Source(page([SPEECH, MOTION])), now=T)
+        c.execute("alter table listed drop column version")
+    db.init(path)
+    with db.connect(path) as c:
+        assert [tuple(r) for r in c.execute("select id, version from listed where name = ? order by"
+                                            " n", ("ai.impractical/motion",))] == [
+            ("pkg:npm/%40ai.impractical/motion", "0.1.24"), ("pkg:pypi/motion-kit", "0.1.24"),
+            ("https://x.dev/motion.mcpb", None), ("https://github.com/impractical/motion", None)]
+        assert gather.packages(c, Registries({}), now=T + 60) == (2, 2)
 
 
 def remote(name, said, title=None):

@@ -5,13 +5,17 @@ its mirrors copy. Its servers are read as its API has a consumer read them
 (metadata.nextCursor), and after a whole read only those changed since it began (updated_since,
 deleted ones with them). Each answer is kept whole as read (db.py, gathered), and each server's
 listing derived from it: what it says, the NIP-73 ids it names (ids) and, while it is active, its
-words in the listings' index an ask reads (index, kb.found). Run by `python -m vouch.admin
-gather`, never on an ask's path."""
+words in the listings' index an ask reads (index, kb.found). Then what npm and PyPI say of each
+package version those name, and of each package reviewed that none names, each read once
+(packages). Run by `python -m vouch.admin gather`, never on an ask's path."""
 import json
 import time
 import urllib.request
 from datetime import datetime, timezone
-from urllib.parse import urlencode
+from urllib.error import HTTPError
+from urllib.parse import quote, urlencode
+
+from packageurl import PackageURL
 
 from vouch import kb, nostr, store
 
@@ -26,6 +30,10 @@ PURL = {"npm": "npm", "pypi": "pypi", "nuget": "nuget"}  # a package's registryT
 # type; an OCI image's purl names no image without its registry (pkg:oci/NAME?repository_url=),
 # so an image is named by its server's other ids
 TIME = "%Y-%m-%dT%H:%M:%SZ"  # RFC 3339, UTC
+NPM, PYPI = "registry.npmjs.org", "pypi.org"
+READS = {"npm": NPM, "pypi": PYPI}  # a purl's type -> the registry its versions are read from
+NOT_FOUND = "not found"  # a package's status where its registry holds no such version (a 404)
+FAILS = 10  # package reads failing in a row that end a pass: a registry down or refusing
 
 
 def fetch(url):
@@ -37,17 +45,18 @@ def fetch(url):
 
 
 def ids(server):
-    """The NIP-73 ids a server.json names, each once, as nostr.external makes a review's: its
-    remotes' URLs, its packages' (a purl, an MCP bundle's URL), its repository's and its site's,
-    in that order, the way it is used first; a URL its user fills in ({tenant}) none."""
-    named = [r.get("url") for r in server.get("remotes") or []]
+    """(id, version) of each NIP-73 id a server.json names, each once, as nostr.external makes a
+    review's: its remotes' URLs, its packages' (a purl, an MCP bundle's URL) with the version each
+    names, its repository's and its site's, in that order, the way it is used first; a URL its
+    user fills in ({tenant}) none."""
+    named = [(r.get("url"), None) for r in server.get("remotes") or []]
     for p in server.get("packages") or []:
         kind, at = p.get("registryType"), p.get("identifier")
-        named.append(f"pkg:{PURL[kind]}/{at}" if kind in PURL and at else
-                     at if kind == "mcpb" else None)
-    named += [(server.get("repository") or {}).get("url"), server.get("websiteUrl")]
-    found = []
-    for text in named:
+        named.append((f"pkg:{PURL[kind]}/{at}" if kind in PURL and at else
+                      at if kind == "mcpb" else None, p.get("version")))
+    named += [((server.get("repository") or {}).get("url"), None), (server.get("websiteUrl"), None)]
+    found = {}
+    for text, version in named:
         if not isinstance(text, str) or "{" in text:
             continue
         try:
@@ -55,8 +64,15 @@ def ids(server):
         except ValueError:
             continue
         if at and at[0] not in found:
-            found.append(at[0])
-    return found
+            found[at[0]] = version if isinstance(version, str) else None
+    return list(found.items())
+
+
+def lists(c, name, server):
+    """The ids a server's listing names (listed), in place of those it named before."""
+    c.execute("delete from listed where source = ? and name = ?", (REGISTRY, name))
+    c.executemany("insert into listed (id, source, name, n, version) values (?, ?, ?, ?, ?)",
+                  [(at, REGISTRY, name, n, version) for n, (at, version) in enumerate(ids(server))])
 
 
 def keep(c, url, body, now):
@@ -71,9 +87,7 @@ def keep(c, url, body, now):
         c.execute("insert or replace into listings values (?, ?, ?, ?, ?, ?, ?, ?)",
                   (REGISTRY, name, server.get("title"), server.get("description"),
                    server.get("version"), meta.get("status"), meta.get("updatedAt"), seq))
-        c.execute("delete from listed where source = ? and name = ?", (REGISTRY, name))
-        c.executemany("insert into listed values (?, ?, ?, ?)",
-                      [(at, REGISTRY, name, n) for n, at in enumerate(ids(server))])
+        lists(c, name, server)
         unindex(c, REGISTRY, name)
         active.pop(name, None)
         if meta.get("status") == "active":
@@ -155,6 +169,17 @@ def reindex(c):
                        " 'active'").fetchall())
 
 
+def relist(c):
+    """Each listing's ids made again of the page it is read from, as keep makes them: a store
+    from before listed kept the version a package is named at (db.init)."""
+    pages = dict(c.execute("select name, page from listings where source = ?", (REGISTRY,)))
+    for seq in sorted(set(pages.values())):
+        for s in json.loads(c.execute("select body from gathered where seq = ?",
+                                      (seq,)).fetchone()[0])["servers"]:
+            if pages.get(name := s["server"]["name"]) == seq:
+                lists(c, name, s["server"])
+
+
 def read(c, fetch=fetch, now=None):
     """(pages, servers): the registry read into the store, its pages each committed as kept, so
     one cut short is not read again. The registry lists by name, not by when each changed, so
@@ -176,3 +201,97 @@ def read(c, fetch=fetch, now=None):
     c.execute("insert or replace into gather_read values (?, ?)", (REGISTRY, since))
     c.commit()
     return pages, servers
+
+
+def package(at, version=None):
+    """(its registry, its name there, the URL its registry answers of the version named, or of
+    its latest when none) of a package by its purl; None for one Vouch does not read, of another
+    type or in a registry of its own (repository_url). npm's document of a version or dist-tag,
+    a scope's / escaped; PyPI's JSON of a release, or of the project, which says its latest."""
+    p = PackageURL.from_string(at)
+    if p.type not in READS or p.qualifiers:
+        return None
+    name = f"{p.namespace}/{p.name}" if p.namespace else p.name
+    if p.type == "npm":
+        return NPM, name, f"https://{NPM}/{quote(name, safe='@')}/{quote(version or 'latest', safe='')}"
+    release = f"{quote(version, safe='')}/" if version else ""
+    return PYPI, name, f"https://{PYPI}/pypi/{quote(name, safe='')}/{release}json"
+
+
+def said(source, body):
+    """(description, version, status, updated) of a package as its registry's answer says it:
+    npm's document of a version, whether it is deprecated; PyPI's JSON of a release, its summary,
+    whether it is yanked and when it took the release's first file. ValueError for an answer that
+    is none of these."""
+    doc = json.loads(body)
+    info = doc.get("info") if isinstance(doc, dict) and source == PYPI else doc
+    if not isinstance(info, dict):
+        raise ValueError(f"{source} said no package: {body[:80]!r}")
+    text = lambda v: v if isinstance(v, str) else None  # noqa: E731
+    if source == NPM:
+        return text(info.get("description")), text(info.get("version")), \
+            "deprecated" if info.get("deprecated") else None, None
+    took = [t for f in doc.get("urls") or [] if isinstance(f, dict)
+            and (t := text(f.get("upload_time_iso_8601")))]
+    return text(info.get("summary")), text(info.get("version")), \
+        "yanked" if info.get("yanked") else None, min(took, default=None)
+
+
+def answer(fetch, source, url, version):
+    """(body, said) of a package's registry asked of it, NOT_FOUND said by a 404, which is its
+    word; None for a read that failed: the registry down or refusing (429), or no package said."""
+    try:
+        body = fetch(url)
+        return body, said(source, body)
+    except HTTPError as e:
+        return (e.read().decode(errors="replace"), (None, version, NOT_FOUND, None)) \
+            if e.code == 404 else None
+    except (OSError, ValueError):
+        return None
+
+
+def packages(c, fetch=fetch, now=None):
+    """(read, not found): what npm and PyPI say of each package version named and not yet read,
+    each answer kept whole (gathered) and its listing derived, the package's purl naming it
+    (listed): each version an active listing names, and the latest of each package reviewed that
+    no listing names, when a review of it came since its last read (a review names no version,
+    nostr.external). A read that fails keeps nothing and is asked again the next pass; FAILS in
+    a row end this one. Each read is committed as kept."""
+    wanted = c.execute(
+        "select distinct l.id, l.version from listed l join listings s using (source, name) where"
+        " l.id >= 'pkg:' and l.id < 'pkg;' and l.version is not null and s.source = ? and"
+        " s.status = 'active' order by l.id, l.version", (REGISTRY,)).fetchall()
+    for at, last in c.execute(
+            "select t.value, max(e.created_at) from tags t join events e on e.id = t.event where"
+            " t.name = 'I' and t.value >= 'pkg:' and t.value < 'pkg;' and e.kind = ? and"
+            " e.hidden_by is null group by t.value order by t.value", (store.COMMENT,)).fetchall():
+        if c.execute("select 1 from listed where id = ? and source = ?", (at, REGISTRY)
+                     ).fetchone() or not (p := package(at)):
+            continue
+        read = c.execute("select g.at from listings s join gathered g on g.seq = s.page where"
+                         " s.source = ? and s.name = ?", p[:2]).fetchone()
+        if not read or read[0] < last:
+            wanted.append((at, None))
+    done = missing = failed = 0
+    for at, version in wanted:
+        if not (p := package(at, version)) or version and c.execute(
+                "select 1 from gathered where url = ?", (p[2],)).fetchone():
+            continue
+        source, name, url = p
+        if not (got := answer(fetch, source, url, version)):
+            if (failed := failed + 1) >= FAILS:
+                break
+            continue
+        body, (description, named, status, updated) = got
+        failed, done, missing = 0, done + 1, missing + (status == NOT_FOUND)
+        when = int(time.time()) if now is None else now
+        seq = c.execute("insert into gathered (source, url, at, body) values (?, ?, ?, ?)",
+                        (source, url, when, body)).lastrowid
+        c.execute("insert or replace into listings (source, name, title, description, version,"
+                  " status, updated, page) values (?, ?, null, ?, ?, ?, ?, ?)",
+                  (source, name, description, named or version, status, updated, seq))
+        c.execute("delete from listed where source = ? and name = ?", (source, name))
+        c.execute("insert into listed (id, source, name, n, version) values (?, ?, ?, 0, ?)",
+                  (at, source, name, named or version))
+        c.commit()
+    return done, missing

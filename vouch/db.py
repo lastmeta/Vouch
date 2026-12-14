@@ -258,13 +258,15 @@ create table if not exists gathered (   -- each answer a source listing things g
     at integer not null,                -- when
     body text not null
 );
+create index if not exists gathered_url on gathered (url);  -- a package's version read once
 create table if not exists listings (   -- each thing a source lists, as its newest read said it
     source text not null,
     name text not null,                 -- its name there
     title text,
     description text,
     version text,
-    status text,                        -- the source's: active, deprecated or deleted
+    status text,                        -- the source's: the MCP registry's active, deprecated or
+                                        -- deleted; npm's deprecated, PyPI's yanked; not found
     updated text,                       -- when the source last changed it, as it writes a time
     page integer not null references gathered(seq),  -- the answer it is read from
     primary key (source, name)
@@ -274,6 +276,7 @@ create table if not exists listed (     -- each NIP-73 id a listing names (gathe
     source text not null,
     name text not null,
     n integer not null,
+    version text,                       -- of a package, the version named
     primary key (id, source, name)
 ) without rowid;
 create index if not exists listed_by on listed (source, name);
@@ -361,7 +364,8 @@ def init(path: Path):
     before has what its rows now say filled first (store.upgrade), and the topics' rows and
     their index, and the index of their sentences, are made of the versions kept where they do
     not hold them (store.reshow, store.resentence), and the listings' index of the listings
-    (gather.reindex), and the domains profiles name of the
+    (gather.reindex), the versions listings name their packages at of the pages they are read
+    from where they were not kept (gather.relist), and the domains profiles name of the
     profiles, and the dates addresses are hidden to of the deletion requests, and the use
     reports' rows of the comments, where none were kept, and the order they were proved in (nip05.reclaim,
     store.rehide, used.reuse, used.reprove)."""
@@ -370,6 +374,8 @@ def init(path: Path):
         c.execute("pragma journal_mode = wal")
         unpaid = bool(c.execute("select 1 from pragma_table_info('uses')").fetchone()) and not \
             c.execute("select 1 from pragma_table_info('uses') where name = 'paid'").fetchone()
+        unversioned = bool(c.execute("select 1 from pragma_table_info('listed')").fetchone()) and \
+            not c.execute("select 1 from pragma_table_info('listed') where name = 'version'").fetchone()
         store.upgrade(c)
         had = {name for (name,) in c.execute(
             "select name from sqlite_master where name in ('nip05', 'hidden', 'trades', 'used', 'proved')")}
@@ -378,6 +384,9 @@ def init(path: Path):
             c.execute(f"drop table if exists {gone}")
         store.reshow(c)
         store.resentence(c)
+        if unversioned:  # the versions its packages are named at read from the pages kept
+            c.execute("alter table listed add column version text")
+            gather.relist(c)
         gather.reindex(c)
         if "nip05" not in had:
             nip05.reclaim(c)

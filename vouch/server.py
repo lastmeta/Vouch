@@ -503,9 +503,10 @@ def calls(relay):
         Returns thing, its id as Vouch keeps it; reviews, the comments on it (NIP-22, kind 1111,
         its id their I tag), each whole, newest first; and topics, each topic whose shown
         version names it by an i tag, as ask's answer gives a topic; and listed, what each
-        listing naming it in a catalog Vouch reads (the MCP registry) says: source, its name
-        there, title, description, version, status, updated (the source's time) and read (when
-        Vouch read it), those naming it first first, at most 10, listed_count when more do. An
+        listing naming it in a catalog Vouch reads (the MCP registry, npm, PyPI) says: source,
+        its name there, title, description, version, status (deprecated, yanked, not found),
+        updated (the source's time) and read (when Vouch read it), those naming it first first,
+        at most 10, listed_count when more do. An
         answer holds at most 500 reviews and 1 MiB of them; next, when more are left, is the
         cursor that reads on.
         Refused: an id that is no URL or purl."""

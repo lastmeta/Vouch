@@ -132,8 +132,12 @@ normalized as NIP-54 says. Content is Djot, as NIP-54 sets.
   vouch.admin gather`), each answer kept whole, each server's listing derived from it with the
   NIP-73 ids it names (its remotes' URLs, its packages' purls, its repository and its site), so a
   thing is known by what its builder said of it before anyone reviews it. It is read each day,
-  whole the first time, then what changed (services.sh's vouch-gather, compose's gather). A
-  thing's page says each listing naming it (Use reports); an ask names those its words match,
+  whole the first time, then what changed (services.sh's vouch-gather, compose's gather). Then
+  npm and PyPI are asked of each package version an active listing names, and of the latest of
+  each package reviewed that none names when a review of it came since its last read (a review
+  names no version), each version once, its answer kept whole and its listing derived:
+  description, version, deprecated or yanked, or not found (`gather.packages`). A thing's page
+  says each listing naming it (Use reports); an ask names the MCP registry's its words match,
   after its topics (Asking, 1 and 2).
 
 ## Asking
