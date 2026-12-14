@@ -9,6 +9,7 @@ from operator import xor
 from urllib.parse import urlsplit, urlunsplit
 
 from coincurve import PrivateKey, PublicKeyXOnly
+from packageurl import PackageURL
 
 FIELDS = ("id", "pubkey", "created_at", "kind", "tags", "content", "sig")
 HEX64 = re.compile(r"[0-9a-f]{64}")
@@ -122,14 +123,21 @@ def external(text):
     """(its NIP-73 id, k) of a thing named by where it lives, None when text names none (a topic's
     name): an http or https URL normalized as RFC 3986 says (6.2.2 and 6.2.3: scheme and host
     lowercased, the scheme's default port and the fragment dropped, an empty path /), k web; a
-    Package URL (ECMA-427: pkg:TYPE/NAME, its type lowercased), k pkg, a kind of id NIP-73's
-    table lacks named on its pattern. ValueError for a URL naming a user, which would publish it,
-    a port that is none, or a purl with no type or name."""
+    Package URL (ECMA-427: pkg:TYPE/NAME), k pkg, a kind of id NIP-73's table lacks named on its
+    pattern: the package alone, canonical as the spec has its type made (packageurl-python, its
+    reference implementation: npm's name lowercased and its scope's @ as %40, PyPI's lowercased
+    with _ as -), its version, subpath and qualifiers dropped but repository_url, the registry it
+    is in, so a review and a listing (gather.py) of one package meet at one id. ValueError for a
+    URL naming a user, which would publish it, a port that is none, or a purl with no type or
+    name."""
     if text[:4].lower() == "pkg:":
-        kind, _, name = text[4:].partition("/")
-        if not kind or not name.strip("/"):
-            raise ValueError(f"{text!r} is not a Package URL: pkg:TYPE/NAME, as pkg:npm/left-pad")
-        return f"pkg:{kind.lower()}/{name}", "pkg"
+        try:
+            p = PackageURL.from_string(text)
+        except ValueError as e:
+            raise ValueError(f"{text!r} is not a Package URL: pkg:TYPE/NAME, as pkg:npm/left-pad"
+                             ) from e
+        kept = {k: v for k, v in (p.qualifiers or {}).items() if k == "repository_url"}
+        return PackageURL(p.type, p.namespace, p.name, qualifiers=kept).to_string(), "pkg"
     u = urlsplit(text)
     scheme = u.scheme.lower()
     if scheme not in PORTS or not u.hostname:

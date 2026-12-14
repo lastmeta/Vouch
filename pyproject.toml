@@ -10,6 +10,7 @@ requires-python = ">=3.12"
 dependencies = [  # the CLI's: pip install git+https://github.com/lastmeta/Vouch, then vouch --help
     "coincurve",
     "eth-account",
+    "packageurl-python",
     "websockets",
 ]
 

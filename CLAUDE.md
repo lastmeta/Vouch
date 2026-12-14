@@ -25,7 +25,8 @@ keeps no issues list.
   (Vouch.sol over JSON-RPC: its deposits and trades read and kept, the root of what is owed,
   published by Vouch's key), `nip05.py` (a builder: the domain its profile names asked whether it is its),
   `used.py` (use reports: a payment's transaction proved on its chain, and the counts), `asked.py`
-  (the asks by text alone kept, without who asked), `web.py` (the topics' pages, `/topics`, the
+  (the asks by text alone kept, without who asked), `gather.py` (what the MCP registry lists, read
+  in by `python -m vouch.admin gather`, each answer kept whole), `web.py` (the topics' pages, `/topics`, the
   sitemap), `relay.py`
   (the WebSocket protocol), `server.py` (the app), `keys.py`, `cli.py`, `admin.py`. `sim/`: the incentives simulated by scripted identities; `nice .venv/bin/python -m
   sim.run` measures 20 seeds (five worlds each, about four minutes).

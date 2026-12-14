@@ -1,6 +1,6 @@
 """Vouch run on this box (CLAUDE.md, "Run"): its events backed up, put back from a backup and
-checked, and its day's ledger published to Vouch.sol. Usage: python -m vouch.admin backup |
-restore <backup> | check | publish"""
+checked, its day's ledger published to Vouch.sol, and what the MCP registry lists read in
+(gather.py). Usage: python -m vouch.admin backup | restore <backup> | check | publish | gather"""
 import argparse
 import json
 import os
@@ -15,7 +15,7 @@ from websockets.exceptions import WebSocketException
 from websockets.sync.client import connect
 
 import vouch
-from vouch import chain, cli, db, keys, ledger
+from vouch import chain, cli, db, gather, keys, ledger
 
 BACKUP_S = 26 * 3600  # a daily backup, and two hours' grace
 KEEP = 30  # backups kept, the newest; VOUCH_KEEP when set, as the server's (deploy/compose.yml)
@@ -189,6 +189,8 @@ def main(argv=None):
     sub.add_parser("check", help="what is wrong now, one line each; nothing when all is well")
     sub.add_parser("publish", help="the ledger at the last day's end, to the contract"
                    " VOUCH_CONTRACT names, by Vouch's key")
+    sub.add_parser("gather", help="what the MCP registry lists, read into the store: changed"
+                   " since the last read")
     listed = sub.add_parser("listing", help="Vouch's entry in the MCP registry, its server.json")
     listed.add_argument("url", help="where Vouch is served: https://<its domain>")
     args = parser.parse_args(argv)
@@ -200,6 +202,12 @@ def main(argv=None):
             print(f"Restored {args.backup}; what it replaced is in {restore(path, args.backup)}")
         elif args.command == "publish":
             print(publish(path))
+        elif args.command == "gather":
+            db.init(path)
+            with db.connect(path) as c:
+                pages, servers = gather.read(c, gather.fetch)
+            print(f"{gather.REGISTRY}: {pages} page{'s' * (pages != 1)} read, {servers}"
+                  f" server{'s' * (servers != 1)} listed or changed")
         elif args.command == "listing":
             from vouch import server  # the MCP SDK's, loaded for this alone
             print(json.dumps(server.listing(args.url.rstrip("/")), indent=2))

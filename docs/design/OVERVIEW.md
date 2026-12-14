@@ -128,6 +128,11 @@ normalized as NIP-54 says. Content is Djot, as NIP-54 sets.
   as Wikipedia's infoboxes did; a template is only a version others fork.
 - **Links**: a wikilink to another topic by its normalized name; a redirect is NIP-54's kind
   `30819` (planned).
+- **Listed elsewhere**: what the MCP registry lists is read in (`vouch/gather.py`, `python -m
+  vouch.admin gather`), each answer kept whole, each server's listing derived from it with the
+  NIP-73 ids it names (its remotes' URLs, its packages' purls, its repository and its site), so a
+  thing is known by what its builder said of it before anyone reviews it. A daily read, and a
+  thing's page and an ask showing them, are planned.
 
 ## Asking
 

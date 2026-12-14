@@ -251,6 +251,36 @@ create table if not exists chain_read ( -- the block each contract's logs are re
     contract text primary key,
     block integer not null
 );
+create table if not exists gathered (   -- each answer a source listing things gave, whole as read
+    seq integer primary key,            -- (gather.py), never changed: what listings derive from
+    source text not null,               -- its host
+    url text not null,                  -- what was asked
+    at integer not null,                -- when
+    body text not null
+);
+create table if not exists listings (   -- each thing a source lists, as its newest read said it
+    source text not null,
+    name text not null,                 -- its name there
+    title text,
+    description text,
+    version text,
+    status text,                        -- the source's: active, deprecated or deleted
+    updated text,                       -- when the source last changed it, as it writes a time
+    page integer not null references gathered(seq),  -- the answer it is read from
+    primary key (source, name)
+) without rowid;
+create table if not exists listed (     -- each NIP-73 id a listing names (gather.ids), in order
+    id text not null,
+    source text not null,
+    name text not null,
+    n integer not null,
+    primary key (id, source, name)
+) without rowid;
+create index if not exists listed_by on listed (source, name);
+create table if not exists gather_read (  -- each source's next read: what changed since this, as
+    source text primary key,              -- its API writes a time
+    since text not null
+);
 """
 
 
