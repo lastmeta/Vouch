@@ -313,7 +313,7 @@ def answer_text(topics, listed=(), reviewed=()):
         lines.append(f"\n{len(listed)} thing{'s' * (len(listed) > 1)} the MCP registry lists"
                      f" share{'s' * (len(listed) == 1)} your words, with no topic yet, best match"
                      " first, one a publisher: judge by what each says of itself. Its id reads"
-                     " it (thing) and reviews it (used).")
+                     " it (thing) and reviews it (review).")
         for n, t in enumerate(listed, 1):
             reviews = (f"{t['reviews']} review{'s' * (t['reviews'] > 1)}" if t["reviews"]
                        else "Not yet reviewed")
@@ -324,7 +324,7 @@ def answer_text(topics, listed=(), reviewed=()):
         lines.append(f"\n{len(reviewed)} thing{'s' * (len(reviewed) > 1)} whose weighed reviews"
                      f" share your words, with no topic or listing above that does, best match"
                      " first: judge by what their reviewers say. Its id or topic reads it (thing,"
-                     " topic) and reviews it (used).")
+                     " topic) and reviews it (review).")
         for n, t in enumerate(reviewed, 1):
             on = (f"{t['title']} (topic {t['topic']})" if t["kind"] == "topic" else
                   f"{t['title']} ({t['id']})" if t["title"] else t["id"])

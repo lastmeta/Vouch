@@ -262,7 +262,7 @@ def test_an_ask_names_after_its_topics_the_listed_things_its_words_match(api, tm
         "ac.compare/air-conditioners"]
     assert ("\n1. compare.ac (ac.compare/air-conditioners): US air conditioners in stock, with dated"
             " store prices.\nNot yet reviewed: its id https://compare.ac/api/mcp\n") in said["text"]
-    assert said["text"].endswith(kb.ASK_REPORT)
+    assert said["text"].endswith(kb.ASK_REPORT) and "reviews it (review)" in said["text"]
     signed = api.ok("ask", event=bob.ask("air conditioner prices?"))
     assert signed["text"] == said["text"]
 
@@ -1037,5 +1037,5 @@ def test_an_ask_by_text_names_after_the_listed_things_those_its_weighed_reviews_
     assert found["topics"] == [] and found["listed"] == [] and [
         (t["id"], t["review"]["id"]) for t in found["reviewed"]] == [(left["id"], mine["id"])]
     assert f"Review it by its id pkg:npm/left-pad\nRated 0.9 by a reviewer weighed 80 of 100: " \
-        f'"{said}"' in found["text"]
+        f'"{said}"' in found["text"] and "reviews it (review)" in found["text"]
     assert api.ok("ask", text="unrelated zebra words", keep=False)["reviewed"] == []
