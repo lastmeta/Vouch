@@ -113,7 +113,11 @@ its own assertion.
   again too), the ratings averaged by those keys' weight, as NIP-85's assertion of a NIP-73 id
   by the same key in the same run (kind `30385`, `d` the id, `k` its kind, `rank` 0 to 100,
   `comment_cnt` its comments in view): no `rank` till a weighed key rates it, and one whose
-  comments are all hidden said to have none. Read by a `REQ` for kind `30385` by that key.
+  comments are all hidden said to have none. A review on a topic's version counts for each thing
+  its address's current version names by `i` (`topic write --thing`), a payee's address naming
+  none; a topic naming none has its own verdict by its address, NIP-85's assertion of an
+  addressable event (kind `30384`, `d` the address, `rank`, `comment_cnt`). Read by a `REQ` for
+  kinds `30385` and `30384` by that key.
 - **Notifications**: what tags an identity by `p`, as Nostr clients notify one, its own events
   aside: a reply to it, a comment on its topic (a use report is one: the CLI's `used` tags by `p` the
   author of the version shown and of each builder's), a `+` of its, and Vouch's answer to an ask that
@@ -335,7 +339,7 @@ bounds (`limitation`) and a refusal says why by NIP-01's prefix.
 
 | What | Bound | Constant | One more | Standard |
 |---|---|---|---|---|
-| Kinds | Vouch's alone: 0, 1, 3, 5, 7, 1111, 30818 and the ledger's ([ECONOMICS.md](ECONOMICS.md)), as every event is kept for good; NIP-85's 30382 and 30385 the weight key's alone, kept by weigh, never sent | `relay.KINDS` | `blocked:` | |
+| Kinds | Vouch's alone: 0, 1, 3, 5, 7, 1111, 30818 and the ledger's ([ECONOMICS.md](ECONOMICS.md)), as every event is kept for good; NIP-85's 30382, 30384 and 30385 the weight key's alone, kept by weigh, never sent | `relay.KINDS` | `blocked:` | |
 | A message | 128 KB, so an event; an HTTP call's body too | `relay.MAX_MESSAGE` | WebSocket closed, 1009; HTTP 413 | strfry's default |
 | A message's form | a text frame of JSON, no lone surrogate (`\ud800` unpaired), nested no deeper than Python reads | | `NOTICE` `invalid:`; HTTP 400 | UTF-8 |
 | An event's tags | 2,000, each one-letter one a row and an index entry beside it | `store.MAX_TAGS` | `invalid:` | strfry's `maxNumTags`, nostr-rs-relay's `max_event_tags` |

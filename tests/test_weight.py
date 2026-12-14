@@ -6,7 +6,7 @@ import pytest
 
 from conftest import Who
 from test_used import review
-from vouch import nip05, store, weight
+from vouch import nip05, nostr, store, weight
 
 
 def test_eigentrust_mixes_the_seeds_into_the_trust_each_key_places_and_reaches_no_one_else():
@@ -74,9 +74,42 @@ def test_a_things_verdict_is_its_ratings_averaged_by_their_reviewers_weight(c, a
     a, b = t[ann.pubkey], t[bob.pubkey]
     rank = round(100 * (0.8 * a + 0.2 * b) / (a + b))
     assert 20 < rank < 80
-    assert weight.verdicts(c, t) == {
+    assert weight.verdicts(c, t) == {weight.THING: {
         left["id"]: [["d", left["id"]], ["k", "pkg"], ["rank", str(rank)], ["comment_cnt", "5"]],
-        right["id"]: [["d", right["id"]], ["k", "pkg"], ["comment_cnt", "1"]]}
+        right["id"]: [["d", right["id"]], ["k", "pkg"], ["comment_cnt", "1"]]}, weight.TOPIC: {}}
+
+
+def test_a_review_on_a_topic_counts_for_the_thing_it_names_else_for_the_topic_by_its_address(
+        c, ann, bob, carl, dave):
+    """A review on a topic's version (NIP-22's A) counts in the verdict of each thing the
+    address's current version names by an i of a thing's NIP-73 id (topic write --thing), as one
+    on the thing by its id does, k the id's kind; a payee's address (an i too) names no thing. A
+    topic whose version names none has its verdict by its address, NIP-85's assertion of an
+    addressable event (kind 30384, d the address, rank and comment_cnt)."""
+    left, now, payee = "pkg:npm/left-pad", int(time.time()) - 100, \
+        "ethereum:8453:address:0x" + "ab" * 20
+    pad = ann.topic("left-pad", "Pads a string.", at=now - 10,
+                    more=[["i", payee], ["i", left], ["k", "pkg"]])
+    fred = carl.topic("fred", "St. Louis Fed's data.", at=now - 10, more=[["i", payee]])
+    first = review(bob, pad, "0.9", at=now)
+    events = [ann.sign(0, json.dumps({"nip05": "_@ann.dev"}), [], now), pad, fred, first,
+              review(ann, pad, "0.8", first, now + 1),  # held: bob is weighed
+              review(carl, {"id": left}, "0", at=now + 2),  # on the thing by its id: no seed
+              review(dave, fred, "0.4", at=now + 3), review(bob, fred, "1", at=now + 4)]
+    for e in events:
+        assert store.accept(c, e)[0], e
+    nip05.keep(c, ann.pubkey, "ann.dev", True, now)
+    t = weight.weights(c)
+    a, b = t[ann.pubkey], t[bob.pubkey]
+    rank = str(round(100 * (0.8 * a + 0.9 * b) / (a + b)))
+    at = nostr.address(fred)
+    assert weight.verdicts(c, t) == {
+        weight.THING: {left: [["d", left], ["k", "pkg"], ["rank", rank], ["comment_cnt", "3"]]},
+        weight.TOPIC: {at: [["d", at], ["rank", "100"], ["comment_cnt", "2"]]}}
+    again = ann.topic("left-pad", "Pads a string.", at=now + 5)  # names the thing no more
+    assert store.accept(c, again)[0]
+    assert weight.verdicts(c, t)[weight.TOPIC][nostr.address(pad)] == [
+        ["d", nostr.address(pad)], ["rank", rank], ["comment_cnt", "2"]]
 
 
 def test_the_weights_and_verdicts_are_published_as_nip85_assertions_each_kept_only_when_changed(
@@ -102,10 +135,11 @@ def test_the_weights_and_verdicts_are_published_as_nip85_assertions_each_kept_on
     ranks = weight.ranks(t)
     assert weight.publish(c, by.secret, now + 10) == (2, 1, 4)
     assert published(30382) == {k: [["d", k], ["rank", str(r)]] for k, r in ranks.items()}
-    assert published(30385) == weight.verdicts(c, t) and len(published(30385)[left["id"]]) == 4
+    assert published(30385) == weight.verdicts(c, t)[weight.THING]
+    assert len(published(30385)[left["id"]]) == 4
     said = store.current(c, 0, by.pubkey)
     assert json.loads(said["content"]) == weight.PROFILE
-    assert "30382" in said["content"] and "30385" in said["content"]
+    assert all(k in said["content"] for k in ("30382", "30384", "30385"))
     assert weight.publish(c, by.secret, now + 20) == (2, 1, 0)  # nothing changed, nothing kept
 
     assert store.accept(c, review(carl, left, "1", first, now + 21))[0]  # unseeded: a comment more
@@ -122,6 +156,11 @@ def test_the_weights_and_verdicts_are_published_as_nip85_assertions_each_kept_on
     assert store.accept(c, carl.sign(5, "", [["e", gone["id"]]], now + 61))[0]
     assert weight.publish(c, by.secret, now + 70) == (0, 1, 1)
     assert published(30385)[right["id"]] == [["d", right["id"]], ["k", "pkg"], ["comment_cnt", "0"]]
+    fred = carl.topic("fred", "St. Louis Fed's data.", at=now + 71)  # names no thing
+    assert store.accept(c, fred)[0] and store.accept(c, review(carl, fred, "1", at=now + 72))[0]
+    assert weight.publish(c, by.secret, now + 73) == (0, 2, 1)
+    at = nostr.address(fred)
+    assert published(30384) == {at: [["d", at], ["comment_cnt", "1"]]}
     monkeypatch.setitem(weight.PROFILE, "about", "computed otherwise")
-    assert weight.publish(c, by.secret, now + 80) == (0, 1, 1)
+    assert weight.publish(c, by.secret, now + 80) == (0, 2, 1)
     assert json.loads(store.current(c, 0, by.pubkey)["content"])["about"] == "computed otherwise"
