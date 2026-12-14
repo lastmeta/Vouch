@@ -4,6 +4,7 @@ import time
 
 import pytest
 
+from conftest import Who
 from test_used import review
 from vouch import nip05, store, weight
 
@@ -48,3 +49,38 @@ def test_a_key_weighs_what_seeded_keys_running_its_reviews_again_held(c, ann, bo
     c.execute("insert into reporters (topic, pubkey, proven, crossed, paid) values ('t', ?, 1,"
               " 1, 1)", (dave.pubkey,))
     assert weight.seeds(c) == {ann.pubkey, dave.pubkey}
+
+
+def test_the_weights_are_published_as_nip85_ranks_each_kept_only_when_it_changed(
+        c, ann, bob, carl, monkeypatch):
+    """Each key the seeds reach is given its rank by the weight key, NIP-85's assertion of a user
+    (kind 30382, d the key, rank 0 to 100), with that key's profile saying what it computes; each
+    kept again only when it changed, and a key ranked before that no seed reaches now ranked 0,
+    as it weighs nothing."""
+    left, now, by = {"id": "pkg:npm/left-pad"}, int(time.time()) - 100, Who("weight")
+    first = review(bob, left, "0.9", at=now)
+    for e in (ann.sign(0, json.dumps({"nip05": "_@ann.dev"}), [], now), first,
+              review(ann, left, "0.8", first, now + 1)):
+        assert store.accept(c, e)[0], e
+    nip05.keep(c, ann.pubkey, "ann.dev", True, now)
+
+    def published():
+        return {r["d"]: json.loads(r["tags"]) for r in c.execute(
+            "select d, tags from events where kind = 30382 and pubkey = ? and superseded_by is"
+            " null", (by.pubkey,))}
+    ranks = weight.ranks(weight.weights(c))
+    assert weight.publish(c, by.secret, now + 10) == (2, 3)
+    assert published() == {k: [["d", k], ["rank", str(r)]] for k, r in ranks.items()}
+    said = store.current(c, 0, by.pubkey)
+    assert json.loads(said["content"]) == weight.PROFILE and "30382" in said["content"]
+    assert weight.publish(c, by.secret, now + 20) == (2, 0)  # nothing changed, nothing kept
+
+    assert store.accept(c, review(carl, left, "1", first, now + 21))[0]  # unseeded: no change
+    assert weight.publish(c, by.secret, now + 30) == (2, 0)
+    c.execute("update nip05 set verified = 0")  # ann's domain no longer names it: no seed
+    assert weight.publish(c, by.secret, now + 40) == (0, 2)
+    assert published() == {k: [["d", k], ["rank", "0"]] for k in ranks}
+    assert weight.publish(c, by.secret, now + 50) == (0, 0)
+    monkeypatch.setitem(weight.PROFILE, "about", "computed otherwise")
+    assert weight.publish(c, by.secret, now + 60) == (0, 1)
+    assert json.loads(store.current(c, 0, by.pubkey)["content"])["about"] == "computed otherwise"

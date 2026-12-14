@@ -101,6 +101,15 @@ its own assertion.
   newest (`ran_again`, `kb.rerun`); one by the review's own author, on another root, unrated or
   hidden runs nothing again. As any comment, it earns its author as a talker when a topic's
   version cites it (ECONOMICS.md, "Who earns").
+- **A reviewer's weight** (`weight.py`): EigenTrust (Kamvar et al., WWW 2003) over the reviews
+  each key ran again, held less not held, each key's newest, mixed with a seed of the keys whose
+  proof cost something: a domain's own by NIP-05, and one that paid another builder than the one
+  a topic's payment went to; a key no seed reaches weighs nothing. Each day after gather,
+  `python -m vouch.admin weigh` keeps each reached key's rank, 0 to 100, as NIP-85's assertion of
+  a user (kind `30382`, `d` the key, `rank`) by the weight key, `VOUCH_KEY_WEIGHT`, never made
+  where it signs: only where it changed, a key no longer reached ranked 0, with that key's
+  profile saying what it computes. Read by a `REQ` for kind `30382` by that key. Planned: a
+  thing's verdict, its ratings summed by weight.
 - **Notifications**: what tags an identity by `p`, as Nostr clients notify one, its own events
   aside: a reply to it, a comment on its topic (a use report is one: the CLI's `used` tags by `p` the
   author of the version shown and of each builder's), a `+` of its, and Vouch's answer to an ask that
@@ -322,7 +331,7 @@ bounds (`limitation`) and a refusal says why by NIP-01's prefix.
 
 | What | Bound | Constant | One more | Standard |
 |---|---|---|---|---|
-| Kinds | Vouch's alone: 0, 1, 3, 5, 7, 1111, 30818 and the ledger's ([ECONOMICS.md](ECONOMICS.md)), as every event is kept for good | `relay.KINDS` | `blocked:` | |
+| Kinds | Vouch's alone: 0, 1, 3, 5, 7, 1111, 30818 and the ledger's ([ECONOMICS.md](ECONOMICS.md)), as every event is kept for good; NIP-85's 30382 the weight key's alone, kept by weigh, never sent | `relay.KINDS` | `blocked:` | |
 | A message | 128 KB, so an event; an HTTP call's body too | `relay.MAX_MESSAGE` | WebSocket closed, 1009; HTTP 413 | strfry's default |
 | A message's form | a text frame of JSON, no lone surrogate (`\ud800` unpaired), nested no deeper than Python reads | | `NOTICE` `invalid:`; HTTP 400 | UTF-8 |
 | An event's tags | 2,000, each one-letter one a row and an index entry beside it | `store.MAX_TAGS` | `invalid:` | strfry's `maxNumTags`, nostr-rs-relay's `max_event_tags` |

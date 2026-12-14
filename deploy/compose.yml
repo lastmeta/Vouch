@@ -1,9 +1,10 @@
 # Vouch on its server (RUNBOOK.md), at /root/vouch with its .env: Caddy (HTTPS), the box's front for
 # every app (RUNBOOK.md, "The front") -> web (the relay, python -m vouch.server); backup, a backup
-# each day, and up.sh one before each deploy; gather, the MCP registry and its packages read in each day; as
-# services.sh does on the dev box. Its data in /shared/vouch, the dev box's path, so the relay's config is the same: the events and their backups. No contract is
-# named, so its ledger is test VOUCH. Images are built on the box from the commit's source
-# (ship.sh), so this file names tags, not build contexts.
+# each day, and up.sh one before each deploy; gather, the MCP registry and its packages read in
+# each day and the weights published; as services.sh does on the dev box. Its data in
+# /shared/vouch, the dev box's path, so the relay's config is the same: the events and their
+# backups. No contract is named, so its ledger is test VOUCH. Images are built on the box from
+# the commit's source (ship.sh), so this file names tags, not build contexts.
 name: vouch
 
 # a log kept to 3 x 10 MB per service, rotated
@@ -67,9 +68,13 @@ services:
   gather:
     <<: *web
     # what the MCP registry lists read into the store at its start, whole the first time, then
-    # each day what changed, and npm's and PyPI's word on its packages (gather.py), as
-    # services.sh's vouch-gather
-    command: sh -c "while true; do python -m vouch.admin gather; sleep 86400; done"
+    # each day what changed, and npm's and PyPI's word on its packages (gather.py), then the
+    # reviewers' weights published by the weight key (weight.py), as services.sh's vouch-gather;
+    # of .env's keys that one alone
+    environment:
+      VOUCH_KEY_WEIGHT: ${VOUCH_KEY_WEIGHT:-}
+    command: sh -c "while true; do python -m vouch.admin gather; python -m vouch.admin weigh;
+      sleep 86400; done"
 
 networks:
   front: {external: true}  # the box's, every app's, made by setup.sh

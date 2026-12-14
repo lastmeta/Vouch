@@ -1,6 +1,7 @@
 """Vouch run on this box (CLAUDE.md, "Run"): its events backed up, put back from a backup and
-checked, its day's ledger published to Vouch.sol, and what the MCP registry lists read in
-(gather.py). Usage: python -m vouch.admin backup | restore <backup> | check | publish | gather"""
+checked, its day's ledger published to Vouch.sol, what the MCP registry lists read in
+(gather.py) and the reviewers' weights published (weight.py). Usage: python -m vouch.admin
+backup | restore <backup> | check | publish | gather | weigh"""
 import argparse
 import json
 import os
@@ -15,12 +16,14 @@ from websockets.exceptions import WebSocketException
 from websockets.sync.client import connect
 
 import vouch
-from vouch import chain, cli, db, gather, keys, ledger
+from vouch import chain, cli, db, gather, keys, ledger, weight
 
 BACKUP_S = 26 * 3600  # a daily backup, and two hours' grace
 KEEP = 30  # backups kept, the newest; VOUCH_KEEP when set, as the server's (deploy/compose.yml)
 CHAIN_STATE = "chain.json"  # vouch-chain's state, beside the events (services.sh)
 STAMP = "%Y%m%d-%H%M%S"  # a backup's folder: when it was made, UTC
+NO_WEIGHT = "No weight key: VOUCH_KEY_WEIGHT in the environment or the key file"  # never made
+# by weigh: one made where a server runs goes with its container, and the next signs as another
 PUBLISHED_S = 16 * 60 + chain.WAIT_S  # after a UTC midnight, by when the day's publish has posted:
 # vouch-publish at 00:16 (services.sh) and its receipt's wait
 
@@ -180,6 +183,17 @@ def publish(path, now=None):
         f"Vouch.sol holds the ledger at {day}'s end already"
 
 
+def weigh(path, now=None):
+    """The reviewers' weights published by the weight key (weight.publish), said in words."""
+    if not (key := keys.secret("weight", make=False)):
+        raise Error(NO_WEIGHT)
+    db.init(path)
+    with db.connect(path) as c:
+        reached, kept = weight.publish(c, key, now)
+    return (f"Weighed {reached} key{'s' * (reached != 1)} the seeds reach: {kept}"
+            f" event{'s' * (kept != 1)} kept")
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="python -m vouch.admin")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -192,6 +206,8 @@ def main(argv=None):
     sub.add_parser("gather", help="what the MCP registry lists, read into the store: changed"
                    " since the last read; then what npm and PyPI say of each package version its"
                    " servers name, or a review names unlisted, not yet read")
+    sub.add_parser("weigh", help="each reviewer's weight the seeds reach, as NIP-85's rank by"
+                   " the weight key, VOUCH_KEY_WEIGHT, kept where it changed")
     listed = sub.add_parser("listing", help="Vouch's entry in the MCP registry, its server.json")
     listed.add_argument("url", help="where Vouch is served: https://<its domain>")
     args = parser.parse_args(argv)
@@ -212,6 +228,8 @@ def main(argv=None):
                 read, missing = gather.packages(c, gather.fetch)
             print(f"npm and PyPI: {read} package version{'s' * (read != 1)} read, {missing} not"
                   " found")
+        elif args.command == "weigh":
+            print(weigh(path))
         elif args.command == "listing":
             from vouch import server  # the MCP SDK's, loaded for this alone
             print(json.dumps(server.listing(args.url.rstrip("/")), indent=2))

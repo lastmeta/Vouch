@@ -191,6 +191,20 @@ def test_the_cli_check_prints_each_problem_or_nothing(index, monkeypatch, capsys
     assert admin.main(["check"]) == 0 and capsys.readouterr().out == ""
 
 
+def test_weigh_publishes_the_weights_by_the_weight_key_which_it_never_makes(index, keyfile,
+                                                                            monkeypatch, capsys):
+    """python -m vouch.admin weigh: each key the seeds reach ranked by VOUCH_KEY_WEIGHT, the
+    environment's or the key file's; with neither it says so and makes none, as a key made where
+    a server runs is lost with its container and the next signs as another."""
+    assert admin.main(["weigh"]) == 1 and "VOUCH_KEY_WEIGHT" in capsys.readouterr().err
+    assert not keyfile.exists()
+    monkeypatch.setenv("VOUCH_KEY_WEIGHT", "0x" + "11" * 32)
+    assert admin.main(["weigh"]) == 0
+    assert capsys.readouterr().out == "Weighed 0 keys the seeds reach: 1 event kept\n"
+    assert admin.main(["weigh"]) == 0  # its profile kept already, no rank changed
+    assert capsys.readouterr().out == "Weighed 0 keys the seeds reach: 0 events kept\n"
+
+
 def test_vouch_serves_this_box_on_its_port_and_answers_says_so(tmp_path, monkeypatch):
     """python -m vouch.server, as services.sh starts it: on 127.0.0.1 at VOUCH_PORT, the events
     at VOUCH_DB made as it starts, Vouch's key the environment's or else the key file's, the
@@ -301,12 +315,12 @@ def test_every_start_makes_a_backup_first(tmp_path):
     assert run(started["vouch-backup"]) == ["sleep 86400", backup, "sleep 86400"]
 
 
-def test_gather_reads_the_registry_at_its_start_and_each_day_after(tmp_path):
+def test_gather_reads_the_registry_at_its_start_and_each_day_after_then_weighs(tmp_path):
     """vouch-gather reads what the MCP registry lists at once, its first read whole, then each day
-    what changed since."""
+    what changed since; after each read, the reviewers' weights published."""
     run, started = services(tmp_path)
-    gather = "python -m vouch.admin gather"
-    assert run(started["vouch-gather"]) == [gather, "sleep 86400", gather, "sleep 86400"]
+    day = ["python -m vouch.admin gather", "python -m vouch.admin weigh", "sleep 86400"]
+    assert run(started["vouch-gather"]) == day * 2
 
 
 def test_vouchs_chain_keeps_its_state_and_starts_again_when_it_dies(tmp_path):

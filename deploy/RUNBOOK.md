@@ -9,7 +9,8 @@ after every ship, HTTPS by Caddy.
     Caddyfile      -> /root/vouch/Caddyfile     (ship.sh copies it)
     up.sh          -> /root/vouch/up.sh         (ship.sh copies it: up, Caddy reloaded, the relay
                                                 waited for)
-    setup.sh       -> /root/vouch/.env, once    (Vouch's key sent there, never in git)
+    setup.sh       -> /root/vouch/.env, once    (Vouch's key and the weight key sent there, never
+                                                in git)
 
 `caddy` (80, 443), the box's front for every app (The front), proxies to `web` (the relay,
 `python -m vouch.server`, uid 1000) as `vouch-web` on the box's network `front`, where the front's
@@ -66,11 +67,11 @@ there holds it. Down after:
 
 ## A new box
 
-Ubuntu 24.04, this box's ssh key on root. Pin its host key, then set it up, Vouch's key sent first
+Ubuntu 24.04, this box's ssh key on root. Pin its host key, then set it up, its keys sent first
 on ssh's stdin (setup.sh's header), and point the domain's records at it (DNS, below):
 
     ssh-keyscan -t ed25519 <ip> > deploy/known_hosts   # check it against the server's console
-    { grep '^VOUCH_KEY_VOUCH=' ~/.config/agent-keys/keys.env; cat deploy/setup.sh; } | deploy/box.sh "bash -s <domain>"
+    { grep -E '^VOUCH_KEY_(VOUCH|WEIGHT)=' ~/.config/agent-keys/keys.env; cat deploy/setup.sh; } | deploy/box.sh "bash -s <domain>"
 
 The relay starts from the dev box's events, which Vouch's key signs: ship, then put the newest
 backup on it as Backups says for a box lost.

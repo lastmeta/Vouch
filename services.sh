@@ -8,7 +8,8 @@
 # starts it again within seconds when it dies, so every deploy (a restart) has a backup before it.
 # vouch-backup: a backup each day. vouch-gather: what the MCP registry lists read into the store at
 # its start, whole the first time, then each day what changed, and npm's and PyPI's word on its
-# packages (gather.py). vouch-publish, where a
+# packages (gather.py), then the reviewers' weights published by the weight key (weight.py,
+# VOUCH_KEY_WEIGHT in the key file). vouch-publish, where a
 # contract is named: the ledger as the last day ended, published to it by Vouch's key at its start
 # and 16 minutes after each UTC midnight (ledger.day_end's 15 and one to spare). Stop any with that
 # session alone: tmux kill-session -t vouch-web.
@@ -23,6 +24,7 @@ up vouch-chain "while true; do $HOME/.foundry/bin/anvil --port 8547 --mixed-mini
   --state /shared/vouch/chain.json --state-interval 30 -q; sleep 5; done"
 up vouch-web "$backup; while true; do $on .venv/bin/python -m vouch.server; sleep 5; done"
 up vouch-backup "while true; do sleep 86400; $backup; done"
-up vouch-gather "while true; do .venv/bin/python -m vouch.admin gather; sleep 86400; done"
+up vouch-gather "while true; do .venv/bin/python -m vouch.admin gather; .venv/bin/python -m vouch.admin weigh;
+  sleep 86400; done"
 [ -z "$contract" ] || up vouch-publish "while true; do $on .venv/bin/python -m vouch.admin publish;
   sleep \$((86400 - (\$(date +%s) - 960) % 86400)); done"

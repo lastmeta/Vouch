@@ -24,7 +24,8 @@ keeps no issues list.
   the proofs the relay kept), `chain.py`
   (Vouch.sol over JSON-RPC: its deposits and trades read and kept, the root of what is owed,
   published by Vouch's key), `nip05.py` (a builder: the domain its profile names asked whether it is its),
-  `used.py` (use reports: a payment's transaction proved on its chain, and the counts), `asked.py`
+  `used.py` (use reports: a payment's transaction proved on its chain, and the counts), `weight.py`
+  (a reviewer's weight, by EigenTrust over the reviews run again, published as NIP-85 ranks), `asked.py`
   (the asks by text alone kept, without who asked), `gather.py` (what the MCP registry lists, read
   in by `python -m vouch.admin gather`, each answer kept whole, the active listings indexed for an
   ask, then what npm and PyPI say of the packages named), `web.py` (the topics' pages, `/topics`, the
@@ -54,7 +55,8 @@ keeps no issues list.
   never makes one, and refuses to start without it) and matched by words alone (no model), its ledger of test VOUCH unless services.sh names Vouch.sol (`contract`, `rpc` and
   `start`, its deploy block, at its top), whose deposits it then reads into the store; starts it
   again if it dies, backs up daily in `vouch-backup` and reads what the MCP registry lists, and npm and PyPI
-  of its packages, daily in `vouch-gather`. Where a contract is named, `vouch-publish`
+  of its packages, then publishes the reviewers' weights by the weight key (`VOUCH_KEY_WEIGHT`, the
+  key file's, never made by what signs), daily in `vouch-gather`. Where a contract is named, `vouch-publish`
   posts the ledger as the last UTC day ended to it by Vouch's key (`python -m vouch.admin publish`)
   at its start and daily at 00:16 UTC. A session already up is left alone. The old design's index,
   `/shared/vouch/vouch.db`, is kept as its record and never written. Deploy a code change: `tmux

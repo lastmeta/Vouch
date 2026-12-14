@@ -1,13 +1,25 @@
 """A reviewer's weight: EigenTrust (Kamvar, Schlosser and Garcia-Molina, WWW 2003) over the reviews
 each key ran again (used.held_by), mixed with a seed of the keys whose proof cost something, so a
 key no seed reaches weighs nothing: a symmetric reputation cannot be sybilproof (Cheng and
-Friedman, 2005). From the store as it stands, no model."""
-from vouch import store, used
+Friedman, 2005). From the store as it stands, no model; published as NIP-85's assertions by a
+key kept for it (publish)."""
+import json
+import time
+
+from vouch import cli, nostr, store, used
 
 A = 0.15  # the seed's share of each step, a in the paper, which leaves it a constant below 1:
 # PageRank's damping of 0.85 (Brin and Page), the same mix of a walk and a jump to its seed
 TOL, STEPS = 1e-6, 100  # converged when the trust moved by less than TOL a key, L1, else after
 # STEPS: networkx's pagerank's defaults
+USER = 30382  # NIP-85's assertion of a user: d its key, rank its weight, 0 to 100
+PROFILE = {  # the weight key's profile (kind 0): who controls it and what it computes (NIP-85)
+    "name": "Vouch's weight",
+    "about": "A reviewer's weight on Vouch, as NIP-85's kind 30382 rank, 0 to 100: EigenTrust"
+             " over the reviews each key ran again, held less not held, seeded by the keys whose"
+             " proof cost something (a domain's own by NIP-05, a key that paid another builder),"
+             " so a key no seed reaches weighs nothing. From the events each day, no model.",
+    "website": cli.PUBLIC}
 
 
 def trust(c):
@@ -69,3 +81,30 @@ def ranks(t):
     """Each key's weight as NIP-85's rank, 0 to 100: its share over the greatest share."""
     most = max(t.values(), default=0)
     return {k: round(100 * v / most) for k, v in t.items()}
+
+
+def published(c, by):
+    """{key: rank} of each key's current assertion by the weight key by, its rank as written."""
+    return {r["d"]: nostr.tag(store.event(r), "rank") for r in c.execute(
+        "select * from events indexed by events_current where kind = ? and pubkey = ? and"
+        " d is not null and superseded_by is null and hidden_by is null", (USER, by))}
+
+
+def publish(c, secret, now=None):
+    """(reached, kept): each key the seeds reach given its rank by the weight key (secret), as
+    NIP-85's assertion of a user, and each it ranked before that none reaches now ranked 0, as it
+    weighs nothing; each kept only when its rank changed, as NIP-85 asks, with the key's profile
+    (PROFILE) when its words did; all at now, committed together."""
+    now = int(time.time()) if now is None else now
+    by, ranked = nostr.pubkey(secret), ranks(weights(c))
+    was = published(c, by)
+    made = [nostr.sign(secret, USER, "", [["d", k], ["rank", str(r)]], now)
+            for k, r in sorted({**dict.fromkeys(was, 0), **ranked}.items()) if was.get(k) != str(r)]
+    profile = json.dumps(PROFILE, ensure_ascii=False)
+    if not (said := store.current(c, 0, by)) or said["content"] != profile:
+        made.insert(0, nostr.sign(secret, 0, profile, [], now))
+    for e in made:
+        ok, why, _ = store.accept(c, e)
+        assert ok, why
+    c.commit()
+    return len(ranked), len(made)
