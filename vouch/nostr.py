@@ -6,6 +6,7 @@ import re
 import time
 from functools import reduce
 from operator import xor
+from urllib.parse import urlsplit, urlunsplit
 
 from coincurve import PrivateKey, PublicKeyXOnly
 
@@ -112,6 +113,32 @@ def tag(e, name):
 
 def tags(e, name):
     return [t for t in e["tags"] if t[0] == name and len(t) > 1]
+
+
+PORTS = {"http": 80, "https": 443}  # a web URL's schemes, each one's default port
+
+
+def external(text):
+    """(its NIP-73 id, k) of a thing named by where it lives, None when text names none (a topic's
+    name): an http or https URL normalized as RFC 3986 says (6.2.2 and 6.2.3: scheme and host
+    lowercased, the scheme's default port and the fragment dropped, an empty path /), k web; a
+    Package URL (ECMA-427: pkg:TYPE/NAME, its type lowercased), k pkg, a kind of id NIP-73's
+    table lacks named on its pattern. ValueError for a URL naming a user, which would publish it,
+    a port that is none, or a purl with no type or name."""
+    if text[:4].lower() == "pkg:":
+        kind, _, name = text[4:].partition("/")
+        if not kind or not name.strip("/"):
+            raise ValueError(f"{text!r} is not a Package URL: pkg:TYPE/NAME, as pkg:npm/left-pad")
+        return f"pkg:{kind.lower()}/{name}", "pkg"
+    u = urlsplit(text)
+    scheme = u.scheme.lower()
+    if scheme not in PORTS or not u.hostname:
+        return None
+    if u.username is not None:
+        raise ValueError("a URL naming a user or a password would publish it: name it without")
+    host = f"[{u.hostname}]" if ":" in u.hostname else u.hostname
+    port = "" if u.port in (None, PORTS[scheme]) else f":{u.port}"
+    return urlunsplit((scheme, host + port, u.path or "/", u.query, "")), "web"
 
 
 def whole(text, digits):

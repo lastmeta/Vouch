@@ -218,6 +218,10 @@ A claim of use costs nothing to make, so a report is shown as what it is, and a 
 product was paid or called on a chain, is proved. What proves it is a fact of that chain, read by the
 relay, so no one's word.
 
+- **On a topic or a thing.** A report is a comment on a topic, or on a thing named by where it
+  lives with no topic written first, its root an `I` tag of its NIP-73 id: a URL as RFC 3986
+  normalizes it (`K` web) or a package's purl (`K` pkg), `nostr.external`. One on a thing names
+  no builder, so nothing proves its payment.
 - **Against the builder's addresses.** A topic's builders are the identities whose domain is
   proven and that have a current version of it in view whose URLs are all on it (Identities). The
   addresses they name are the ones a payment is proved against: at most 16 of a version, of at

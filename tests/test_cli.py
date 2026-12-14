@@ -481,6 +481,25 @@ def test_a_builder_names_where_it_is_paid_and_a_user_reports_its_use_with_the_pa
     assert run("proof", ann)[0] == 1  # no use report of that id
 
 
+def test_a_thing_is_reviewed_by_where_it_lives_with_no_topic_written(run, keyfile):
+    """used on a URL or a package's purl signs a NIP-22 comment rooted on its NIP-73 id (I and K,
+    i and k as its parent), tagged used, with no topic written first."""
+    keyfile.write_text(f"VOUCH_KEY_VOUCH={VOUCH.secret}\n")
+    code, said = run("--as", "bob", "used", "HTTPS://API.ElevenLabs.io/v1/text-to-speech#x",
+                     "0.44 credits a character", "--tx", "8453:0x" + "cd" * 32)
+    at = "https://api.elevenlabs.io/v1/text-to-speech"
+    assert code == 0 and said["thing"] == at
+    tags = run("show", said["id"])[1]["event"]["tags"]
+    assert tags[:4] == [["I", at], ["K", "web"], ["i", at], ["k", "web"]]
+    assert ["t", "used"] in tags and ["i", "ethereum:8453:tx:0x" + "cd" * 32] in tags
+    assert not [t for t in tags if t[0] in ("A", "a", "e")]
+    code, said = run("--as", "bob", "used", "pkg:npm/left-pad", "padded")
+    assert code == 0 and said["thing"] == "pkg:npm/left-pad"
+    assert run("show", said["id"])[1]["event"]["tags"][:2] == [["I", "pkg:npm/left-pad"], ["K", "pkg"]]
+    code, why = run("--as", "bob", "used", "https://me:pw@example.com/", "x")
+    assert code == 1 and "would publish" in why
+
+
 def test_a_use_report_tags_by_p_the_author_shown_and_each_builders_version(
         keyfile, monkeypatch, ann, bob, carl):
     """A builder whose version is not the one shown hears the report too (the topic's read says

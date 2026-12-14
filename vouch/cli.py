@@ -279,10 +279,20 @@ def least(text):
 
 
 def used(args):
-    """A use report: a comment on a topic tagged used, to the author of the version shown and of
-    each builder's, with the transaction named by an i tag when one is given (NIP-73)."""
+    """A use report: a comment tagged used, with the transaction named by an i tag when one is
+    given (NIP-73). On a thing named by where it lives, its root its NIP-73 id (nostr.external),
+    no topic written first; else on a topic, to the author of the version shown and of each
+    builder's."""
     _, secret = signer(args)
     tx = [["i", "ethereum:%d:tx:%s" % onchain(args.tx, "a transaction", TX, 64)]] if args.tx else []
+    try:
+        thing = nostr.external(args.name)
+    except ValueError as e:
+        raise Error(str(e)) from None
+    if thing:
+        at, k = thing
+        tags = [["I", at], ["K", k], ["i", at], ["k", k], ["t", "used"], *tx]
+        return {"id": sent(secret, kb.COMMENT, args.text, tags)["id"], "thing": at}
     read = post(url(), "topic", {"name": args.name})
     now = read["shown"]["event"]
     at, kind, by = nostr.address(now), str(kb.WIKI), now["pubkey"]
@@ -540,10 +550,11 @@ def parser():
     p.add_argument("name", help="the topic's name")
     p.add_argument("text")
     p.set_defaults(run=comment)
-    p = calls.add_parser("used", parents=[signs], help="report that you used what a topic names:"
-                         " what for, what happened, under what conditions (a NIP-22 comment"
-                         " tagged used)")
-    p.add_argument("name", help="the topic's name")
+    p = calls.add_parser("used", parents=[signs], help="report that you used a thing or what a"
+                         " topic names: what for, what happened, under what conditions (a NIP-22"
+                         " comment tagged used)")
+    p.add_argument("name", help="the thing by where it lives, its URL or its package's purl"
+                   " (pkg:npm/left-pad), or a topic's name")
     p.add_argument("text")
     p.add_argument("--tx", metavar="CHAIN:HASH", help="the transaction that paid it or called it,"
                    " as 8453:0x...: Vouch proves it against the builder's addresses")

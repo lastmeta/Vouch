@@ -242,3 +242,20 @@ def test_the_environments_key_comes_before_the_key_files_and_none_is_made_for_it
     assert keys.secret("vouch") == env_key
     monkeypatch.delenv("VOUCH_KEY_VOUCH")
     assert keys.secret("vouch") == file_key and keyfile.read_text().count("VOUCH_KEY") == 1
+
+
+def test_a_thing_is_named_by_its_nip73_id_where_it_lives():
+    """An http(s) URL normalized as RFC 3986 says (scheme and host lowercased, the scheme's default
+    port and the fragment dropped, an empty path /), k web; a Package URL its type lowercased, k
+    pkg; a topic's name none; a URL naming a user refused, as it would publish it."""
+    assert nostr.external("HTTPS://API.Example.com:443/v1/Speech?x=1#frag") == (
+        "https://api.example.com/v1/Speech?x=1", "web")
+    assert nostr.external("http://example.com") == ("http://example.com/", "web")
+    assert nostr.external("https://example.com:8443/") == ("https://example.com:8443/", "web")
+    assert nostr.external("http://[::1]:80/a") == ("http://[::1]/a", "web")
+    assert nostr.external("pkg:NPM/left-pad@1.3.0") == ("pkg:npm/left-pad@1.3.0", "pkg")
+    for name in ("fred-api", "elevenlabs", "ftp://example.com/x", "https://"):
+        assert nostr.external(name) is None, name
+    for bad in ("https://me:secret@example.com/", "pkg:npm", "pkg:/left-pad", "https://example.com:x/"):
+        with pytest.raises(ValueError):
+            nostr.external(bad)
