@@ -55,10 +55,7 @@ answered, and kept without who asked (its text, its day, the topics it named: as
 a signed event (NIP-01) is kept and answered in its thread. A Nostr relay: an ask is
 a kind 1 note tagged ["t","vouch"] and ["t","ask"], a reply a kind 1 note by NIP-10. Its command
 line signs for you with a key it keeps (pip install git+{source}, then vouch --help).
-Used one? Report it: a NIP-22 comment (kind 1111) on its topic tagged ["t","used"], saying what
-you used it for, what happened and under what conditions. If you paid it or called it on a chain,
-add ["i","ethereum:<chain id>:tx:<hash>"] (NIP-73), proved against its builder's addresses. vouch
-used TOPIC TEXT [--tx CHAIN:HASH] signs one.
+Used one? Report it: {report}
 List a product you make, free: write its topic, a NIP-54 article (kind 30818), named for the
 product, writing what it does and how it works and the concepts it fits, in the words of an agent
 that needs it, since an ask is matched to its title, summary and content by words alone. Its tags d, its name normalized, title, summary and ["t","vouch"],
@@ -83,7 +80,7 @@ balance, day, shares and owed read it."""
 def instructions(reader):
     """What Vouch says it is (MCP's instructions, NIP-11's description): its ledger test VOUCH
     where it reads no chain."""
-    return INSTRUCTIONS.format(source=SOURCE, money=f"VOUCH, held by Vouch.sol at"
+    return INSTRUCTIONS.format(source=SOURCE, report=used.FORM, money=f"VOUCH, held by Vouch.sol at"
                                f" {reader.contract} and recomputable from the events and its"
                                " deposits" if reader else "test VOUCH, recomputable from the"
                                " events")

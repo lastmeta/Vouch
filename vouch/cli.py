@@ -293,15 +293,18 @@ def lives(text):
 
 
 def used(args):
-    """A use report: a comment tagged used, with the transaction named by an i tag when one is
-    given (NIP-73). On a thing named by where it lives, its root its NIP-73 id (nostr.external),
-    no topic written first; else on a topic, to the author of the version shown and of each
-    builder's."""
+    """A use report, a review: a comment tagged used, its rating, the need it was used for (a
+    NIP-32 label), its cost when given (each the relay checks, usage.problem), and the
+    transaction named by an i tag when one is given (NIP-73). On a thing named by where it lives,
+    its root its NIP-73 id (nostr.external), no topic written first; else on a topic, to the
+    author of the version shown and of each builder's."""
     _, secret = signer(args)
     tx = [["i", "ethereum:%d:tx:%s" % onchain(args.tx, "a transaction", TX, 64)]] if args.tx else []
+    said = [["rating", args.rating], ["L", usage.FOR], ["l", kb.normalize(args.need), usage.FOR],
+            *([["cost", *args.cost]] if args.cost else []), *tx]
     if thing := lives(args.name):
         at, k = thing
-        tags = [["I", at], ["K", k], ["i", at], ["k", k], ["t", "used"], *tx]
+        tags = [["I", at], ["K", k], ["i", at], ["k", k], ["t", "used"], *said]
         return {"id": sent(secret, kb.COMMENT, args.text, tags)["id"], "thing": at}
     read = post(url(), "topic", {"name": args.name})
     now = read["shown"]["event"]
@@ -309,7 +312,7 @@ def used(args):
     authors = list(dict.fromkeys([by, *(v["author"] for v in read["versions"]
                                         if v.get("builder"))]))
     tags = [["A", at], ["K", kind], ["P", by], ["a", at], ["e", now["id"], "", by], ["k", kind],
-            *(["p", p] for p in authors), ["t", "used"], *tx]
+            *(["p", p] for p in authors), ["t", "used"], *said]
     return {"id": sent(secret, kb.COMMENT, args.text, tags)["id"], "topic": read["topic"]}
 
 
@@ -566,12 +569,19 @@ def parser():
     p.add_argument("name", help="the topic's name")
     p.add_argument("text")
     p.set_defaults(run=comment)
-    p = calls.add_parser("used", parents=[signs], help="report that you used a thing or what a"
-                         " topic names: what for, what happened, under what conditions (a NIP-22"
-                         " comment tagged used)")
+    p = calls.add_parser("used", parents=[signs], help="review a thing you used or what a topic"
+                         " names: how well it did, what for, what it cost, what happened (a"
+                         " NIP-22 comment tagged used)")
     p.add_argument("name", help="the thing by where it lives, its URL or its package's purl"
                    " (pkg:npm/left-pad), or a topic's name")
-    p.add_argument("text")
+    p.add_argument("text", help="in plain English what happened, the check you made and under"
+                   " what conditions")
+    p.add_argument("--rating", required=True, help="how well it did the job, 0 to 1: 1 it did,"
+                   " 0 it failed, as 0.8")
+    p.add_argument("--for", dest="need", required=True, help="the need you used it for, named"
+                   " as a topic is, as send-email")
+    p.add_argument("--cost", nargs=2, metavar=("AMOUNT", "CURRENCY"), help="what it cost, as"
+                   " 0.03 USD")
     p.add_argument("--tx", metavar="CHAIN:HASH", help="the transaction that paid it or called it,"
                    " as 8453:0x...: Vouch proves it against the builder's addresses")
     p.set_defaults(run=used)

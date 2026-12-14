@@ -45,19 +45,6 @@ FIRST = ("select f.rowid from events f indexed by events_first where f.kind = ev
          " limit 1")
 
 
-def normalize(name):
-    """A topic's d tag from its name, as NIP-54 says: lowercase, whitespace to -, punctuation
-    and symbols removed, repeated - collapsed, none leading or trailing; letters of any script
-    and numbers kept."""
-    out = []
-    for ch in name.lower():
-        if ch.isspace() or ch == "-":
-            out.append("-")
-        elif unicodedata.category(ch)[0] in "LNM":
-            out.append(ch)
-    return "-".join(p for p in "".join(out).split("-") if p)
-
-
 def accept(c, e, refuse=None):
     """(ok, message, kept) for an event sent to the relay, as its OK message says it, kept true
     when it is new and stored. refuse, when given, is asked of one well formed and new to the
@@ -78,8 +65,10 @@ def accept(c, e, refuse=None):
     if d is not None and len(d.encode()) > nostr.NAMED:  # no link could name it (kb.card)
         return False, (f"invalid: a d tag is at most {nostr.NAMED} bytes, what a naddr holds"
                        " (NIP-19)"), False
-    if e["kind"] == WIKI and d != normalize(d):  # no name asked for reads it (kb.topic)
+    if e["kind"] == WIKI and d != nostr.normalize(d):  # no name asked for reads it (kb.topic)
         return False, "invalid: a topic's d tag is its name normalized as NIP-54 says", False
+    if why := used.problem(e):  # a review's fields, summed as written
+        return False, f"invalid: {why}", False
     newer = None
     if d is not None:  # a version: its address's current one is an index's entry (db.py)
         now = c.execute(

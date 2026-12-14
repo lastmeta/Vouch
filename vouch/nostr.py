@@ -4,6 +4,7 @@ import hashlib
 import json
 import re
 import time
+import unicodedata
 from functools import reduce
 from operator import xor
 from urllib.parse import urlsplit, urlunsplit
@@ -155,6 +156,19 @@ def whole(text, digits):
     script's digits: a number to no other reader of the event."""
     return int(text) if isinstance(text, str) and re.fullmatch(f"[0-9]{{1,{digits}}}", text) \
         else None
+
+
+def normalize(name):
+    """A topic's d tag from its name, as NIP-54 says: lowercase, whitespace to -, punctuation
+    and symbols removed, repeated - collapsed, none leading or trailing; letters of any script
+    and numbers kept."""
+    out = []
+    for ch in name.lower():
+        if ch.isspace() or ch == "-":
+            out.append("-")
+        elif unicodedata.category(ch)[0] in "LNM":
+            out.append(ch)
+    return "-".join(p for p in "".join(out).split("-") if p)
 
 
 def address(e):

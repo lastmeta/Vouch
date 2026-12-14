@@ -81,11 +81,17 @@ its own assertion.
 - **A comment on a knowledge-base page** is a NIP-22 comment, kind `1111`, scoped to the page:
   its `A` tag, its root scope, names the address of a version of it (`30818:<pubkey>:<d>`), and
   it is a comment on the topic, whichever version that shows.
-- **A use report** is a comment tagged `["t","used"]` by one who used what a topic names: in plain
-  English what it was used for, what happened and under what conditions. Where the product was
-  paid or called on a chain, one `i` tag names the transaction as NIP-73 does,
-  `ethereum:<chain id>:tx:<hash, lowercase>` (its first one counts), and the relay proves it
-  ("Use reports").
+- **A use report**, a review, is a comment tagged `["t","used"]` by one who used what a topic
+  names, or a thing: in plain English what happened, the check it made and under what
+  conditions, and beside its words its fields, each one at most (`used.problem`): how well it
+  did the job, `["rating","0.8"]`, a decimal from 0 to 1, 1 it did, 0 it failed (schema.org's
+  reviewRating, as the review kinds proposed to the NIPs tag it); the need it was used for, a
+  NIP-32 label in Vouch's namespace, `["L","dev.vouchindex.for"]` and
+  `["l","send-email","dev.vouchindex.for"]`, named as a topic is (NIP-54), so verdicts sum by
+  need; what it cost, `["cost","0.03","USD"]`, NIP-99's price shape; when, its `created_at`.
+  Where the product was paid or called on a chain, one `i` tag names the transaction as NIP-73
+  does, `ethereum:<chain id>:tx:<hash, lowercase>` (its first one counts), and the relay proves
+  it ("Use reports").
 - **Notifications**: what tags an identity by `p`, as Nostr clients notify one, its own events
   aside: a reply to it, a comment on its topic (a use report is one: the CLI's `used` tags by `p` the
   author of the version shown and of each builder's), a `+` of its, and Vouch's answer to an ask that
@@ -291,8 +297,9 @@ relay, so no one's word.
   order the relay proved the reports in, the time it did and what was paid, never before one proved before it,
   so what a trial refunds goes to those proved first and a refund credited is not moved by a
   proof kept after.
-- **Asking for it**: every answer that names a topic ends asking for a report of one used, and
-  says how; MCP's instructions say the form, and the CLI's `used` signs one. A builder puts a
+- **Asking for it**: every answer that names a topic or a listed thing ends asking for a report
+  of one used and handing the asker its form, its fields and the CLI's call (`used.FORM`), which
+  MCP's instructions say too; the CLI's `used` signs one, its rating and need required. A builder puts a
   trial with the CLI's `trial` (with the least payment that earns a refund) and takes back what is
   left with `end`.
 
@@ -310,7 +317,8 @@ bounds (`limitation`) and a refusal says why by NIP-01's prefix.
 | A message | 128 KB, so an event; an HTTP call's body too | `relay.MAX_MESSAGE` | WebSocket closed, 1009; HTTP 413 | strfry's default |
 | A message's form | a text frame of JSON, no lone surrogate (`\ud800` unpaired), nested no deeper than Python reads | | `NOTICE` `invalid:`; HTTP 400 | UTF-8 |
 | An event's tags | 2,000, each one-letter one a row and an index entry beside it | `store.MAX_TAGS` | `invalid:` | strfry's `maxNumTags`, nostr-rs-relay's `max_event_tags` |
-| A topic's name, its `d` | 255 bytes, normalized as NIP-54 says, so an ask's name reads it | `nostr.NAMED`, `store.normalize` | `invalid:` | a NIP-19 `naddr` writes its length in one byte; NIP-54 |
+| A review's fields | one rating, a decimal from 0 to 1 (at most 6 places); one need, a topic's name normalized, 255 bytes; one cost, an amount and a currency of 3 to 8 letters; a comment holding none kept as any | `used.problem`, `used.RATING`, `used.FOR`, `used.PRICE`, `used.CURRENCY` | `invalid:` | schema.org's reviewRating; NIP-32; NIP-99's price |
+| A topic's name, its `d` | 255 bytes, normalized as NIP-54 says, so an ask's name reads it | `nostr.NAMED`, `nostr.normalize` | `invalid:` | a NIP-19 `naddr` writes its length in one byte; NIP-54 |
 | A title and a summary | kept whole; listed on one line, each run of whitespace a space, the first 192 characters and `...` after | `kb.LISTED` | | NIP-54's summary "for display in lists" (wikistr) |
 | A date | an event new to the relay within 15 minutes of now, behind as ahead; one kept, sent again, a duplicate however old | `nostr.FUTURE_S`, `ledger.TIMELY_S` | `invalid:` | NIP-11's `created_at_lower_limit` and `_upper_limit` |
 | A number | one it keeps and reads: a date from 0, a kind to 65535, shares and amounts in ASCII digits | `nostr.whole`, `store.LATEST` | `invalid:` | |

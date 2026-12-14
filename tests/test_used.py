@@ -176,6 +176,35 @@ def test_a_report_is_a_comment_tagged_used_and_names_a_transaction_by_nips_73_fo
     assert used.parse(bob.sign(1, "used", [["t", "used"]])) is None  # not a comment
 
 
+def test_a_review_holds_a_rating_its_need_and_its_cost_each_well_formed_or_is_refused(c, ann, bob):
+    """A review's fields beside its words (OVERVIEW.md, "A use report"): its rating, 0 to 1; the
+    need it was used for, a NIP-32 label in Vouch's namespace, named as a topic is; its cost,
+    NIP-99's price shape. Kept for good and summed as written, one malformed, or two of one, is
+    refused; a comment that holds none is kept as before."""
+    edgar = ann.topic("sec-edgar", EDGAR)
+    assert store.accept(c, edgar)[0]
+    need = ["l", "file-search", used.FOR]
+    good = [["rating", "0.85"], ["L", used.FOR], need, ["cost", "0.03", "USD"]]
+    assert store.accept(c, report(bob, edgar, more=good)) == (True, "", True)
+    for fine in ([["rating", "1"]], [["rating", "0"], ["cost", "0", "sats", "month"]],
+                 [["l", "File Search", "other.namespace"]], []):
+        assert used.problem(report(bob, edgar, more=fine)) is None, fine
+    for wrong, why in (([["rating", "1.1"]], "a rating is a decimal from 0 to 1"),
+                       ([["rating", "4/5"]], "a rating"), ([["rating", ".5"]], "a rating"),
+                       ([["rating"]], "a rating"),
+                       ([["l", "File Search", used.FOR]], "a need is named as a topic is"),
+                       ([["l", "", used.FOR]], "a need"),
+                       ([["l", "x" * 256, used.FOR]], "a need"),
+                       ([["cost", "0.03"]], "a cost is an amount and its currency"),
+                       ([["cost", "-1", "USD"]], "a cost"), ([["cost", "$0.03", "USD"]], "a cost"),
+                       ([["rating", "1"], ["rating", "0"]], "one rating, one need and one cost"),
+                       ([need, need], "one rating")):
+        e = report(bob, edgar, more=wrong)
+        ok, said, kept = store.accept(c, e)
+        assert not ok and said.startswith("invalid: ") and why in said and not kept, wrong
+    assert used.problem(bob.sign(1, "good", [["rating", "5"]])) is None  # a note is no review
+
+
 def test_a_builders_version_names_the_addresses_it_is_paid_at_by_i_tags(ann):
     """NIP-73's Ethereum address, lowercase, the chain's id in it; at most ADDRESSES of a
     version, the first in its order."""
@@ -420,8 +449,9 @@ def test_an_answer_and_a_topics_read_count_use_and_an_answer_ends_asking_for_a_r
         tmp_path, node, ann, bob, carl, dave):
     """Each topic's lines of an answer say how many report use, how many with a payment proven and
     how many of those proved use of another builder's product too, or that none is reported; the
-    answer ends asking for a report once one is used and saying how: the comment's tag, the i tag
-    that names a payment, and the CLI's call. An answer naming no topic asks for none."""
+    answer ends asking for a report once one is used and saying how: the comment's tag, its
+    fields, the i tag that names a payment, and the CLI's call. An answer naming no topic asks
+    for none."""
     w = World(tmp_path, node, ann)
     node.mine(tx(1), eth(bob), eth(ann))
     ask = carl.ask("SEC EDGAR filings full-text search", w.now - 5)
@@ -431,9 +461,11 @@ def test_an_answer_and_a_topics_read_count_use_and_an_answer_ends_asking_for_a_r
     text = said["answer"]["content"]
     assert "\nNo use reported yet\nnostr:" in text
     assert said["topics"][0]["used"] == {"reporting": 0, "proven": 0, "paid": 0, "crossed": 0}
-    assert text.rstrip().endswith("vouch used TOPIC|ID TEXT [--tx CHAIN:HASH].")
-    for words in ('on its topic, or on a listed thing by its id', "what happened",
-                  '["i","ethereum:<chain id>:tx:<hash>"]'):
+    assert text.endswith(kb.ASK_REPORT) and kb.ASK_REPORT.endswith(used.FORM)
+    for words in ('on its topic, or on the thing by where it lives', '["rating","0.8"]',
+                  f'["l","send-email","{used.FOR}"]', '["cost","0.03","USD"]', "what happened",
+                  "the check you made", '["i","ethereum:<chain id>:tx:<hash>"]',
+                  "vouch used TOPIC|ID TEXT --rating 0.8 --for NEED [--cost 0.03 USD]"):
         assert words in text, words
     w.put(report(bob, w.edgar, hash=tx(1), at=w.now - 4), report(dave, w.edgar, at=w.now - 3))
     w.prove()

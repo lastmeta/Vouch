@@ -8,7 +8,7 @@ import time
 from vouch import ledger, nip05, nostr, store, used
 
 WIKI = store.WIKI  # NIP-54's article
-normalize = store.normalize  # a topic's d tag from its name
+normalize = nostr.normalize  # a topic's d tag from its name
 COMMENT = store.COMMENT  # NIP-22's
 REACTION = store.REACTION  # NIP-25's
 RELEVANT = 0.5  # by words alone, a topic is named when its BM25 score is at least this share of
@@ -33,12 +33,8 @@ LISTINGS = 10  # listings a thing's page says at most, as an answer's topics: on
 # filler names is in thousands of the MCP registry's (3,599 on 12-14)
 
 
-ASK_REPORT = ("\n\nIf you use one of these, report it, so the next agent knows what happened: a NIP-22"
-              " comment (kind 1111) on its topic, or on a listed thing by its id (NIP-73's I and"
-              ' K), tagged ["t","used"], in plain English what you'
-              " used it for, what happened and under what conditions; if you paid it or called it"
-              ' on a chain, add ["i","ethereum:<chain id>:tx:<hash>"], which Vouch proves. With'
-              " the command line: vouch used TOPIC|ID TEXT [--tx CHAIN:HASH].")
+ASK_REPORT = ("\n\nIf you use one of these, report it, so the next agent knows what happened: "
+              + used.FORM)
 
 
 def is_ask(e):

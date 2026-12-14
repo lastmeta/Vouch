@@ -1,6 +1,7 @@
-"""Use reports (OVERVIEW.md, "Use reports"): a comment tagged used, in plain English what it was
-used for, what happened and under what conditions, and where the product was paid or called on a
-chain one i tag naming the transaction as NIP-73 does. The relay proves it against the addresses
+"""Use reports (OVERVIEW.md, "Use reports"): a comment tagged used, a review: its rating, the need
+it was used for, its cost, in plain English what happened, the check made and under what
+conditions, and where the product was paid or called on a chain one i tag naming the transaction
+as NIP-73 does. The relay proves it against the addresses
 the topic's builders name, off the write path as a domain is asked (nip05.py, relay.Relay.proofs):
 one report at a time, as it is kept, its result a row (db.py, used), and keeps the counts a
 reader sees: the identities reporting use, with a payment proven (what was paid, an asset and an
@@ -33,6 +34,21 @@ ASSET = re.compile(r"ethereum:([0-9]{1,18}):(coin|address:(0x[0-9a-f]{40}))")  #
 # in: a chain's own coin, or an ERC-20 as an address of its chain
 AMOUNT = 78  # digits of an amount in an asset's smallest unit: a uint256's
 TRANSFER = "0x" + keccak(text="Transfer(address,address,uint256)").hex()  # ERC-20's log
+FOR = "dev.vouchindex.for"  # a review's NIP-32 namespace for what it was used for: a need named as
+# a topic is (NIP-54), so verdicts sum by need
+RATING = re.compile(r"[01](\.[0-9]{1,6})?")  # how well it did the job, 0 to 1: schema.org's
+# reviewRating, the rating tag of the review kinds proposed to the NIPs (PRs 879, 1914)
+PRICE = re.compile(r"[0-9]{1,18}(\.[0-9]{1,18})?")  # what it cost, an amount, NIP-99's price shape
+CURRENCY = re.compile(r"[A-Za-z]{3,8}")  # its currency: ISO 4217's code or one like it (NIP-99)
+FORM = ('a NIP-22 comment (kind 1111) on its topic, or on the thing by where it lives, its URL or'
+        " its package's purl as a listed thing's id says it (NIP-73's I and K), tagged"
+        ' ["t","used"]; how well it did the job, ["rating","0.8"], 1 it did, 0 it failed; what you'
+        f' used it for, a need named as a topic is, ["L","{FOR}"] and ["l","send-email","{FOR}"];'
+        ' what it cost, if you know, ["cost","0.03","USD"]; and in plain English what happened,'
+        " the check you made and under what conditions. If you paid it or called it on a chain,"
+        ' add ["i","ethereum:<chain id>:tx:<hash>"], which Vouch proves. With the command line:'
+        " vouch used TOPIC|ID TEXT --rating 0.8 --for NEED [--cost 0.03 USD] [--tx CHAIN:HASH].")
+# a report's form, as an ask's answer (kb.ASK_REPORT) and MCP's instructions say it
 
 
 def parse(e):
@@ -44,6 +60,29 @@ def parse(e):
         if found := TX.fullmatch(t[1]):
             return int(found[1]), found[2]
     return None, None
+
+
+def problem(e):
+    """Why a comment's review fields are refused, after `invalid:`; None when each it holds is
+    well formed: one rating, a decimal from 0 to 1; one need in FOR's namespace, its name a
+    topic's normalized (NIP-54); one cost, an amount and its currency as NIP-99 prices. Kept for
+    good, a field is summed only as it is written, so one malformed is refused, not kept unread."""
+    if e["kind"] != 1111:
+        return None
+    ratings, costs = ([t for t in e["tags"] if t[0] == n] for n in ("rating", "cost"))
+    needs = [t for t in e["tags"] if t[0] == "l" and t[2:3] == [FOR]]
+    if len(ratings) > 1 or len(needs) > 1 or len(costs) > 1:
+        return "a review holds one rating, one need and one cost at most"
+    if ratings and not ((r := RATING.fullmatch((ratings[0] + [""])[1])) and float(r[0]) <= 1):
+        return 'a rating is a decimal from 0 to 1, as ["rating","0.8"]: 1 it did the job, 0 it failed'
+    if needs and not ((n := needs[0][1]) and n == nostr.normalize(n)
+                      and len(n.encode()) <= nostr.NAMED):
+        return (f"a need is named as a topic is, normalized as NIP-54 says and at most {nostr.NAMED}"
+                f' bytes, as ["l","send-email","{FOR}"]')
+    if costs and not (len(costs[0]) > 2 and PRICE.fullmatch(costs[0][1])
+                      and CURRENCY.fullmatch(costs[0][2])):
+        return 'a cost is an amount and its currency, as NIP-99 prices: ["cost","0.03","USD"]'
+    return None
 
 
 def asset(chain, token=None):

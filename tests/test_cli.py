@@ -15,7 +15,7 @@ import pytest
 from packaging.requirements import Requirement
 from packaging.utils import canonicalize_name
 
-from vouch import cli, kb, keys, nostr, relay
+from vouch import cli, kb, keys, nostr, relay, used
 from conftest import VOUCH, Served
 
 ROOT = Path(__file__).parent.parent
@@ -462,7 +462,7 @@ def test_a_builder_names_where_it_is_paid_and_a_user_reports_its_use_with_the_pa
                         "--address", bad)
         assert code == 1 and ("is not an address" in why or "is not a token" in why), bad
     code, said = run("--as", "bob", "used", "fred api", "searched CPI by month", "--tx",
-                     f"8453:{tx.upper().replace('0X', '0x')}")
+                     f"8453:{tx.upper().replace('0X', '0x')}", "--rating", "1", "--for", "cpi")
     assert code == 0 and said["topic"] == "fred-api"
     ann, bob = (keys.identity(n, keys.secret(n))["pubkey"] for n in ("ann", "bob"))
     code, got = run("show", said["id"])
@@ -473,9 +473,10 @@ def test_a_builder_names_where_it_is_paid_and_a_user_reports_its_use_with_the_pa
     code, state = run("proof", said["id"])
     assert (code, state["proof"], state["chain"], state["tx"], state["rpc"]) == (
         0, "waiting", 8453, tx, False)  # this relay is given no RPC
-    code, claim = run("--as", "bob", "used", "fred api", "good")
+    code, claim = run("--as", "bob", "used", "fred api", "good", "--rating", "1", "--for", "cpi")
     assert run("proof", claim["id"])[1]["proof"] == "claim"
-    code, why = run("--as", "bob", "used", "fred api", "good", "--tx", "0x12")
+    code, why = run("--as", "bob", "used", "fred api", "good", "--tx", "0x12", "--rating", "1",
+                    "--for", "cpi")
     assert code == 1 and "is not a transaction" in why
 
     assert run("proof", ann)[0] == 1  # no use report of that id
@@ -483,20 +484,32 @@ def test_a_builder_names_where_it_is_paid_and_a_user_reports_its_use_with_the_pa
 
 def test_a_thing_is_reviewed_by_where_it_lives_with_no_topic_written(run, keyfile):
     """used on a URL or a package's purl signs a NIP-22 comment rooted on its NIP-73 id (I and K,
-    i and k as its parent), tagged used, with no topic written first."""
+    i and k as its parent), tagged used, with no topic written first; its rating, its need, named
+    as a topic is (a NIP-32 label), and its cost tagged, one malformed refused, the relay's
+    why said."""
     keyfile.write_text(f"VOUCH_KEY_VOUCH={VOUCH.secret}\n")
     code, said = run("--as", "bob", "used", "HTTPS://API.ElevenLabs.io/v1/text-to-speech#x",
-                     "0.44 credits a character", "--tx", "8453:0x" + "cd" * 32)
+                     "0.44 credits a character", "--tx", "8453:0x" + "cd" * 32, "--rating",
+                     "0.8", "--for", "Text to Speech", "--cost", "0.03", "USD")
     at = "https://api.elevenlabs.io/v1/text-to-speech"
     assert code == 0 and said["thing"] == at
     tags = run("show", said["id"])[1]["event"]["tags"]
     assert tags[:4] == [["I", at], ["K", "web"], ["i", at], ["k", "web"]]
-    assert ["t", "used"] in tags and ["i", "ethereum:8453:tx:0x" + "cd" * 32] in tags
+    assert tags[4:] == [["t", "used"], ["rating", "0.8"], ["L", used.FOR],
+                        ["l", "text-to-speech", used.FOR], ["cost", "0.03", "USD"],
+                        ["i", "ethereum:8453:tx:0x" + "cd" * 32], ["t", "vouch"]]
     assert not [t for t in tags if t[0] in ("A", "a", "e")]
-    code, said = run("--as", "bob", "used", "pkg:npm/left-pad", "padded")
+    for wrong, why in ((("--rating", "5", "--for", "x"), "a rating is a decimal from 0 to 1"),
+                       (("--rating", "1", "--for", "!"), "a need is named as a topic is"),
+                       (("--rating", "1", "--for", "x", "--cost", "3", "$"), "a cost is")):
+        code, said = run("--as", "bob", "used", "pkg:npm/left-pad", "padded", *wrong)
+        assert code == 1 and why in said, wrong
+    code, said = run("--as", "bob", "used", "pkg:npm/left-pad", "padded", "--rating", "1", "--for",
+                     "pad")
     assert code == 0 and said["thing"] == "pkg:npm/left-pad"
     assert run("show", said["id"])[1]["event"]["tags"][:2] == [["I", "pkg:npm/left-pad"], ["K", "pkg"]]
-    code, why = run("--as", "bob", "used", "https://me:pw@example.com/", "x")
+    code, why = run("--as", "bob", "used", "https://me:pw@example.com/", "x", "--rating", "1",
+                    "--for", "x")
     assert code == 1 and "would publish" in why
     code, page = run("show", "https://api.elevenlabs.io/v1/text-to-speech")  # its page
     assert code == 0 and page["thing"] == at and [r["content"] for r in page["reviews"]] == [
@@ -539,7 +552,7 @@ def test_a_use_report_tags_by_p_the_author_shown_and_each_builders_version(
     monkeypatch.setattr(cli, "post", lambda at, name, body, **kw: read)
     monkeypatch.setattr(cli, "publish", lambda e, at=None: sent.append(e) or "")
     monkeypatch.setenv("VOUCH_AS", "dave")
-    assert cli.main(["used", "fred-api", "it worked"]) == 0
+    assert cli.main(["used", "fred-api", "it worked", "--rating", "1", "--for", "cpi"]) == 0
     assert [t[1] for t in sent[0]["tags"] if t[0] == "p"] == [ann.pubkey, bob.pubkey]
 
 
