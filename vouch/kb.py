@@ -1,6 +1,6 @@
 """The knowledge base (OVERVIEW.md): topics as NIP-54 articles, kind 30818, one version each
 identity writes; the version shown; an ask matched against the shown versions, by words alone,
-and answered by Vouch's own key; a topic's and a thread's views."""
+and answered by Vouch's own key; a topic's, a thread's and a thing's views."""
 import math
 import time
 
@@ -343,3 +343,19 @@ def thread(c, id, cursor="", most=math.inf):
     return {"event": e, "root": store.get(c, root_id),
             "replies": [{**r, "to": nostr.parent(r)} for r in replies],
             "vouch": answer_of(c, root_id), **({"next": last} if more else {})}
+
+
+def thing(c, at, cursor="", most=math.inf):
+    """A thing by its NIP-73 id (nostr.external): its reviews, the comments rooted on it, newest
+    first, a page read as thread reads its replies (store.reviews), and next, the last one's id,
+    when more are left; and the topics whose shown version names it by an i tag, each its card
+    with what weighs it (behind), the most + first. One no one has reviewed or named is an empty
+    page: a thing is wherever it is served, kept or not."""
+    reviews, last, more = store.reviews(c, at, cursor, most)
+    named = c.execute(
+        "select e.id from tags t join events e on e.id = t.event join topics p on p.d = e.d and"
+        " p.shown = e.id where t.name = 'i' and t.value = ? and e.kind = ? order by e.plus desc,"
+        " e.d", (at, WIKI)).fetchall()
+    return {"thing": at, "reviews": reviews,
+            "topics": [behind(c, store.get(c, r["id"])) for r in named],
+            **({"next": last} if more else {})}

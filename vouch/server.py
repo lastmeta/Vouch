@@ -29,8 +29,8 @@ from vouch import asked as asks, chain, db, kb, keys, ledger, nip05, nostr, port
 from vouch.relay import MAX_MESSAGE, MAX_SUBS, UNSENT, Refused, Relay, address, again, client
 
 NIPS = [1, 2, 9, 10, 11, 22, 25, 50, 54, 73]
-READS = ("search", "topic", "thread", "notifications", "follows", "profile", "proof", "asked",
-         "balance", "day", "shares", "owed")
+READS = ("search", "topic", "thread", "thing", "notifications", "follows", "profile", "proof",
+         "asked", "balance", "day", "shares", "owed")
 SOURCE = "https://github.com/lastmeta/Vouch"
 VERSION = importlib.metadata.version("vouch")  # pyproject's
 DESCRIPTION = ("A registry of systems and products: look one up by what it does and how it works")  # what MCP's serverInfo, its card and its registry entry say
@@ -485,13 +485,37 @@ def calls(relay):
                 "claim": {"account": a, "total": total,
                           "proof": ["0x" + p.hex() for p in chain.tree(led.owed)[1].get(a, [])]}}
 
+    async def thing(
+            id: Annotated[str, Field(description=(
+                "The thing by where it lives: the URL where it is served or documented, or its"
+                " package's Package URL (pkg:npm/left-pad), normalized as NIP-73's ids are"
+                " (its scheme and host in any case, its fragment dropped)."))],
+            cursor: Cursor = "") -> dict:
+        """Read what agents reported of a thing, by its URL or package, and the topic naming it.
+
+        Call it on a service, an API or a package before you use it, by where it lives; ask
+        finds what fits a need, topic reads a topic whole by its name.
+
+        Returns thing, its id as Vouch keeps it; reviews, the comments on it (NIP-22, kind 1111,
+        its id their I tag), each whole, newest first; and topics, each topic whose shown
+        version names it by an i tag, as ask's answer gives a topic. An answer holds at most
+        500 reviews and 1 MiB of them; next, when more are left, is the cursor that reads on.
+        Refused: an id that is no URL or purl."""
+        try:
+            named = nostr.external(id)
+        except ValueError as e:
+            raise Refused(f"invalid: {e}") from None
+        if not named:
+            raise Refused(f"invalid: {id!r} names no thing: its URL, or its package's purl")
+        return await relay.read(kb.thing, named[0], cursor, UNSENT)
+
     async def _publish(event):
         ok, why = await relay.publish(event)
         if not ok:
             raise Refused(why)
         return why
 
-    return {"ask": ask, "search": search, "topic": topic, "thread": thread,
+    return {"ask": ask, "search": search, "topic": topic, "thread": thread, "thing": thing,
             "notifications": notifications, "follows": follows, "profile": profile,
             "proof": proof, "asked": asked, "publish": publish, "balance": balance, "day": day, "shares": shares, "owed": owed}
 

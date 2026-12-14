@@ -498,6 +498,10 @@ def test_a_thing_is_reviewed_by_where_it_lives_with_no_topic_written(run, keyfil
     assert run("show", said["id"])[1]["event"]["tags"][:2] == [["I", "pkg:npm/left-pad"], ["K", "pkg"]]
     code, why = run("--as", "bob", "used", "https://me:pw@example.com/", "x")
     assert code == 1 and "would publish" in why
+    code, page = run("show", "https://api.elevenlabs.io/v1/text-to-speech")  # its page
+    assert code == 0 and page["thing"] == at and [r["content"] for r in page["reviews"]] == [
+        "0.44 credits a character"]
+    assert [r["content"] for r in run("show", "pkg:npm/left-pad")[1]["reviews"]] == ["padded"]
 
 
 def test_a_use_report_tags_by_p_the_author_shown_and_each_builders_version(

@@ -221,7 +221,8 @@ relay, so no one's word.
 - **On a topic or a thing.** A report is a comment on a topic, or on a thing named by where it
   lives with no topic written first, its root an `I` tag of its NIP-73 id: a URL as RFC 3986
   normalizes it (`K` web) or a package's purl (`K` pkg), `nostr.external`. One on a thing names
-  no builder, so nothing proves its payment.
+  no builder, so nothing proves its payment. A thing's page (`thing`, `vouch show <URL or purl>`)
+  holds its reports newest first and each topic whose shown version names it by an `i` tag.
 - **Against the builder's addresses.** A topic's builders are the identities whose domain is
   proven and that have a current version of it in view whose URLs are all on it (Identities). The
   addresses they name are the ones a payment is proved against: at most 16 of a version, of at
@@ -362,7 +363,8 @@ bounds (`limitation`) and a refusal says why by NIP-01's prefix.
   costs it anything.
 - **Answers**: a call's body is a page, its `next` the cursor it reads on with. A thread's replies
   and a topic's comments are found in their index, oldest first, a topic's versions listed as
-  lines of its index and rows' heads, its counts kept in its row. Over `/mcp` an answer is that
+  lines of its index and rows' heads, its counts kept in its row; a thing's reports by the tags'
+  index, its own rows alone, sorted newest first. Over `/mcp` an answer is that
   JSON as a text, its quotes escaped once more: at most twice `/api`'s.
 - **Planned**: the reverse proxy's write timeout, for what uvicorn holds once a call is
   answered or a call or a WebSocket has given way (Live's Deploy).

@@ -65,11 +65,12 @@ def api(tmp_path):
 
 def test_each_call_is_a_tool(api):
     tools = {t.name: t for t in api.tool("list")}
-    assert list(tools) == ["ask", "search", "topic", "thread", "notifications", "follows",
+    assert list(tools) == ["ask", "search", "topic", "thread", "thing", "notifications", "follows",
                            "profile", "proof", "asked", "publish", "balance", "day", "shares", "owed"]
     assert list(tools["ask"].input_schema["properties"]) == ["text", "event", "keep"]
     assert tools["topic"].input_schema["required"] == ["name"]
-    assert tools["topic"].annotations.read_only_hint and not tools["publish"].annotations \
+    assert tools["thing"].annotations.read_only_hint and tools["topic"].annotations.read_only_hint \
+        and not tools["publish"].annotations \
         .read_only_hint and tools["notifications"].annotations.read_only_hint and tools[
             "follows"].annotations.read_only_hint and tools["profile"].annotations.read_only_hint
     assert "plain English" in tools["ask"].description
@@ -344,6 +345,28 @@ def test_a_search_and_a_thread_are_answered_a_page_at_a_time(api, tmp_path, ann,
     for cursor in ("x", "-1", "1000", "\u0663"):
         assert api.api("search", {"query": "thimble", "cursor": cursor}) == (400, {
             "error": "invalid: a search's cursor is an answer's next"})
+
+
+def test_a_thing_is_read_by_where_it_lives_both_ways(api, ann, bob):
+    """thing, over MCP and /api alike: a thing's page by its URL or purl as one writes it, the id
+    normalized as NIP-73's are (nostr.external), so any spelling of one URL reads one page; a
+    topic's name, or a URL naming a user, refused; one no one has reviewed an empty page."""
+    at = "https://api.elevenlabs.io/v1/text-to-speech"
+    tts = ann.topic("elevenlabs", "text to speech", more=[["i", at]])
+    said = bob.sign(1111, "read 3 voices aloud", [["I", at], ["K", "web"], ["i", at], ["k", "web"],
+                                                   ["t", "used"]])
+    for e in (tts, said):
+        assert api.api("publish", {"event": e})[0] == 200
+    page = api.ok("thing", id="HTTPS://API.ElevenLabs.io:443/v1/text-to-speech#voices")
+    assert page == api.api("thing", {"id": at})[1]
+    assert (page["thing"], page["reviews"]) == (at, [said])
+    assert [t["topic"] for t in page["topics"]] == ["elevenlabs"]
+    assert api.ok("thing", id="pkg:NPM/left-pad") == {"thing": "pkg:npm/left-pad", "reviews": [],
+                                                      "topics": []}
+    for name in ("elevenlabs", "https://me:pw@example.com/"):
+        status, why = api.api("thing", {"id": name})
+        assert status == 400 and why["error"].startswith("invalid: "), why
+        assert api.tool("thing", id=name) == (why["error"], True)
 
 
 def test_a_topic_is_answered_a_page_of_its_versions_and_one_of_its_comments(

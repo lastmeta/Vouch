@@ -729,6 +729,14 @@ def after(c, index, column, value, cursor, most):
     return on(c, f"events indexed by {index} where {column} = ?", [value], cursor, most)
 
 
+def reviews(c, at, cursor, most):
+    """(events, last, more): the comments rooted on a thing by its NIP-73 id (NIP-22's I), newest
+    first, as on reads them: found by the tags' index (db.py), the thing's rows alone, its kind
+    named +kind so SQLite walks no index of every comment by date."""
+    return on(c, "events where id in (select event from tags where name = 'I' and value = ?) and"
+              f" +kind = {COMMENT} and hidden_by is null", [at], cursor, most, newest=True)
+
+
 def notified(c, who, since, cursor, most):
     """(events, last, more): what an identity is notified of, as after reads its lists: the
     events in view (in_view), each once, but its own, dated since or after, that tag it by p,
@@ -771,13 +779,15 @@ def followers(c, who, cursor):
     return [r["pubkey"] for r in page], page[-1]["id"] if page else cursor, len(rows) > len(page)
 
 
-def on(c, rows, args, cursor, most):
-    """(events, last, more): the events rows holds (a from and its where, of args), oldest first,
-    read on from the event cursor names as an answer in one body holds them (cut): its events,
-    the id of the last one read, cursor when none was, and whether more are left."""
+def on(c, rows, args, cursor, most, newest=False):
+    """(events, last, more): the events rows holds (a from and its where, of args), oldest first
+    or newest first, read on from the event cursor names as an answer in one body holds them
+    (cut): its events, the id of the last one read, cursor when none was, and whether more are
+    left."""
+    than, order = ("<", " desc") if newest else (">", "")
     ids = [r["id"] for r in c.execute(
-        f"select id from {rows} and (created_at, id) > (?, ?) order by created_at, id limit ?",
-        (*args, *position(c, cursor), MAX_LIMIT + 1))]
+        f"select id from {rows} and (created_at, id) {than} (?, ?) order by created_at{order},"
+        f" id{order} limit ?", (*args, *position(c, cursor, newest), MAX_LIMIT + 1))]
     events, taken = cut(c, ids, MAX_LIMIT, most)
     return events, ids[taken - 1] if taken else cursor, taken < len(ids)
 
@@ -790,11 +800,12 @@ def head(c, id):
     return pubkey, json.loads(tags), len(tags.encode()), site
 
 
-def position(c, cursor):
-    """Where a list kept oldest first is read on from: the (created_at, id) of the event a
-    cursor names, the last one an answer held, or what comes before every event with none."""
+def position(c, cursor, newest=False):
+    """Where a list kept oldest first, or newest first, is read on from: the (created_at, id) of
+    the event a cursor names, the last one an answer held, or with none what comes before every
+    event, or newest first after every one."""
     if not cursor:
-        return -1, ""
+        return (LATEST, "") if newest else (-1, "")
     if not (row := c.execute("select created_at from events where id = ?", (cursor,)).fetchone()):
         raise LookupError(f"no event {cursor}: a cursor is an answer's next")
     return row["created_at"], cursor

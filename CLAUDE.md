@@ -45,7 +45,7 @@ keeps no issues list.
   Server Card at `/mcp/server-card`, named by `/.well-known/ai-catalog.json`), each topic a web page
   at `/t/<name>` with `/topics`, `/sitemap.xml` and `/robots.txt`, Vouch's key as its
   domain's `_` at `/.well-known/nostr.json` (NIP-05) and the same calls as JSON at `/api/<call>`
-  (`ask`, `search`, `topic`, `thread`, `notifications`, `follows`, `profile`, `proof`, `asked`,
+  (`ask`, `search`, `topic`, `thread`, `thing`, `notifications`, `follows`, `profile`, `proof`, `asked`,
   `publish`; the ledger's
   `balance`, `day`, `shares`, `owed`), its events at `/shared/vouch/events.db` (`VOUCH_DB`), asks
   answered with Vouch's key `VOUCH_KEY_VOUCH` (the environment's, else the key file's; the server

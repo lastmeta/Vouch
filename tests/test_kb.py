@@ -1256,3 +1256,47 @@ def test_a_thread_holds_its_root_each_reply_and_vouchs_answer(vouch, client, ann
     assert [(r["id"], r["to"]) for r in view["replies"]] == [
         (answer["id"], ask["id"]), (r1["id"], ask["id"]), (r2["id"], r1["id"])]
     assert view["vouch"]["answer"] == answer
+
+
+def review(who, at, text, when, k="web", more=()):
+    """A review of a thing by where it lives, as vouch used signs one: a NIP-22 comment rooted on
+    its NIP-73 id."""
+    return who.sign(1111, text, [["I", at], ["K", k], ["i", at], ["k", k], ["t", "used"], *more],
+                    when)
+
+
+def test_a_things_page_holds_its_reviews_newest_first_and_each_topic_whose_shown_version_names_it(
+        monkeypatch, ann, bob, carl):
+    """A thing's page (kb.thing): the comments rooted on its NIP-73 id by I, newest first, hidden
+    ones left out, read as thread reads its replies (store.on): a page of at most 500 and most
+    bytes, next the last one's id; and the topics whose shown version names it by an i tag, each
+    its card. A use report's i naming it, or a version not shown, is no topic of it. Found by the
+    tags' index, the thing's own rows alone, whatever else is kept: never by a walk of every
+    comment, as the index of comments by date (events_kind) would."""
+    at, other = "https://api.elevenlabs.io/v1/text-to-speech", "https://api.example.com/"
+    reviews = [review(Who(f"r{n}"), at, ("y" * 30_000) + str(n), T + 10 + n) for n in range(4)]
+    gone = review(carl, at, "taken back", T + 20)
+    elsewhere = [review(carl, other, "another thing", T + 30),
+                 review(carl, "pkg:npm/left-pad", "a package", T + 31, "pkg")]
+    tts = ann.topic("elevenlabs", "text to speech", summary="voices", at=T, more=[["i", at]])
+    first = bob.topic("speech-apis", "every speech API", at=T + 1)
+    unshown = carl.topic("speech-apis", "names it, not shown", at=T + 2, more=[["i", at]])
+    c = stored([tts, first, unshown, *reviews, gone, carl.sign(5, "", [["e", gone["id"]]], T + 21),
+                *elsewhere])
+    assert store.shown(c, "speech-apis") == first["id"]
+
+    reads = []
+    c.set_trace_callback(reads.append)
+    page = kb.thing(c, at, "", 50_000)
+    c.set_trace_callback(None)
+    newest = reviews[::-1]
+    assert (page["thing"], page["reviews"], page["next"]) == (at, newest[:2], newest[1]["id"])
+    assert [t["topic"] for t in page["topics"]] == ["elevenlabs"]
+    assert page["topics"][0] == kb.behind(c, tts)
+    rest = kb.thing(c, at, page["next"], 50_000)
+    assert rest["reviews"] == newest[2:] and "next" not in rest
+    for sql in reads:
+        plan = " ".join(r["detail"] for r in c.execute(f"explain query plan {sql}"))
+        assert "events_kind" not in plan and ("from tags" not in sql or "tags_value" in plan), plan
+    empty = kb.thing(c, "https://nothing.example/")
+    assert empty == {"thing": "https://nothing.example/", "reviews": [], "topics": []}
