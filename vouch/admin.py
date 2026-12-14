@@ -1,7 +1,7 @@
 """Vouch run on this box (CLAUDE.md, "Run"): its events backed up, put back from a backup and
 checked, its day's ledger published to Vouch.sol, what the MCP registry lists read in
-(gather.py) and the reviewers' weights published (weight.py). Usage: python -m vouch.admin
-backup | restore <backup> | check | publish | gather | weigh"""
+(gather.py) and the reviewers' weights and the things' verdicts published (weight.py). Usage:
+python -m vouch.admin backup | restore <backup> | check | publish | gather | weigh"""
 import argparse
 import json
 import os
@@ -184,14 +184,15 @@ def publish(path, now=None):
 
 
 def weigh(path, now=None):
-    """The reviewers' weights published by the weight key (weight.publish), said in words."""
+    """The reviewers' weights and the things' verdicts published by the weight key
+    (weight.publish), said in words."""
     if not (key := keys.secret("weight", make=False)):
         raise Error(NO_WEIGHT)
     db.init(path)
     with db.connect(path) as c:
-        reached, kept = weight.publish(c, key, now)
-    return (f"Weighed {reached} key{'s' * (reached != 1)} the seeds reach: {kept}"
-            f" event{'s' * (kept != 1)} kept")
+        reached, judged, kept = weight.publish(c, key, now)
+    return (f"Weighed {reached} key{'s' * (reached != 1)} the seeds reach and judged {judged}"
+            f" thing{'s' * (judged != 1)}: {kept} event{'s' * (kept != 1)} kept")
 
 
 def main(argv=None):
@@ -206,8 +207,9 @@ def main(argv=None):
     sub.add_parser("gather", help="what the MCP registry lists, read into the store: changed"
                    " since the last read; then what npm and PyPI say of each package version its"
                    " servers name, or a review names unlisted, not yet read")
-    sub.add_parser("weigh", help="each reviewer's weight the seeds reach, as NIP-85's rank by"
-                   " the weight key, VOUCH_KEY_WEIGHT, kept where it changed")
+    sub.add_parser("weigh", help="each reviewer's weight the seeds reach, and each thing's"
+                   " verdict, as NIP-85's ranks by the weight key, VOUCH_KEY_WEIGHT, kept where"
+                   " they changed")
     listed = sub.add_parser("listing", help="Vouch's entry in the MCP registry, its server.json")
     listed.add_argument("url", help="where Vouch is served: https://<its domain>")
     args = parser.parse_args(argv)

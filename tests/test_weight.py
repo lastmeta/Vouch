@@ -51,36 +51,77 @@ def test_a_key_weighs_what_seeded_keys_running_its_reviews_again_held(c, ann, bo
     assert weight.seeds(c) == {ann.pubkey, dave.pubkey}
 
 
-def test_the_weights_are_published_as_nip85_ranks_each_kept_only_when_it_changed(
+def test_a_things_verdict_is_its_ratings_averaged_by_their_reviewers_weight(c, ann, bob, carl,
+                                                                            dave):
+    """A thing's verdict, NIP-85's assertion of a NIP-73 id: k its kind, rank 0 to 100, each
+    key's newest rated review of it (one run again too) averaged by that key's weight, and
+    comment_cnt the comments on it in view. A key no seed reaches weighs nothing, so a thing
+    only such keys rated has no rank yet; a hidden comment counts for nothing."""
+    left, right, now = {"id": "pkg:npm/left-pad"}, {"id": "pkg:npm/right-pad"}, int(time.time())
+    first = review(bob, left, "0.9", at=now - 100)
+    events = [ann.sign(0, json.dumps({"nip05": "_@ann.dev"}), [], now - 100), first,
+              review(ann, left, "0.8", first, now - 99),  # held: bob is weighed
+              review(bob, left, "0.2", at=now - 98),  # bob's newest counts
+              review(carl, left, "0", at=now - 97),  # no seed reaches carl
+              dave.sign(1111, "a question", [["I", left["id"]], ["K", "pkg"]], now - 96),
+              review(carl, right, "1", at=now - 95), review(dave, right, "0.4", at=now - 94)]
+    events.append(dave.sign(5, "", [["e", events[-1]["id"]]], now - 93))
+    for e in events:
+        assert store.accept(c, e)[0], e
+    nip05.keep(c, ann.pubkey, "ann.dev", True, now)
+    t = weight.weights(c)
+    assert set(t) == {ann.pubkey, bob.pubkey}
+    a, b = t[ann.pubkey], t[bob.pubkey]
+    rank = round(100 * (0.8 * a + 0.2 * b) / (a + b))
+    assert 20 < rank < 80
+    assert weight.verdicts(c, t) == {
+        left["id"]: [["d", left["id"]], ["k", "pkg"], ["rank", str(rank)], ["comment_cnt", "5"]],
+        right["id"]: [["d", right["id"]], ["k", "pkg"], ["comment_cnt", "1"]]}
+
+
+def test_the_weights_and_verdicts_are_published_as_nip85_assertions_each_kept_only_when_changed(
         c, ann, bob, carl, monkeypatch):
     """Each key the seeds reach is given its rank by the weight key, NIP-85's assertion of a user
-    (kind 30382, d the key, rank 0 to 100), with that key's profile saying what it computes; each
-    kept again only when it changed, and a key ranked before that no seed reaches now ranked 0,
-    as it weighs nothing."""
-    left, now, by = {"id": "pkg:npm/left-pad"}, int(time.time()) - 100, Who("weight")
+    (kind 30382, d the key, rank 0 to 100), and each thing commented on its verdict (kind 30385,
+    verdicts), with that key's profile saying what it computes; each kept again only when it
+    changed, a key ranked before that no seed reaches now ranked 0, as it weighs nothing, and a
+    thing judged before with no comment in view now said to have none."""
+    left, right, now, by = {"id": "pkg:npm/left-pad"}, {"id": "pkg:npm/right-pad"}, \
+        int(time.time()) - 100, Who("weight")
     first = review(bob, left, "0.9", at=now)
     for e in (ann.sign(0, json.dumps({"nip05": "_@ann.dev"}), [], now), first,
               review(ann, left, "0.8", first, now + 1)):
         assert store.accept(c, e)[0], e
     nip05.keep(c, ann.pubkey, "ann.dev", True, now)
 
-    def published():
+    def published(kind):
         return {r["d"]: json.loads(r["tags"]) for r in c.execute(
-            "select d, tags from events where kind = 30382 and pubkey = ? and superseded_by is"
-            " null", (by.pubkey,))}
-    ranks = weight.ranks(weight.weights(c))
-    assert weight.publish(c, by.secret, now + 10) == (2, 3)
-    assert published() == {k: [["d", k], ["rank", str(r)]] for k, r in ranks.items()}
+            "select d, tags from events where kind = ? and pubkey = ? and superseded_by is"
+            " null", (kind, by.pubkey))}
+    t = weight.weights(c)
+    ranks = weight.ranks(t)
+    assert weight.publish(c, by.secret, now + 10) == (2, 1, 4)
+    assert published(30382) == {k: [["d", k], ["rank", str(r)]] for k, r in ranks.items()}
+    assert published(30385) == weight.verdicts(c, t) and len(published(30385)[left["id"]]) == 4
     said = store.current(c, 0, by.pubkey)
-    assert json.loads(said["content"]) == weight.PROFILE and "30382" in said["content"]
-    assert weight.publish(c, by.secret, now + 20) == (2, 0)  # nothing changed, nothing kept
+    assert json.loads(said["content"]) == weight.PROFILE
+    assert "30382" in said["content"] and "30385" in said["content"]
+    assert weight.publish(c, by.secret, now + 20) == (2, 1, 0)  # nothing changed, nothing kept
 
-    assert store.accept(c, review(carl, left, "1", first, now + 21))[0]  # unseeded: no change
-    assert weight.publish(c, by.secret, now + 30) == (2, 0)
+    assert store.accept(c, review(carl, left, "1", first, now + 21))[0]  # unseeded: a comment more
+    assert weight.publish(c, by.secret, now + 30) == (2, 1, 1)
+    assert published(30385)[left["id"]][3] == ["comment_cnt", "3"]
     c.execute("update nip05 set verified = 0")  # ann's domain no longer names it: no seed
-    assert weight.publish(c, by.secret, now + 40) == (0, 2)
-    assert published() == {k: [["d", k], ["rank", "0"]] for k in ranks}
-    assert weight.publish(c, by.secret, now + 50) == (0, 0)
+    assert weight.publish(c, by.secret, now + 40) == (0, 1, 3)
+    assert published(30382) == {k: [["d", k], ["rank", "0"]] for k in ranks}
+    assert published(30385) == {
+        left["id"]: [["d", left["id"]], ["k", "pkg"], ["comment_cnt", "3"]]}  # no rank: none weighs
+    assert weight.publish(c, by.secret, now + 50) == (0, 1, 0)
+    gone = review(carl, right, "1", at=now + 51)
+    assert store.accept(c, gone)[0] and weight.publish(c, by.secret, now + 60) == (0, 2, 1)
+    assert store.accept(c, carl.sign(5, "", [["e", gone["id"]]], now + 61))[0]
+    assert weight.publish(c, by.secret, now + 70) == (0, 1, 1)
+    assert published(30385)[right["id"]] == [["d", right["id"]], ["k", "pkg"], ["comment_cnt", "0"]]
     monkeypatch.setitem(weight.PROFILE, "about", "computed otherwise")
-    assert weight.publish(c, by.secret, now + 60) == (0, 1)
+    assert weight.publish(c, by.secret, now + 80) == (0, 1, 1)
     assert json.loads(store.current(c, 0, by.pubkey)["content"])["about"] == "computed otherwise"

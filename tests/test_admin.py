@@ -200,9 +200,11 @@ def test_weigh_publishes_the_weights_by_the_weight_key_which_it_never_makes(inde
     assert not keyfile.exists()
     monkeypatch.setenv("VOUCH_KEY_WEIGHT", "0x" + "11" * 32)
     assert admin.main(["weigh"]) == 0
-    assert capsys.readouterr().out == "Weighed 0 keys the seeds reach: 1 event kept\n"
+    assert capsys.readouterr().out == (
+        "Weighed 0 keys the seeds reach and judged 0 things: 1 event kept\n")
     assert admin.main(["weigh"]) == 0  # its profile kept already, no rank changed
-    assert capsys.readouterr().out == "Weighed 0 keys the seeds reach: 0 events kept\n"
+    assert capsys.readouterr().out == (
+        "Weighed 0 keys the seeds reach and judged 0 things: 0 events kept\n")
 
 
 def test_vouch_serves_this_box_on_its_port_and_answers_says_so(tmp_path, monkeypatch):

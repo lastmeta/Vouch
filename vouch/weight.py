@@ -1,8 +1,8 @@
 """A reviewer's weight: EigenTrust (Kamvar, Schlosser and Garcia-Molina, WWW 2003) over the reviews
 each key ran again (used.held_by), mixed with a seed of the keys whose proof cost something, so a
 key no seed reaches weighs nothing: a symmetric reputation cannot be sybilproof (Cheng and
-Friedman, 2005). From the store as it stands, no model; published as NIP-85's assertions by a
-key kept for it (publish)."""
+Friedman, 2005); and a thing's verdict, its ratings averaged by that weight (verdicts). From the
+store as it stands, no model; published as NIP-85's assertions by a key kept for it (publish)."""
 import json
 import time
 
@@ -13,12 +13,16 @@ A = 0.15  # the seed's share of each step, a in the paper, which leaves it a con
 TOL, STEPS = 1e-6, 100  # converged when the trust moved by less than TOL a key, L1, else after
 # STEPS: networkx's pagerank's defaults
 USER = 30382  # NIP-85's assertion of a user: d its key, rank its weight, 0 to 100
+THING = 30385  # NIP-85's assertion of a NIP-73 id: d the id, k its kind, rank its verdict, 0 to
+# 100, comment_cnt; one key for both, as NIP-85's own example lists one key for several kinds
 PROFILE = {  # the weight key's profile (kind 0): who controls it and what it computes (NIP-85)
     "name": "Vouch's weight",
     "about": "A reviewer's weight on Vouch, as NIP-85's kind 30382 rank, 0 to 100: EigenTrust"
              " over the reviews each key ran again, held less not held, seeded by the keys whose"
              " proof cost something (a domain's own by NIP-05, a key that paid another builder),"
-             " so a key no seed reaches weighs nothing. From the events each day, no model.",
+             " so a key no seed reaches weighs nothing. And a thing's verdict, as kind 30385's"
+             " rank by its NIP-73 id: each key's newest rating of it averaged by that weight, none"
+             " till a weighed key rates it. From the events each day, no model.",
     "website": cli.PUBLIC}
 
 
@@ -83,28 +87,62 @@ def ranks(t):
     return {k: round(100 * v / most) for k, v in t.items()}
 
 
-def published(c, by):
-    """{key: rank} of each key's current assertion by the weight key by, its rank as written."""
-    return {r["d"]: nostr.tag(store.event(r), "rank") for r in c.execute(
-        "select * from events indexed by events_current where kind = ? and pubkey = ? and"
-        " d is not null and superseded_by is null and hidden_by is null", (USER, by))}
+def verdicts(c, t):
+    """{id: its tags} of each thing commented on by its NIP-73 id (NIP-22's I) in view, its
+    verdict as NIP-85's assertion: k its kind (its newest comment's K), rank, 0 to 100, its
+    ratings averaged by their keys' weight t, each key's newest rated review of it, one run again
+    too, where a key t weighs rated it, and comment_cnt its comments. A thing whose id is longer
+    than an address's d holds (nostr.NAMED) has none."""
+    said, kinds, rated = {}, {}, {}
+    for e in map(store.event, c.execute(
+            "select * from events where id in (select event from tags where name = 'I') and"
+            " +kind = ? and hidden_by is null order by created_at, id", (store.COMMENT,))):
+        if len((at := nostr.tag(e, "I")).encode()) > nostr.NAMED:
+            continue
+        said[at] = said.get(at, 0) + 1
+        kinds[at] = nostr.tag(e, "K") or kinds.get(at)
+        if (r := used.rated(e)) is not None:
+            rated.setdefault(at, {})[e["pubkey"]] = float(r)
+    out = {}
+    for at, n in said.items():
+        w = {k: (t[k], r) for k, r in rated.get(at, {}).items() if t.get(k)}
+        rank = round(100 * sum(a * r for a, r in w.values()) / sum(a for a, _ in w.values())) \
+            if w else None
+        out[at] = [["d", at], *([["k", kinds[at]]] if kinds[at] else []),
+                   *([["rank", str(rank)]] if w else []), ["comment_cnt", str(n)]]
+    return out
+
+
+def published(c, by, kind):
+    """{d: its tags} of each current assertion of kind by the service key by, as written."""
+    return {r["d"]: json.loads(r["tags"]) for r in c.execute(
+        "select d, tags from events indexed by events_current where kind = ? and pubkey = ? and"
+        " d is not null and superseded_by is null and hidden_by is null", (kind, by))}
 
 
 def publish(c, secret, now=None):
-    """(reached, kept): each key the seeds reach given its rank by the weight key (secret), as
-    NIP-85's assertion of a user, and each it ranked before that none reaches now ranked 0, as it
-    weighs nothing; each kept only when its rank changed, as NIP-85 asks, with the key's profile
-    (PROFILE) when its words did; all at now, committed together."""
+    """(reached, judged, kept): each key the seeds reach given its rank by the weight key
+    (secret), as NIP-85's assertion of a user, and each it ranked before that none reaches now
+    ranked 0, as it weighs nothing; each thing commented on its verdict (verdicts), and each
+    judged before with no comment in view now said to have none; each kept only when it changed,
+    as NIP-85 asks, with the key's profile (PROFILE) when its words did; all at now, committed
+    together."""
     now = int(time.time()) if now is None else now
-    by, ranked = nostr.pubkey(secret), ranks(weights(c))
-    was = published(c, by)
-    made = [nostr.sign(secret, USER, "", [["d", k], ["rank", str(r)]], now)
-            for k, r in sorted({**dict.fromkeys(was, 0), **ranked}.items()) if was.get(k) != str(r)]
+    by, t = nostr.pubkey(secret), weights(c)
+    ranked, judged = ranks(t), verdicts(c, t)
+    made = []
+    for kind, said, gone in (
+            (USER, {k: [["d", k], ["rank", str(r)]] for k, r in ranked.items()}, ["rank", "0"]),
+            (THING, judged, ["comment_cnt", "0"])):
+        was = published(c, by, kind)
+        none = {d: [*(x for x in tags if x[0] in ("d", "k")), gone] for d, tags in was.items()}
+        made += [nostr.sign(secret, kind, "", tags, now)
+                 for d, tags in sorted({**none, **said}.items()) if was.get(d) != tags]
     profile = json.dumps(PROFILE, ensure_ascii=False)
-    if not (said := store.current(c, 0, by)) or said["content"] != profile:
+    if not (current := store.current(c, 0, by)) or current["content"] != profile:
         made.insert(0, nostr.sign(secret, 0, profile, [], now))
     for e in made:
         ok, why, _ = store.accept(c, e)
         assert ok, why
     c.commit()
-    return len(ranked), len(made)
+    return len(ranked), len(judged), len(made)
