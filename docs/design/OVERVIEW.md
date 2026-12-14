@@ -132,8 +132,8 @@ normalized as NIP-54 says. Content is Djot, as NIP-54 sets.
   vouch.admin gather`), each answer kept whole, each server's listing derived from it with the
   NIP-73 ids it names (its remotes' URLs, its packages' purls, its repository and its site), so a
   thing is known by what its builder said of it before anyone reviews it. It is read each day,
-  whole the first time, then what changed (services.sh's vouch-gather, compose's gather); a
-  thing's page and an ask showing them are planned.
+  whole the first time, then what changed (services.sh's vouch-gather, compose's gather). A
+  thing's page says each listing naming it (Use reports); an ask showing them is planned.
 
 ## Asking
 
@@ -228,8 +228,11 @@ relay, so no one's word.
   lives with no topic written first, its root an `I` tag of its NIP-73 id: a URL as RFC 3986
   normalizes it (`K` web) or a package's purl (`K` pkg), `nostr.external`. One on a thing names
   no builder, so nothing proves its payment. A thing's page (`thing`, `vouch show <URL or purl>`)
-  holds its reports newest first and each topic whose shown version names it by an `i` tag of
-  the same id, its `k` beside it (`vouch topic write --thing`).
+  holds its reports newest first, each topic whose shown version names it by an `i` tag of
+  the same id, its `k` beside it (`vouch topic write --thing`), and where it is listed: what
+  each listing naming it says, as last read, those naming it first first (a server's remote
+  before its site), then the newest changed, at most 10 (`kb.LISTINGS`, as one repository is
+  named by thousands of the registry's), `listed_count` when more.
 - **Against the builder's addresses.** A topic's builders are the identities whose domain is
   proven and that have a current version of it in view whose URLs are all on it (Identities). The
   addresses they name are the ones a payment is proved against: at most 16 of a version, of at

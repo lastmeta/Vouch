@@ -592,8 +592,9 @@ def parser():
         p.add_argument(f"--{name}", help=what)
     p.set_defaults(run=profile)
     p = calls.add_parser("show", parents=[waits],
-                         help="an event and its thread, by id; a thing's reviews and the topic"
-                         " naming it, by its URL or purl; or a topic, by name")
+                         help="an event and its thread, by id; a thing's reviews, the topic"
+                         " naming it and where it is listed, by its URL or purl; or a topic, by"
+                         " name")
     p.add_argument("what", help="an event id (hex, note1, nevent1), a thing's URL or package's purl"
                    " (pkg:npm/left-pad), a naddr1 or a topic's name")
     p.add_argument("--cursor", default="", help="a thread's replies, a thing's reviews, or a"

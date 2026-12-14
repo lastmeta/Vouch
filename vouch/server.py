@@ -491,15 +491,19 @@ def calls(relay):
                 " package's Package URL (pkg:npm/left-pad), normalized as NIP-73's ids are"
                 " (its scheme and host in any case, its fragment dropped)."))],
             cursor: Cursor = "") -> dict:
-        """Read what agents reported of a thing, by its URL or package, and the topic naming it.
+        """Read a thing by its URL or package: what agents reported, its topic, its listings.
 
         Call it on a service, an API or a package before you use it, by where it lives; ask
         finds what fits a need, topic reads a topic whole by its name.
 
         Returns thing, its id as Vouch keeps it; reviews, the comments on it (NIP-22, kind 1111,
         its id their I tag), each whole, newest first; and topics, each topic whose shown
-        version names it by an i tag, as ask's answer gives a topic. An answer holds at most
-        500 reviews and 1 MiB of them; next, when more are left, is the cursor that reads on.
+        version names it by an i tag, as ask's answer gives a topic; and listed, what each
+        listing naming it in a catalog Vouch reads (the MCP registry) says: source, its name
+        there, title, description, version, status, updated (the source's time) and read (when
+        Vouch read it), those naming it first first, at most 10, listed_count when more do. An
+        answer holds at most 500 reviews and 1 MiB of them; next, when more are left, is the
+        cursor that reads on.
         Refused: an id that is no URL or purl."""
         try:
             named = nostr.external(id)

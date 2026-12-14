@@ -6,7 +6,7 @@ import sqlite3
 
 import pytest
 
-from vouch import db, kb, ledger, nostr, store
+from vouch import db, gather, kb, ledger, nostr, store
 from vouch.relay import MAX_MESSAGE
 from conftest import VOUCH, Who, stored
 
@@ -1299,7 +1299,51 @@ def test_a_things_page_holds_its_reviews_newest_first_and_each_topic_whose_shown
         plan = " ".join(r["detail"] for r in c.execute(f"explain query plan {sql}"))
         assert "events_kind" not in plan and ("from tags" not in sql or "tags_value" in plan), plan
     empty = kb.thing(c, "https://nothing.example/")
-    assert empty == {"thing": "https://nothing.example/", "reviews": [], "topics": []}
+    assert empty == {"thing": "https://nothing.example/", "reviews": [], "topics": [], "listed": []}
+
+
+def server(name, updated, version="1.0.0", **said):
+    """A server as the MCP registry lists it (gather.py)."""
+    return {"server": {"name": name, "version": version, **said}, "_meta": {gather.OFFICIAL: {
+        "status": "active", "updatedAt": updated}}}
+
+
+def test_a_things_page_says_each_listing_naming_it_those_naming_it_first_first_newest_first(
+        monkeypatch):
+    """A thing's page says where it is listed (kb.thing's listed): each listing a source gave
+    naming its NIP-73 id (gather.py), as its newest read said it, when that read was; those
+    naming it first (a server's remote before its site) first, then the newest changed. At most
+    kb.LISTINGS, and listed_count when more name it, so a repository a bulk filler names in
+    thousands of listings is a page an agent reads; found by the listings' keys alone."""
+    at = "https://api.elevenlabs.io/v1/text-to-speech"
+    serves = {"remotes": [{"type": "streamable-http", "url": at}]}
+    old, new = server("io.old/tts", "2026-01-01T00:00:00Z", **serves), server(
+        "io.new/tts", "2026-06-01T00:00:00Z", title="TTS", description="Voices.", **serves)
+    site = server("io.site/voices", "2026-12-01T00:00:00Z", websiteUrl=at,
+                  remotes=[{"type": "sse", "url": "https://voices.example/mcp"}])
+    other = server("io.other/x", "2026-12-01T00:00:00Z", websiteUrl="https://other.example/")
+    c = stored([])
+    gather.keep(c, "https://registry.example/1", json.dumps({"servers": [old, site, other]}), T)
+    gather.keep(c, "https://registry.example/2", json.dumps({"servers": [
+        new, server("io.old/tts", "2026-02-01T00:00:00Z", "1.1.0", **serves)]}), T + 5)
+    said = {"source": gather.REGISTRY, "status": "active"}
+    shown = [{**said, "name": "io.new/tts", "title": "TTS", "description": "Voices.",
+              "version": "1.0.0", "updated": "2026-06-01T00:00:00Z", "read": T + 5},
+             {**said, "name": "io.old/tts", "title": None, "description": None,
+              "version": "1.1.0", "updated": "2026-02-01T00:00:00Z", "read": T + 5},
+             {**said, "name": "io.site/voices", "title": None, "description": None,
+              "version": "1.0.0", "updated": "2026-12-01T00:00:00Z", "read": T}]
+    reads = []
+    c.set_trace_callback(reads.append)
+    assert kb.thing(c, at)["listed"] == shown and "listed_count" not in kb.thing(c, at)
+    c.set_trace_callback(None)
+    monkeypatch.setattr(kb, "LISTINGS", 2)
+    page = kb.thing(c, at)
+    assert (page["listed"], page["listed_count"]) == (shown[:2], 3)
+    for sql in (s for s in reads if "listed" in s):
+        plan = [r["detail"] for r in c.execute(f"explain query plan {sql}")]
+        assert {"SEARCH l USING PRIMARY KEY (id=?)", "SEARCH s USING PRIMARY KEY (source=? AND"
+                " name=?)", "SEARCH g USING INTEGER PRIMARY KEY (rowid=?)"} <= set(plan), plan
 
 
 def test_who_follows_one_is_found_by_the_tags_index_not_a_walk_of_every_follow_list(ann, bob, carl):

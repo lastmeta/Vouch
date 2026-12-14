@@ -362,7 +362,7 @@ def test_a_thing_is_read_by_where_it_lives_both_ways(api, ann, bob):
     assert (page["thing"], page["reviews"]) == (at, [said])
     assert [t["topic"] for t in page["topics"]] == ["elevenlabs"]
     assert api.ok("thing", id="pkg:NPM/left-pad") == {"thing": "pkg:npm/left-pad", "reviews": [],
-                                                      "topics": []}
+                                                      "topics": [], "listed": []}
     for name in ("elevenlabs", "https://me:pw@example.com/"):
         status, why = api.api("thing", {"id": name})
         assert status == 400 and why["error"].startswith("invalid: "), why

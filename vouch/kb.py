@@ -25,6 +25,8 @@ FIELDS = {"title": 5.0, "content": 1.0}  # BM25F: a word in a topic's name, titl
 # five of one in its body
 COLUMNS = tuple(FIELDS)  # as the topics' index numbers them (db.py, topic_terms)
 MISSING = 10  # of the ask's words a topic lacks, those a card names, the first; missed counts all
+LISTINGS = 10  # listings a thing's page says at most, as an answer's topics: one repository a bulk
+# filler names is in thousands of the MCP registry's (3,599 on 12-14)
 
 
 ASK_REPORT = ("\n\nIf you use one of these, report it, so the next agent knows what happened: a NIP-22"
@@ -348,14 +350,25 @@ def thread(c, id, cursor="", most=math.inf):
 def thing(c, at, cursor="", most=math.inf):
     """A thing by its NIP-73 id (nostr.external): its reviews, the comments rooted on it, newest
     first, a page read as thread reads its replies (store.reviews), and next, the last one's id,
-    when more are left; and the topics whose shown version names it by an i tag, each its card
-    with what weighs it (behind), the most + first. One no one has reviewed or named is an empty
+    when more are left; the topics whose shown version names it by an i tag, each its card
+    with what weighs it (behind), the most + first; and where it is listed: each listing naming it
+    (gather.py), as its source's newest read said it and when that read was (read), those naming
+    it first first (a server's remote before its site), then the newest changed, at most LISTINGS
+    and listed_count when more name it. One no one has reviewed, named or listed is an empty
     page: a thing is wherever it is served, kept or not."""
     reviews, last, more = store.reviews(c, at, cursor, most)
     named = c.execute(
         "select e.id from tags t join events e on e.id = t.event join topics p on p.d = e.d and"
         " p.shown = e.id where t.name = 'i' and t.value = ? and e.kind = ? order by e.plus desc,"
         " e.d", (at, WIKI)).fetchall()
+    listed = [dict(r) for r in c.execute(
+        "select s.source, s.name, s.title, s.description, s.version, s.status, s.updated, g.at as"
+        " read, count(*) over () as count from listed l join listings s using (source, name) join"
+        " gathered g on g.seq = s.page where l.id = ? order by l.n, s.updated desc, s.source,"
+        " s.name limit ?", (at, LISTINGS))]
+    count = listed[0]["count"] if listed else 0
     return {"thing": at, "reviews": reviews,
             "topics": [behind(c, store.get(c, r["id"])) for r in named],
+            "listed": [{k: v for k, v in r.items() if k != "count"} for r in listed],
+            **({"listed_count": count} if count > len(listed) else {}),
             **({"next": last} if more else {})}
