@@ -195,7 +195,8 @@ def shown(c, kind, d):
     comment_cnt; created_at, when it was weighed; id, its event's; and rests_on, each review its
     rank averages (about, verdicts): each key's newest rated review of it dated by then, by a
     key the weight key ranks above 0 now (USER), its rating and that rank as weight, the most
-    weighed first; none, unread, where it has no rank. None till one is published."""
+    weighed first, those keys' reviews alone read whole, so another key's costs a seek of who
+    wrote it, not its words; none, unread, where it has no rank. None till one is published."""
     row = c.execute("select * from events indexed by events_current where kind = ? and pubkey = ?"
                     " and d = ? and superseded_by is null and hidden_by is null",
                     (kind, KEY, d)).fetchone()
@@ -218,18 +219,23 @@ def shown(c, kind, d):
             ",".join("?" * len(at))), [d, *at]
     else:
         where, values = "name = 'A' and value = ?", [d]
-    newest, topics = {}, {}
+    by = {}  # each comment's id by who wrote it, read of its row's head alone, before its words
+    for id, pubkey in c.execute(
+            f"select id, pubkey from events where id in (select event from tags where {where})"
+            " and +kind = ? and created_at <= ?", (*values, store.COMMENT, e["created_at"])):
+        by.setdefault(pubkey, []).append(id)
+    weighed = {r["d"]: int(dict(json.loads(r["tags"])).get("rank", 0)) for r in c.execute(
+        "select d, tags from events indexed by events_current where kind = ? and pubkey = ? and"
+        " d in (select value from json_each(?)) and superseded_by is null and hidden_by is null",
+        (USER, KEY, json.dumps(list(by))))}
+    newest, topics = {}, {}  # of the weighed keys' alone: a free key's words are never read
     for r in map(store.event, c.execute(
-            f"select * from events where id in (select event from tags where {where}) and +kind"
-            " = ? and hidden_by is null and created_at <= ? order by created_at, id",
-            (*values, store.COMMENT, e["created_at"]))):
+            "select * from events where id in (select value from json_each(?)) and hidden_by is"
+            " null order by created_at, id",
+            (json.dumps([id for k in by if weighed.get(k) for id in by[k]]),))):
         if (rating := used.rated(r)) is not None and (kind, d) in [
                 x[:2] for x in about(c, r, topics)]:
             newest[r["pubkey"]] = (r["id"], rating)
-    weighed = {r["d"]: int(dict(json.loads(r["tags"])).get("rank", 0)) for r in c.execute(
-        "select d, tags from events indexed by events_current where kind = ? and pubkey = ? and"
-        " d in (%s) and superseded_by is null and hidden_by is null" % ",".join("?" * len(newest)),
-        (USER, KEY, *newest))} if newest else {}  # SQLite plans no in () by an index
     return {**out, "rests_on": sorted(
         ({"review": id, "pubkey": k, "rating": rating, "weight": weighed[k]}
          for k, (id, rating) in newest.items() if weighed.get(k)), key=lambda r: -r["weight"])}

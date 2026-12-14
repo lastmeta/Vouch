@@ -228,6 +228,35 @@ def test_a_things_page_and_a_topics_read_say_its_verdict_as_published_and_the_re
     assert "<dt>Verdict</dt><dd>none yet: no weighed review of 1 comment, weighed" in page
 
 
+def test_a_ranked_verdict_reads_whole_its_weighed_keys_reviews_alone(c, ann, bob, carl, dave,
+                                                                     monkeypatch):
+    """What a ranked verdict rests on is read of the reviews by keys the weight key ranks above
+    0 alone: a free key's review of the thing, or of a topic naming it, costs it a seek of who
+    wrote it, never a read of its words, however many such keys wrote however much. A weighed
+    key's hidden review rests on nothing, its newest in view does."""
+    left, now, by = "pkg:npm/left-pad", int(time.time()) - 100, Who("weight")
+    monkeypatch.setattr(weight, "KEY", by.pubkey)
+    pad = ann.topic("left-pad", "Pads a string.", at=now - 10, more=[["i", left], ["k", "pkg"]])
+    first = review(bob, pad, "0.9", at=now)
+    held = review(ann, pad, "0.8", first, now + 1)
+    hid = review(bob, {"id": left}, "0.1", at=now + 2)
+    free = [review(carl, {"id": left}, "0", at=now + 3, text="x" * 100_000),
+            review(dave, pad, "1", at=now + 4, text="y" * 100_000)]
+    for e in (ann.sign(0, json.dumps({"nip05": "_@ann.dev"}), [], now), pad, first, held, hid,
+              *free, bob.sign(5, "", [["e", hid["id"]]], now + 5)):
+        assert store.accept(c, e)[0], e
+    nip05.keep(c, ann.pubkey, "ann.dev", True, now)
+    weight.publish(c, by.secret, now + 10)
+    assert weight.ranks(weight.weights(c)) == {ann.pubkey: 100, bob.pubkey: 85}
+    whole = []
+    event = store.event
+    monkeypatch.setattr(store, "event", lambda row: whole.append(row["id"]) or event(row))
+    assert weight.shown(c, weight.THING, left)["rests_on"] == [
+        {"review": held["id"], "pubkey": ann.pubkey, "rating": "0.8", "weight": 100},
+        {"review": first["id"], "pubkey": bob.pubkey, "rating": "0.9", "weight": 85}]
+    assert not {e["id"] for e in free} & set(whole), "a free key's review was read whole"
+
+
 def test_an_asks_answer_says_each_verdict_it_finds_with_its_most_weighed_reviews_words(
         c, ann, bob, carl, dave, monkeypatch):
     """An ask's answer says of each topic it names the verdicts its shown version says
