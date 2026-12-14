@@ -207,7 +207,7 @@ def main(argv=None):
     sub.add_parser("gather", help="what the MCP registry lists, read into the store: changed"
                    " since the last read; then what npm and PyPI say of each package version its"
                    " servers name, or a review names unlisted, not yet read; then x402's Bazaar,"
-                   " whole")
+                   " whole once a day")
     sub.add_parser("weigh", help="each reviewer's weight the seeds reach, and each thing's"
                    " verdict, as NIP-85's ranks by the weight key, VOUCH_KEY_WEIGHT, kept where"
                    " they changed")
@@ -231,9 +231,13 @@ def main(argv=None):
                 read, missing = gather.packages(c, gather.fetch)
                 print(f"npm and PyPI: {read} package version{'s' * (read != 1)} read, {missing}"
                       " not found", flush=True)
-                pages, resources = gather.bazaar(c, gather.fetch)
-            print(f"{gather.BAZAAR}: {pages} page{'s' * (pages != 1)} read, {resources}"
-                  f" resource{'s' * (resources != 1)} listed")
+                read = gather.bazaar(c, gather.fetch)
+            if read:
+                pages, resources = read
+                print(f"{gather.BAZAAR}: {pages} page{'s' * (pages != 1)} read, {resources}"
+                      f" resource{'s' * (resources != 1)} listed")
+            else:
+                print(f"{gather.BAZAAR}: read whole within a day, not read again")
         elif args.command == "weigh":
             print(weigh(path))
         elif args.command == "listing":

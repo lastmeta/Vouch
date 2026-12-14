@@ -8,9 +8,9 @@
 # starts it again within seconds when it dies, so every deploy (a restart) has a backup before it.
 # vouch-backup: a backup each day. vouch-gather: what the MCP registry lists read into the store at
 # its start, whole the first time, then each day what changed, and npm's and PyPI's word on its
-# packages, then x402's Bazaar whole (gather.py), then the reviewers' weights published by the weight key (weight.py,
-# VOUCH_KEY_WEIGHT in the key file). vouch-publish, where a
-# contract is named: the ledger as the last day ended, published to it by Vouch's key at its start
+# packages, then x402's Bazaar whole once a day (gather.py), then the reviewers' weights published
+# by the weight key (weight.py, VOUCH_KEY_WEIGHT in the key file). vouch-publish, where a contract
+# is named: the ledger as the last day ended, published to it by Vouch's key at its start
 # and 16 minutes after each UTC midnight (ledger.day_end's 15 and one to spare). Stop any with that
 # session alone: tmux kill-session -t vouch-web.
 cd "$(dirname "$0")" || exit 1

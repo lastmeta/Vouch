@@ -8,7 +8,7 @@ listing derived from it: what it says, the NIP-73 ids it names (ids) and, while 
 words in the listings' index an ask reads (index, kb.found). Then what npm and PyPI say of each
 package version those name, and of each package reviewed that none names, each read once
 (packages). And x402's Bazaar, Coinbase's list of the resources agents pay for by x402
-(bazaar): read whole each time, its API listing by offset alone, each resource kept whole where
+(bazaar): read whole once a day, its API listing by offset alone, each resource kept whole where
 more than the Bazaar's own stamps changed, its listing by its URL with its price and its calls and
 payers of 30 days. Run by `python -m vouch.admin gather`, never on an ask's path."""
 import gzip
@@ -45,6 +45,8 @@ SHELF = 1000  # resources a page: the API states no most, and answers 1,000 in a
 STAMPS = ("lastUpdated", "quality")  # what the Bazaar stamps on a resource as it is paid for,
 # not its builder's word: a resource is kept again only when the rest changed
 UNLISTED = "unlisted"  # a listing's status where the Bazaar's last whole read did not hold it
+DAY = 86400  # seconds from a whole read of the Bazaar's start in which a gather reads it not: each
+# ship starts gather again, and each read is 21 MB on a network with a monthly cap (12-14)
 
 
 def fetch(url):
@@ -343,8 +345,13 @@ def bazaar(c, fetch=fetch, now=None):
     """(pages, resources): x402's Bazaar read whole, by pages each at the offset the last ended
     at, each committed as read (resource). Its API lists by offset alone, by no time a resource
     changed, so each read is whole; after one, each listing it did not hold is UNLISTED, out of
-    the listings' index: the Bazaar lists what was paid for through Coinbase in 30 days."""
+    the listings' index: the Bazaar lists what was paid for through Coinbase in 30 days. None,
+    read not, within a DAY of when the last whole read began."""
     now = int(time.time()) if now is None else now
+    row = c.execute("select since from gather_read where source = ?", (BAZAAR,)).fetchone()
+    if row and now - datetime.strptime(row[0], TIME).replace(tzinfo=timezone.utc).timestamp() \
+            < DAY:
+        return None
     seen, pages, offset = set(), 0, 0
     while True:
         url = f"{RESOURCES}?{urlencode({'limit': SHELF, 'offset': offset})}"
@@ -364,5 +371,7 @@ def bazaar(c, fetch=fetch, now=None):
             c.execute("update listings set status = ? where source = ? and name = ?",
                       (UNLISTED, BAZAAR, name))
             unindex(c, BAZAAR, name)
+    c.execute("insert or replace into gather_read values (?, ?)",
+              (BAZAAR, datetime.fromtimestamp(now, timezone.utc).strftime(TIME)))
     c.commit()
     return pages, len(seen)

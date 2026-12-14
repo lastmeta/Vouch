@@ -281,6 +281,10 @@ def test_admin_gather_reads_the_registry_and_its_packages_into_the_store(tmp_pat
         "registry.modelcontextprotocol.io: 1 page read, 2 servers listed or changed\n"
         "npm and PyPI: 2 package versions read, 1 not found\n"
         "api.cdp.coinbase.com: 1 page read, 2 resources listed\n")
+    registry = Source(page([]))
+    assert admin.main(["gather"]) == 0
+    assert capsys.readouterr().out.endswith(
+        "api.cdp.coinbase.com: read whole within a day, not read again\n")
 
 
 def test_a_store_from_before_listed_kept_versions_has_them_read_from_its_pages(tmp_path):
@@ -532,12 +536,23 @@ def test_a_resource_the_bazaar_lists_no_more_is_said_unlisted_and_found_no_more(
     assert c.execute("select count(*) from gathered").fetchone()[0] == 2
 
 
-def test_a_bazaar_read_cut_short_unlists_nothing(c):
+def test_a_bazaar_read_cut_short_unlists_nothing_and_is_read_again_at_the_next_gather(c):
     gather.bazaar(c, Source(shelf([WEATHER, QUOTE])), now=T)
     with pytest.raises(OSError):
         gather.bazaar(c, Source(shelf([QUOTE], total=2), OSError("reset")), now=T + 86400)
     c.rollback()
     assert {r["status"] for r in listings(c).values()} == {"active"}
+    assert gather.bazaar(c, Source(shelf([WEATHER, QUOTE])), now=T + 86400 + 60) == (1, 2)
+
+
+def test_a_gather_within_a_day_of_the_bazaars_last_whole_read_reads_it_not(c):
+    """Each read is 21 MB on a network with a monthly cap, and each ship starts gather again:
+    the Bazaar is read whole once a day, a day on from when the last whole read began."""
+    gather.bazaar(c, Source(shelf([WEATHER])), now=T)
+    source = Source(shelf([WEATHER, QUOTE]))
+    assert gather.bazaar(c, source, now=T + 86400 - 1) is None
+    assert source.asked == [] and QUOTE["resource"] not in listings(c)
+    assert gather.bazaar(c, source, now=T + 86400) == (1, 2)
 
 
 def test_an_ask_names_a_paid_listing_by_its_price_and_payers_one_a_host(c):
@@ -563,7 +578,6 @@ def test_an_ask_names_a_paid_listing_by_its_price_and_payers_one_a_host(c):
     assert "price" not in kb.found(c, "air conditioner prices")[0]
 
 
-
 def test_a_paid_listing_says_one_payer_and_one_call_so_and_no_count_it_lacks():
     """Coinbase's counts said as many as they are, and of a resource whose quality lacks one,
     what it has (gather.counted's None), never "None payers"."""
@@ -574,6 +588,7 @@ def test_a_paid_listing_says_one_payer_and_one_call_so_and_no_count_it_lacks():
         " call in 30 days, by Coinbase's count\n" in said(payers=1, calls=1)
     assert "; 4 calls in 30 days, by Coinbase's count\n" in said(calls=4)
     assert "\nPaid by x402, a call: 1 of USD Coin's smallest unit on eip155:8453\n" in said()
+
 
 def test_a_store_from_before_listings_said_a_price_has_the_columns_at_its_start(tmp_path):
     path = tmp_path / "events.db"

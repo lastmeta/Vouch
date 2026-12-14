@@ -194,7 +194,8 @@ normalized as NIP-54 says. Content is Djot, as NIP-54 sets.
   names no version), each version once, its answer kept whole and its listing derived:
   description, version, deprecated or yanked, or not found (`gather.packages`). Then x402's
   Bazaar, Coinbase's list of what agents pay for by x402 (`gather.bazaar`): its API lists by
-  offset alone, so it is read whole each day, 21 MB as gzip (12-14); a resource is kept whole
+  offset alone, so it is read whole once a day, 21 MB as gzip (12-14), a gather within a day of
+  the last whole read's start (each ship starts one) reading it not; a resource is kept whole
   where more than the Bazaar's own stamps (when it was last paid for, its counts) changed, and
   listed by its URL with its price and its calls and payers of 30 days as Coinbase counts them,
   said as its count and ranked by none (one resource's 10,434 calls came from 10,432 payers); one

@@ -345,9 +345,9 @@ create table if not exists review_totals (  -- one row: the reviews indexed and 
     content integer not null
 );
 insert into review_totals select 0, 0, 0 where not exists (select 1 from review_totals);
-create table if not exists gather_read (  -- each source's next read: what changed since this, as
-    source text primary key,              -- its API writes a time
-    since text not null
+create table if not exists gather_read (  -- each source's next read: the registry's what changed
+    source text primary key,              -- since this as its API writes a time, the Bazaar's a
+    since text not null                   -- day on from this, when its last whole read began
 );
 """
 
