@@ -79,7 +79,7 @@ def read_topic(c, name):
 def topic_html(base, found):
     """A topic's page (read_topic's answer) as HTML at base."""
     d, e, line = found["topic"], found["event"], found["line"]
-    by = kb.by_text(line).strip()
+    by, behind = kb.by_text(line), kb.behind_text(line)
     items = []
     for c in found["comments"]:
         proof = c["proof"]
@@ -94,7 +94,7 @@ def topic_html(base, found):
             f"<dt>Topic</dt><dd>{esc(d)}</dd>"
             f"<dt>Shown version</dt><dd>{esc(e['id'])}, dated {day(e['created_at'])}, by "
             f"{esc(nostr.npub(e['pubkey']))}{', ' + esc(by) if by else ''}</dd>"
-            f"<dt>Weighed</dt><dd>{esc(kb.behind_text(line))}</dd>"
+            f"{'<dt>Weighed</dt><dd>' + esc(behind) + '</dd>' if behind else ''}"
             f"{''.join(verdict(v) for v in found['verdicts'])}"
             f"<dt>Use</dt><dd>{esc(kb.used_text(line))}</dd>"
             f"{'<dt>Trial</dt><dd>' + esc(kb.trial_text(line).strip()) + '</dd>' if line['trials'] else ''}"

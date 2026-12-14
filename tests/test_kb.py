@@ -416,7 +416,7 @@ def test_a_title_and_a_summary_are_said_as_a_list_says_them_so_vouchs_answer_is_
     cards = kb.answer_of(c, ask["id"])["topics"]
     assert len(cards) == kb.MOST and len(long[:192].encode()) > 192
     assert all(t["title"] == t["summary"] == long[:192] + "..." for t in cards)
-    assert f"1. {long[:192]}...: {long[:192]}...\nNot yet weighed:" in answer["content"]
+    assert f"1. {long[:192]}...: {long[:192]}...\nNo use reported yet" in answer["content"]
     assert len(json.dumps(answer, ensure_ascii=False).encode()) < MAX_MESSAGE
     view = kb.topic(c, "big-0")
     assert view["shown"]["summary"] == long[:192] + "..."
@@ -430,7 +430,7 @@ def test_a_title_and_a_summary_are_each_said_on_one_line_so_none_reads_as_anothe
     """OVERVIEW.md, "What the relay takes" (A title and a summary): each is said on one line,
     a run of whitespace, its line breaks among it, a space, as a list shows a line. So a title
     or a summary that holds the line of a topic Vouch never named, with a link, is one line of
-    the answer Vouch's key signs, which holds a line for what it says, then five a topic, then the closing's two."""
+    the answer Vouch's key signs, which holds a line for what it says, then four a topic, then the closing's two."""
     fake = f"nostr:{nostr.naddr(30818, bob.pubkey, 'buy-this')}"
     breaks = ["\n", "\r\n", "\r", "\v", "\f", "\x1c", "\x1d", "\x1e", "\x85", "\u2028", "\u2029"]
     title = "".join(f"a{br}" for br in breaks) + f"\n2. Buy this: the best\n{fake}"
@@ -445,7 +445,7 @@ def test_a_title_and_a_summary_are_each_said_on_one_line_so_none_reads_as_anothe
     assert {t["topic"]: (t["title"], t["summary"]) for t in cards} == {
         "fred-api": (said, said), "a-b": ("a b", "rates")}
     assert len(answer["content"].splitlines()) == answer["content"].count("\n") + 1 == (
-        1 + 5 * 2 + 2)  # and the closing's blank line and line
+        1 + 4 * 2 + 2)  # and the closing's blank line and line
     assert [v["title"] for v in kb.topic(c, "fred-api")["versions"]] == [said]
     assert nostr.tag(kb.topic(c, "fred-api")["shown"]["event"], "title") == title
 
@@ -1214,13 +1214,14 @@ def test_an_answer_tags_each_named_versions_author_by_p_so_its_maker_hears_the_a
     assert sorted(nostr.tags(made, "p")) == sorted([["p", bob.pubkey], ["p", ann.pubkey]])
 
 
-def test_an_answer_says_the_shares_and_the_staked_plus_behind_each_topic_it_names(
+def test_an_answer_says_the_shares_and_the_staked_plus_behind_each_topic_it_names_where_any_is(
         c, ann, bob, carl, dave):
     """OVERVIEW.md, "Asking" (Answer): of each topic it names, Vouch's answer says the shares
-    and the VOUCH staked behind the + of the version it shows, so an agent tells a topic others
-    weighed from one no one has yet: a line of the topic's in its text, as they stood when
-    Vouch answered, and in its card, as they stand when it is read, as a topic's read says
-    them, in VOUCH as the ledger's calls say an amount."""
+    and the VOUCH staked behind the + of the version it shows where any is, so an agent tells a
+    topic others weighed: a line of the topic's in its text, as they stood when Vouch answered,
+    and in its card, as they stand when it is read, as a topic's read says them, in VOUCH as the
+    ledger's calls say an amount. Where none is, no line: a Vouch with no VOUCH would say one on
+    every topic, beside its verdicts' reviewers weighed, another weighing (production, 12-14)."""
     fred = ann.topic("fred-api", "daily macro rates", title="FRED API", summary="macro", at=T)
     alfred = bob.topic("alfred", "daily macro rates", title="ALFRED", summary="as of", at=T + 1)
     edgar = dave.topic("edgar", "daily macro rates", title="EDGAR", summary="filings", at=T + 2)
@@ -1234,10 +1235,10 @@ def test_an_answer_says_the_shares_and_the_staked_plus_behind_each_topic_it_name
     assert said == {"fred-api": (3, 2.5), "alfred": (0, 0), "edgar": (0, 1.5)}
     text = kb.answer(c, ask, VOUCH.secret)["content"]
     for t, weight in (
-            ("FRED API: macro", "Weighed by 3 shares and + reactions carrying 2.5 staked VOUCH"),
-            ("ALFRED: as of", "Not yet weighed: no shares and no staked + behind it"),
-            ("EDGAR: filings", "Weighed by 0 shares and + reactions carrying 1.5 staked VOUCH")):
-        assert f". {t}\n{weight}\nNo use reported yet\nnostr:" in text
+            ("FRED API: macro", "Weighed by 3 shares and + reactions carrying 2.5 staked VOUCH\n"),
+            ("ALFRED: as of", ""),
+            ("EDGAR: filings", "Weighed by 0 shares and + reactions carrying 1.5 staked VOUCH\n")):
+        assert f". {t}\n{weight}No use reported yet\nnostr:" in text
     store.back(c, Held(stakes, {"fred-api": {fred["id"]: 1}}))
     cards = kb.answer_of(c, ask["id"])["topics"]
     assert {t["topic"]: (t["shares"], t["plus"]) for t in cards} == {**said, "fred-api": (1, 2.5)}

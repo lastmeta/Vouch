@@ -302,7 +302,8 @@ def test_an_asks_answer_says_each_verdict_it_finds_with_its_most_weighed_reviews
     ask = dave.ask("pads a string left")
     assert store.accept(c, ask)[0]
     text = kb.answer(c, ask, VOUCH.secret)["content"]
-    assert (f"Not yet weighed: no shares and no staked + behind it\nVerdict on {left}:"
+    assert "Not yet weighed" not in text and "\n\nVerdict" not in text
+    assert (f"By ann.dev\nVerdict on {left}:"
             f" {said['rank']} of 100: 2 weighed reviews of 3 comments\nRated 0.8 by a reviewer"
             f' weighed 100 of 100: "{why}"\nRated 0.9 by a reviewer weighed 85 of 100: "Padded'
             ' 10k strings, none wrong."\n2 identities report using it') in text

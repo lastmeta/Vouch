@@ -61,8 +61,9 @@ def test_a_page_says_what_a_topic_shows_who_wrote_it_and_where_its_reports_stand
     for words in ("FRED API", "Macro series", "US macro series.", nostr.npub(ann.pubkey), shown["id"],
                   "1 identity reports using it",
                   "pulled CPI by month", "use report: a claim, it names no transaction",
-                  "Not yet weighed", "nostr:naddr1", f'href="{URL}/topics"'):
+                  "nostr:naddr1", f'href="{URL}/topics"'):
         assert words in html, words
+    assert "<dt>Weighed</dt>" not in html  # nothing behind it: no shares, no staked +
 
 
 def test_a_page_is_made_for_the_url_it_is_asked_at(api, ann):

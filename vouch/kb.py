@@ -348,7 +348,7 @@ def answer_text(topics, listed=(), reviewed=()):
     """Vouch's answer as it reads: a line for what it says, then of each topic, best first, a
     line with its title and summary, one with the ask's words it lacks where it lacks one
     (match's missing), one with who wrote it where a domain did (by_text), one
-    with what weighs it (behind_text), its verdicts' (verdict_lines), one with its use
+    with what weighs it where anything does (behind_text), its verdicts' (verdict_lines), one with its use
     (used_text) and its link; then the listed things found (found), a line saying them, and of
     each a line with its title, name and description, one with its reviews and its id and its
     verdicts'; then the things found by their reviews (by_reviews), a line saying them, and of
@@ -418,11 +418,12 @@ def topic_lines(topics):
              " other words if none fits."]
     for n, t in enumerate(topics, 1):
         missing = (f"Missing: {', '.join(t['missing'])}"
-                   f"{f' and {more} more' if (more := t['missed'] - len(t['missing'])) else ''}\n"
+                   f"{f' and {more} more' if (more := t['missed'] - len(t['missing'])) else ''}"
                    if t.get("missing") else "")
-        lines.append(f"\n{n}. {t['title']}: {t['summary']}\n{missing}{by_text(t)}{behind_text(t)}"
-                     f"{''.join(map(verdict_lines, t.get('verdicts', ())))}"
-                     f"\n{used_text(t)}{trial_text(t)}\nnostr:{t['naddr']}")
+        head = (f"\n{n}. {t['title']}: {t['summary']}", missing, by_text(t), behind_text(t))
+        lines.append("\n".join(filter(None, head))
+                     + "".join(map(verdict_lines, t.get("verdicts", ())))
+                     + f"\n{used_text(t)}{trial_text(t)}\nnostr:{t['naddr']}")
     return lines
 
 
@@ -431,14 +432,15 @@ def by_text(t):
     so an agent tells a builder's own word on its service: "By its builder, sec.gov"."""
     if "domain" not in t:
         return ""
-    return f"By {'its builder, ' * t['builder']}{t['domain']}\n"
+    return f"By {'its builder, ' * t['builder']}{t['domain']}"
 
 
 def behind_text(t):
     """What weighs a topic's version as its answer says it, so an agent tells one others
-    weighed, by a share or a staked +, from one no one has yet."""
+    weighed, by a share or a staked +; nothing where none does, or a Vouch with no VOUCH would
+    say so of every topic."""
     if not (t["shares"] or t["plus"]):
-        return "Not yet weighed: no shares and no staked + behind it"
+        return ""
     return (f"Weighed by {t['shares']} share{'s' * (t['shares'] != 1)} and + reactions carrying"
             f" {ledger.decimal(round(t['plus'] * ledger.UNIT))} staked VOUCH")
 
