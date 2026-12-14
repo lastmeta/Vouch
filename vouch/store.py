@@ -769,10 +769,11 @@ def follows(c, who):
 def followers(c, who, cursor):
     """(pubkeys, last, more): the identities whose follow list tags one by p, as their lists
     were dated, a page of MAX_LIMIT read on from the list cursor names (position): the last
-    list read, cursor when none was, and whether more are left."""
+    list read, cursor when none was, and whether more are left. Found by the tags' index, its
+    kind named +kind so SQLite walks no index of every follow list by date (reviews)."""
     rows = c.execute(
         "select id, pubkey from events where id in (select event from tags where name = 'p' and"
-        " value = ?) and kind = ? and superseded_by is null and hidden_by is null and"
+        " value = ?) and +kind = ? and superseded_by is null and hidden_by is null and"
         " (created_at, id) > (?, ?) order by created_at, id limit ?",
         (who, FOLLOWS, *position(c, cursor), MAX_LIMIT + 1)).fetchall()
     page = rows[:MAX_LIMIT]

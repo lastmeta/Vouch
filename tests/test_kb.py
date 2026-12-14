@@ -1300,3 +1300,18 @@ def test_a_things_page_holds_its_reviews_newest_first_and_each_topic_whose_shown
         assert "events_kind" not in plan and ("from tags" not in sql or "tags_value" in plan), plan
     empty = kb.thing(c, "https://nothing.example/")
     assert empty == {"thing": "https://nothing.example/", "reviews": [], "topics": []}
+
+
+def test_who_follows_one_is_found_by_the_tags_index_not_a_walk_of_every_follow_list(ann, bob, carl):
+    """store.followers: the current follow lists naming one by p, found by the tags' index
+    (db.py), its rows alone: never by the index of every follow list by date (events_kind),
+    which SQLite took with kind = 3, so a read grew with every list any identity ever signed."""
+    c = stored([ann.sign(3, "", [["p", bob.pubkey]], T), carl.sign(3, "", [["p", ann.pubkey]], T),
+                carl.sign(3, "", [["p", bob.pubkey]], T + 1)])
+    reads = []
+    c.set_trace_callback(reads.append)
+    assert store.followers(c, bob.pubkey, "")[0] == [ann.pubkey, carl.pubkey]
+    c.set_trace_callback(None)
+    (sql,) = [s for s in reads if "from tags" in s]
+    plan = " ".join(r["detail"] for r in c.execute(f"explain query plan {sql}"))
+    assert "events_kind" not in plan and "tags_value" in plan, plan
