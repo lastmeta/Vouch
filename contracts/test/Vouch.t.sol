@@ -19,6 +19,34 @@ library Tree {
     }
 }
 
+/// A stand-in for a contract that one day decides who is paid by rules of its own, not Vouch's
+/// key (prime 12-15 05:25): named publisher, it posts a one-leaf root owing itself in all what it
+/// pays, claims it and pays by its rule, here an even split. A real one's first root also carries
+/// the leaves its predecessor posted, as owed never falls and each claim is against the newest root.
+contract PayRules {
+    Vouch immutable v;
+    address[] to;
+    uint256 total;
+
+    constructor(Vouch v_, address[] memory to_) {
+        v = v_;
+        to = to_;
+    }
+
+    function accept() external {
+        v.acceptPublisher();
+    }
+
+    function payOut(uint256 more) external {
+        total += more;
+        v.publish(keccak256(bytes.concat(keccak256(abi.encode(address(this), total)))), total, v.minted(), v.burned());
+        v.claim(address(this), total, new bytes32[](0));
+        for (uint256 i; i < to.length; i++) {
+            v.transfer(to[i], more / to.length);
+        }
+    }
+}
+
 contract VouchTest is Test {
     uint256 constant V = 1e6; // a VOUCH in units
     uint256 constant USD = 1e6; // a dollar in the asset's units
@@ -338,6 +366,32 @@ contract VouchTest is Test {
         vm.expectRevert(Vouch.Unauthorized.selector);
         v.acceptPublisher();
         assertEq(v.publisher(), pub);
+    }
+
+    /// Who is paid can be decided by a contract's rules (prime 12-15 05:25): the publisher role
+    /// goes to any address that accepts it, a contract too, Vouch.sol unchanged.
+    function test_aContractCanDecideWhoIsPaid() public {
+        address[] memory to = new address[](2);
+        (to[0], to[1]) = (alice, bob);
+        PayRules rules = new PayRules(v, to);
+        vm.prank(pub);
+        v.namePublisher(address(rules));
+        rules.accept();
+        assertEq(v.publisher(), address(rules));
+
+        deposit(alice, 200 * V); // alice keeps 300 of her 500, 200 in the bank
+        rules.payOut(200 * V);
+        assertEq(v.balanceOf(alice), 400 * V);
+        assertEq(v.balanceOf(bob), 100 * V);
+        deposit(alice, 40 * V);
+        rules.payOut(40 * V); // the next root owes it 240 in all, 40 of it new
+        assertEq(v.balanceOf(alice), 380 * V);
+        assertEq(v.balanceOf(bob), 120 * V);
+        assertEq(v.balanceOf(address(v)), 0);
+
+        vm.prank(pub);
+        vm.expectRevert(Vouch.Unauthorized.selector);
+        v.publish(0, 0, 0, 0); // Vouch's key decides no longer
     }
 
     /// A buy sold straight back never pays more than it cost, whatever was burned before it.
