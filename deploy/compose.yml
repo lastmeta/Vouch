@@ -4,14 +4,24 @@
 # Bazaar read in
 # each day and the weights published; as services.sh does on the dev box. Its data in
 # /shared/vouch, the dev box's path, so the relay's config is the same: the events and their
-# backups. No contract is named, so its ledger is test VOUCH. Images are built on the box from
-# the commit's source (ship.sh), so this file names tags, not build contexts.
+# backups. Its ledger reads Vouch.sol on Base (x-chain), and publish posts its root, the contract's
+# one publisher. Images are built on the box from the commit's source (ship.sh), so this file names
+# tags, not build contexts.
 name: vouch
 
 # a log kept to 3 x 10 MB per service, rotated
 x-logging: &logging
   driver: json-file
   options: {max-size: 10m, max-file: "3"}
+
+# Vouch.sol on Base, which the ledger reads (chain.configured) as services.sh's reads Vouch's local
+# chain: deployed 12-15 by Vouch's key, its publisher, its source verified on Basescan and Sourcify;
+# PublicNode's RPC (chain.RPC) and the block it was deployed in. Its undo: web and publish without
+# it, the ledger test VOUCH again; a contract is never rolled back
+x-chain: &chain
+  VOUCH_CONTRACT: "0xc01477e251736755b17d5f3a3dd3c4a544ad7978"
+  VOUCH_RPC: https://base-rpc.publicnode.com
+  VOUCH_START_BLOCK: "70752466"
 
 x-web: &web
   image: vouch-web:${TAG:?set TAG}
@@ -44,6 +54,7 @@ services:
     <<: *web
     env_file: .env  # Vouch's key, VOUCH_KEY_VOUCH: without it the relay refuses to start
     environment:
+      <<: *chain
       VOUCH_HOST: 0.0.0.0  # no port published: the front reaches it as vouch-web
       # X-Forwarded-For believed from the front alone (server.settings): a call's address is the
       # rightmost not of it, the one Caddy adds, whatever a client or another app sent
@@ -76,6 +87,17 @@ services:
       VOUCH_KEY_WEIGHT: ${VOUCH_KEY_WEIGHT:-}
     command: sh -c "while true; do python -m vouch.admin gather; python -m vouch.admin weigh;
       sleep 86400; done"
+
+  publish:
+    <<: *web
+    # the ledger as the last UTC day ended posted to Vouch.sol by Vouch's key at its start and 16
+    # minutes after each UTC midnight (ledger.day_end's 15 and one to spare), as services.sh's
+    # vouch-publish; of .env's keys that one alone
+    environment:
+      <<: *chain
+      VOUCH_KEY_VOUCH: ${VOUCH_KEY_VOUCH:-}
+    command: sh -c "while true; do python -m vouch.admin publish;
+      sleep $$((86400 - ($$(date +%s) - 960) % 86400)); done"
 
 networks:
   front: {external: true}  # the box's, every app's, made by setup.sh

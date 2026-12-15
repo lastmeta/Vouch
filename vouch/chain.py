@@ -27,11 +27,12 @@ WAIT_S = 60  # the most a transaction waits for its receipt
 LOG_WINDOW = 2000  # blocks an eth_getLogs reads: coined's on PublicNode's Base RPC, which answered
 # 10,000 (coined deploy/central/RUNBOOK.md, "Going to Base mainnet"), where mainnet.base.org refuses
 # eth_getLogs
-CONFIRMATIONS = 5  # blocks behind the head a read stops, so no deposit read is reorganized away
+CONFIRMATIONS = 5  # blocks behind the head a read stops, so no deposit read is reorganized away:
+# coined's on Base, where PublicNode's reth refuses a range past its head rather than answer it short
 LOCAL = 31337  # anvil's chain id: Vouch's chain on this box (services.sh's vouch-chain), one node
 # that mines each transaction at once and never reorganizes, so its deposits are read to its head
 BASE = 8453  # Base's chain id: Vouch.sol's public chain, beside coined's USDC
-FRESH_S = 2  # Base's block time: a read within it of the last reads no blocks
+FRESH_S = 2  # a read within it of the last reads no blocks: Base's blocks come each 0.2 s (12-15)
 RPC = {LOCAL: "http://127.0.0.1:8547", BASE: "https://base-rpc.publicnode.com"}  # a chain's RPC,
 # VOUCH_RPC's default for the CLI's transactions; Base's PublicNode's, as LOG_WINDOW's
 

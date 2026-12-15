@@ -87,7 +87,8 @@ keeps no issues list.
 - Check: `.venv/bin/python -m vouch.admin check` (a REQ over WebSocket answered to its EOSE, a
   backup within a day, and where the relay reads Vouch.sol, its root the ledger at the last day's
   end, asked of the relay's `owed`) prints each problem on a line, nothing when all is well.
-- Production: `https://vouchindex.dev`, on Hetzner's `apps` box. Its deploy is `deploy/`, as Lit's
+- Production: `https://vouchindex.dev`, on Hetzner's `apps` box, its ledger reading Vouch.sol on Base
+  (`deploy/compose.yml`'s `x-chain`, its root posted by `publish`). Its deploy is `deploy/`, as Lit's
   (`deploy/RUNBOOK.md`): a commit shipped with `deploy/ship.sh`, which ends with
   `deploy/check-live.sh`.
 - Test: `.venv/bin/pytest -q`; no test or simulation calls a model, and the relay runs none. OVERVIEW.md says what is built and what is planned.

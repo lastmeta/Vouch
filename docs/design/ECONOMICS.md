@@ -2,7 +2,8 @@
 
 Up: [design](OVERVIEW.md). How the conversation and its verdicts get made and kept without us
 managing it. The money's moves are a ledger in code (`vouch/ledger.py`); its VOUCH is held by the
-contract it reads (below, live on Vouch's own local chain), or, where a relay names none, is **test
+contract it reads (below, live on Base for vouchindex.dev, `deploy/compose.yml`, and on Vouch's own
+local chain on the dev box), or, where a relay names none, is **test
 VOUCH** granted by Vouch's own key.
 
 ## The principle

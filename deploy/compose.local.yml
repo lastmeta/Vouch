@@ -22,3 +22,6 @@ services:
 
   gather:
     <<: *data
+
+  publish:  # Vouch.sol's one publisher is the box's: a trial's never starts
+    profiles: [box]

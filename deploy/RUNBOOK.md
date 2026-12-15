@@ -16,7 +16,10 @@ after every ship, HTTPS by Caddy.
 `python -m vouch.server`, uid 1000) as `vouch-web` on the box's network `front`, where the front's
 address is fixed so the relay believes the address it forwards and no other (`FORWARDED_ALLOW_IPS`,
 `server.settings`). `backup` makes a backup each day. Data is in `/shared/vouch`, the dev box's
-path, so the relay's config is the same as there: the events (`events.db`) and their backups. No contract is named, so the ledger is test VOUCH.
+path, so the relay's config is the same as there: the events (`events.db`) and their backups. The ledger reads Vouch.sol on Base, named once in
+`compose.yml` (`x-chain`), and `publish` posts its root each day, the contract's one publisher (a
+trial on this box never starts it: `compose.local.yml`). Its undo: `x-chain` and `publish` out,
+shipped; the ledger is test VOUCH again and the contract stays.
 
 ## The box
 
