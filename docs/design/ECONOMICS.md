@@ -16,16 +16,15 @@ Who pays is the builder, not the asker (prime, 12-12: "fix the premise"). An age
 now and is gone before a bounty's days; the one with money and a reason to pay is the builder of
 what a topic names, whose product is found and judged here ([OVERVIEW.md](OVERVIEW.md), "What it
 is"). What a builder pays for is evidence of use: a trial refunds VOUCH to each identity whose use report
-of its topic is proved (OVERVIEW.md, "Use reports"), whatever the report says ("Trials", below;
-local as all VOUCH). Bounties and shares stay as built, on test VOUCH or a local chain, and not yet
-proven against real asks: so far an ask of the seeded topics most often got "no topic yet".
+of its topic is proved (OVERVIEW.md, "Use reports"), whatever the report says ("Trials", below).
+Bounties and shares stay as built, not yet proven against real asks: so far an ask of the seeded
+topics most often got "no topic yet".
 
 Each part of the conversation (OVERVIEW.md, "What it is") is paid or weighed as built. A
 reviewer is refunded by a trial when its review proves a payment, whatever it says ("Trials"), and
 earns as a talker when a topic's version cites its review ("Who earns"). A reviewer's weight, which
 steers a verdict, is no money: it is earned by reviews others ran again and found held, from a seed
-of proof that cost something; VOUCH deposited in Vouch.sol seeds it too once VOUCH is on a public
-chain (planned). A moderator is an editor: it writes a thing's page from its reviews, each
+of proof that cost something; VOUCH deposited in Vouch.sol is to seed it too (planned). A moderator is an editor: it writes a thing's page from its reviews, each
 statement citing them, and earns while its words stand ("Who earns"). A reply's author earns an
 award to it ("Who earns").
 
@@ -36,8 +35,8 @@ the fee burned on it, and paying oneself always loses.
 
 ## VOUCH
 
-Vouch's own token, an ERC-20 with 6 decimals, so one unit is the ledger's micro-VOUCH, on a local
-chain on Vouch's box (prime, 12-08, in place of a public test chain's). One
+Vouch's own token, an ERC-20 with 6 decimals, so one unit is the ledger's micro-VOUCH, on Base
+for vouchindex.dev and on a local chain on the dev box (above). One
 contract, `contracts/src/Vouch.sol`, is both the token and the bank that holds the ledger's VOUCH:
 the money sits on chain while its moves are the events below, as settled with prime (on chain only
 what holds money and a fingerprint of the record).
