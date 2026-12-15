@@ -152,9 +152,10 @@ Its undo: `mcp-publisher status --status deleted dev.vouchindex/vouch <version>`
 The box keeps its newest 3 in `/shared/vouch/backups` (`VOUCH_KEEP`, compose.yml's backup), one
 each day and one before each deploy: each is a whole copy of a store `relay.GROWTH` lets grow 576 MB
 a day, so more would fill its disk before check-live's 80% can say so. Off the box, the vouch
-owner's daily CHECK pulls each new one into the dev box's `/shared/vouch-live/backups`, the history:
-the newest 30, the oldest going while they take more than 10 GB of its shared disk. It says when one
-went so, or the newest there is over 26 hours old:
+owner's daily CHECK pulls the newest, when newer, into the dev box's `/shared/vouch-live/backups`
+(the newest holds every event, so one between looks is not pulled), the history: the newest 7, the
+oldest going while they take more than 10 GB of its shared disk. It says when one went so, or the
+newest there is over 26 hours old:
 
     deploy/pull-backups.sh
 

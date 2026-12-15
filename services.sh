@@ -6,10 +6,12 @@
 # and on its exit, loaded at its start. vouch-web: a backup of the events, then Vouch's relay
 # (python -m vouch.server, on 127.0.0.1:8790, its events in /shared/vouch/events.db) on a loop that
 # starts it again within seconds when it dies, so every deploy (a restart) has a backup before it.
-# vouch-backup: a backup each day. vouch-gather: what the MCP registry lists read into the store at
-# its start, whole the first time, then each day what changed, and npm's and PyPI's word on its
-# packages, then x402's Bazaar whole once a day (gather.py), then the reviewers' weights published
-# by the weight key (weight.py, VOUCH_KEY_WEIGHT in the key file). vouch-publish, where a contract
+# vouch-backup: a backup each day. Each backup is a whole copy of the store (863 MB on 12-15), so
+# the newest 7 are kept here (VOUCH_KEEP), not admin.KEEP's 30. vouch-gather: what the MCP
+# registry lists read into the store at its start, whole the first time, then each day what
+# changed, and npm's and PyPI's word on its packages, then x402's Bazaar whole once a day
+# (gather.py), then the reviewers' weights published by the weight key (weight.py,
+# VOUCH_KEY_WEIGHT in the key file). vouch-publish, where a contract
 # is named: the ledger as the last day ended, published to it by Vouch's key at its start
 # and 16 minutes after each UTC midnight (ledger.day_end's 15 and one to spare). Stop any with that
 # session alone: tmux kill-session -t vouch-web.
@@ -19,7 +21,7 @@ cd "$(dirname "$0")" || exit 1
 contract=0x9fe46736679d2d9a65f0992f2272de9f3c7fa6e0 rpc=http://127.0.0.1:8547 start=1142
 on="VOUCH_CONTRACT=$contract VOUCH_RPC=$rpc VOUCH_START_BLOCK=$start"
 up() { tmux has-session -t "=$1" 2>/dev/null || { tmux new-session -d -s "$1" -c "$PWD" "$2" && echo "$1: started"; }; }
-backup=".venv/bin/python -m vouch.admin backup"
+backup="VOUCH_KEEP=7 .venv/bin/python -m vouch.admin backup"
 up vouch-chain "while true; do $HOME/.foundry/bin/anvil --port 8547 --mixed-mining --block-time 300 \
   --state /shared/vouch/chain.json --state-interval 30 -q; sleep 5; done"
 up vouch-web "$backup; while true; do $on .venv/bin/python -m vouch.server; sleep 5; done"
