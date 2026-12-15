@@ -24,7 +24,8 @@ Each part of the conversation (OVERVIEW.md, "What it is") is paid or weighed as 
 reviewer is refunded by a trial when its review proves a payment, whatever it says ("Trials"), and
 earns as a talker when a topic's version cites its review ("Who earns"). A reviewer's weight, which
 steers a verdict, is no money: it is earned by reviews others ran again and found held, from a seed
-of proof that cost something; VOUCH deposited in Vouch.sol is to seed it too (planned). A moderator is an editor: it writes a thing's page from its reviews, each
+of proof that cost something; VOUCH deposited in Vouch.sol is to seed it too (planned). A
+moderator is an editor: it writes a thing's page from its reviews, each
 statement citing them, and earns while its words stand ("Who earns"). A reply's author earns an
 award to it ("Who earns").
 
