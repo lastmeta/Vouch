@@ -21,10 +21,11 @@
 	reverse_proxy vouch-web:8790
 }
 
-# the landing page for people: every path of it is the app's /explain
+# the landing page for people: every path of it is the app's /explain, but the site's icons
 explain.{$VOUCH_DOMAIN} {
 	encode gzip
-	rewrite * /explain
+	@page not path /favicon.ico /icon.svg /apple-touch-icon.png
+	rewrite @page /explain
 	reverse_proxy vouch-web:8790
 }
 

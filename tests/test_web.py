@@ -218,3 +218,21 @@ def test_the_explain_page_shows_the_figures_it_reads(api, ann, bob):
     text = api.http.get("/explain").text
     for k in ("things", "reviews", "topics"):
         assert f"<b>{figures[k]:,}</b>" in text
+
+
+def test_each_page_names_vouchs_logo_as_its_icon_and_the_site_serves_it(api, ann):
+    """prime 12-16 05:48: the logo as the site's icon, the SVG, favicon.ico and iOS's home screen
+    icon, each page's head linking all three, its CSP letting the page load them from itself."""
+    for at, media, starts in (("/icon.svg", "image/svg+xml", b"<svg"),
+                              ("/favicon.ico", "image/x-icon", b"\x00\x00\x01\x00"),
+                              ("/apple-touch-icon.png", "image/png", b"\x89PNG")):
+        r = api.http.get(at)
+        assert (r.status_code, r.headers["content-type"].split(";")[0]) == (200, media)
+        assert r.content.startswith(starts) and "max-age=86400" in r.headers["cache-control"]
+    api.ok("publish", event=ann.topic("fred-api", "US macro series.", title="FRED API"))
+    for at in ("/t/fred-api", "/topics", "/explain"):
+        r = api.http.get(at, headers={"accept": "text/html"})
+        assert all(f'href="{i}"' in r.text for i in web.ICON_FILES), at
+        assert "img-src 'self'" in r.headers["content-security-policy"], at
+    home = api.http.get("/", headers={"accept": "text/html"}).text
+    assert 'rel="apple-touch-icon" href="/apple-touch-icon.png"' in home

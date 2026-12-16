@@ -753,6 +753,11 @@ def app(path, secret, reader=None, check=None, rpcs=None):
             return shown("not a sitemap's page", "text/plain", 404)
         return shown(web.sitemap(base_of(request), number, *found), "application/xml")
 
+    for at, (icon, media) in web.ICON_FILES.items():
+        async def icon_file(request, icon=icon, media=media):
+            return shown(icon, media, **{"cache-control": "public, max-age=86400"})
+        mcp.custom_route(at, methods=["GET"])(icon_file)
+
     @mcp.custom_route("/robots.txt", methods=["GET"])
     async def robots_txt(request):
         return shown(web.robots(base_of(request)), "text/plain")

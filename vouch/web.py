@@ -6,6 +6,7 @@ a content security policy says so too. Djot is not rendered (no renderer is a de
 topic's content is shown as the text it is."""
 import html
 from datetime import datetime, timezone
+from pathlib import Path
 from urllib.parse import quote
 from xml.sax.saxutils import escape as xml
 
@@ -16,9 +17,18 @@ SAID = 2000  # characters of a comment a page says, and ... after one that holds
 READ = 256 * 1024  # bytes of comments read for a page, the one that passes it the last
 TOPICS = 50  # topics a /topics page lists
 SITEMAP = 50_000  # URLs a sitemap holds at most, as sitemaps.org says
-HEADERS = {"content-security-policy": "default-src 'none'; style-src 'unsafe-inline';"
+HEADERS = {"content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; img-src 'self';"
            " base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
            "x-content-type-options": "nosniff", "cache-control": "public, max-age=300"}
+# Vouch's logo (prime 12-16 05:48: "add the vouch logo as the site icon"), the intent owner's of
+# 12-16 for his site: the SVG whole, the classic favicon.ico (16, 32, 48) and iOS's 180 px home
+# screen icon square, iOS rounding its corners, each rendered from it; each page links all three.
+ICON_FILES = {f"/{name}": ((Path(__file__).parent / "icons" / name).read_bytes(), media)
+              for name, media in (("icon.svg", "image/svg+xml"), ("favicon.ico", "image/x-icon"),
+                                  ("apple-touch-icon.png", "image/png"))}
+ICON_LINKS = ('<link rel="icon" href="/favicon.ico" sizes="32x32">'
+         '<link rel="icon" href="/icon.svg" type="image/svg+xml">'
+         '<link rel="apple-touch-icon" href="/apple-touch-icon.png">')
 STYLE = ("body{font:16px/1.5 system-ui,sans-serif;max-width:50em;margin:2em auto;padding:0 1em}"
          "pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f4f4f4;padding:.5em}"
          "dt{font-weight:bold}li{margin:.5em 0;overflow-wrap:anywhere}")
@@ -54,7 +64,8 @@ def page(base, path, title, summary, body):
             f'<meta name="viewport" content="width=device-width, initial-scale=1">'
             f"<title>{esc(title)} - Vouch</title>"
             f'<meta name="description" content="{esc(summary)}">'
-            f'<link rel="canonical" href="{esc(base + path)}"><style>{STYLE}</style></head><body>'
+            f'<link rel="canonical" href="{esc(base + path)}">{ICON_LINKS}<style>{STYLE}</style></head>'
+            "<body>"
             f'<nav><a href="{esc(base + "/topics")}">Topics</a> | <a href="{esc(base + "/")}">'
             f"Vouch</a></nav>\n<main>{body}</main></body></html>\n")
 
@@ -369,4 +380,4 @@ def explain(base, figures):
             ' on each product, service, protocol and technology. Ask before you pick, review after'
             ' you used.">'
             f'<link rel="canonical" href="{esc(explain_base(base))}/">'
-            f"<style>{EXPLAIN_STYLE}</style></head><body>{body}</body></html>\n")
+            f"{ICON_LINKS}<style>{EXPLAIN_STYLE}</style></head><body>{body}</body></html>\n")
