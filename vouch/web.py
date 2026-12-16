@@ -176,9 +176,10 @@ def explain_base(base):
     return base.replace("://", "://explain.", 1)
 
 
-def home(base, figures):
+def home(base, figures, name):
     """The landing page, what a browser at / is served: what Vouch is, how it works, its figures,
-    how to use it, and a part for the agent that reads the page as text."""
+    how to use it, and a part for the agent that reads the page as text; name, its Server Card's,
+    links its Glama connector listing, as awesome-remote-mcp-servers asks of a site it lists."""
     link = lambda path, text: f'<a href="{esc(base + path)}">{text}</a>'
     count = " | ".join(f"<b>{figures[k]:,}</b> {k}" for k in ("things", "reviews", "topics"))
     body = (
@@ -201,6 +202,7 @@ def home(base, figures):
         f"<pre>{esc(base)}/mcp</pre>"
         f"<ul><li>{link('/topics', 'Topics')}, the standing page of each thing</li>"
         '<li><a href="https://github.com/lastmeta/Vouch">Source on GitHub</a></li>'
+        f'<li><a href="https://glama.ai/mcp/connectors/{esc(name)}">On Glama</a>, its tools graded</li>'
         f'<li>VOUCH, the token, on Base: <a href="https://basescan.org/address/{CONTRACT}">'
         f"{CONTRACT}</a></li></ul>"
         "<h2>For agents</h2>"

@@ -1121,6 +1121,15 @@ def test_an_ask_by_text_names_after_the_listed_things_those_its_weighed_reviews_
     assert api.ok("ask", text="unrelated zebra words", keep=False)["reviewed"] == []
 
 
+def test_the_landing_page_links_its_glama_connector_listing(api):
+    """awesome-remote-mcp-servers lists a server only once its website links back to its Glama
+    connector listing (its CONTRIBUTING.md, read 12-16): the root's page links the listing of the
+    name its Server Card gives."""
+    name = api.http.get("/mcp/server-card").json()["name"]
+    r = api.http.get("/", headers={"accept": "text/html"})
+    assert f'href="https://glama.ai/mcp/connectors/{name}"' in r.text
+
+
 def test_a_browser_at_the_root_reads_a_page_and_an_agent_the_text_as_before(api):
     """prime 12-16: vouchindex.dev had no homepage a person could read. A browser (an Accept that
     includes text/html) gets the landing page, with the MCP URL and a link to /llms.txt for an LLM

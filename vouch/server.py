@@ -686,8 +686,8 @@ def app(path, secret, reader=None, check=None, rpcs=None):
                 "access-control-allow-origin": "*", "access-control-allow-headers": "*",
                 "access-control-allow-methods": "GET", "vary": "Accept"})
         if "text/html" in accept:  # a browser: a person's page, the text at /llms.txt
-            figures = await relay.read(web.read_figures)
-            return Response(web.home(str(request.base_url).rstrip("/"), figures),
+            figures, base = await relay.read(web.read_figures), str(request.base_url).rstrip("/")
+            return Response(web.home(base, figures, card(base)["name"]),
                             headers=web.HEADERS | {"vary": "Accept"}, media_type="text/html")
         return agent_text(request)
 
