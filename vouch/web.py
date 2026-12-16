@@ -21,7 +21,7 @@ HEADERS = {"content-security-policy": "default-src 'none'; style-src 'unsafe-inl
            "x-content-type-options": "nosniff", "cache-control": "public, max-age=300"}
 STYLE = ("body{font:16px/1.5 system-ui,sans-serif;max-width:50em;margin:2em auto;padding:0 1em}"
          "pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f4f4f4;padding:.5em}"
-         "dt{font-weight:bold}li{margin:.5em 0}")
+         "dt{font-weight:bold}li{margin:.5em 0;overflow-wrap:anywhere}")
 PROOF = {"claim": "a claim, it names no transaction",  # each word of used.proofs
          "waiting": "its transaction is not yet proven on its chain",
          "proven": "a call to the builder, proven on its chain, nothing paid",
