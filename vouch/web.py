@@ -148,10 +148,11 @@ def topics_html(base, rows, more):
 
 
 def read_figures(c):
-    """The counts the landing page shows, each one row read: the things listed, the reviews
-    indexed (those by a key the weight key ranks) and the topics that show a version."""
+    """The counts the landing page shows: the things listed (one row read), every review the
+    store keeps (used.py's rows, weighed or not, as the reviews an answer counts) and the topics
+    that show a version."""
     (things,) = c.execute("select docs from listing_totals").fetchone()
-    (reviews,) = c.execute("select docs from review_totals").fetchone()
+    (reviews,) = c.execute("select count(*) from used").fetchone()
     (topics,) = c.execute("select count(*) from topics where shown is not null").fetchone()
     return {"things": things, "reviews": reviews, "topics": topics}
 

@@ -175,3 +175,14 @@ def test_a_page_marks_a_proven_report_a_payment_or_a_call_alone(api, ann, bob, c
     assert "use report: a payment to the builder, proven on its chain" in html
     assert "use report: a call to the builder, proven on its chain, nothing paid" in html
     assert "1 with a payment proven, 1 with a call alone proven" in html
+
+
+def test_the_landing_page_counts_every_review_kept_not_only_the_weighed(api, ann, bob, carl):
+    """Its reviews figure is every review the store keeps (used.py's rows), as the r/mcp post's
+    count was: the reviews' index holds only those by a weighed key, 73 of production's 253."""
+    shown = ann.topic("fred-api", "US macro series.", title="FRED API", summary="Macro series")
+    api.ok("publish", event=shown)
+    for who in (bob, carl):
+        api.ok("publish", event=comment(who, shown, "it did the job", [["t", "used"]]))
+    with db.connect(api.path) as c:
+        assert web.read_figures(c)["reviews"] == 2
