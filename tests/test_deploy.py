@@ -113,3 +113,106 @@ def test_check_live_says_the_tag_web_runs_not_the_one_env_names(box):
     assert check_live(box, "new", "vouch-web:old") == "✗ the box runs old, not new"
     assert check_live(box, "old", "vouch-web:old") == "✓ the box runs old"
     assert check_live(box, "new", "") == "✗ the box runs no web, not new"
+
+
+def stand_in_box(tmp_path):
+    """deploy/ copied, its pull-backups.sh pointed at folders here (here/ for the backups, pds/
+    for the PDS's copies), so no run of it touches the real ones, beside a stand-in for the box:
+    box.sh runs each command here, the box's backups a folder (box/), one made now, and the PDS's
+    volume another (volume/, its account database in it), named by a docker of its own that knows
+    only `docker volume inspect` of vouch_pds-data. Returns the folders and a run of it. Lit's
+    tests/test_ops.py stand_in_box, ported."""
+    import sqlite3
+    import time
+    d = {n: tmp_path / n for n in ("deploy", "bin", "box", "volume", "here", "pds")}
+    for p in d.values():
+        p.mkdir()
+    for f in DEPLOY.iterdir():
+        if f.is_file() and f.name != "box.sh":
+            shutil.copy(f, d["deploy"])
+    pull = d["deploy"] / "pull-backups.sh"
+    script = pull.read_text()
+    for real, here in (("/shared/vouch-live/backups", d["here"]), ("/shared/vouch-live/pds", d["pds"])):
+        assert real in script
+        script = script.replace(real, str(here))
+    pull.write_text(script)
+    (d["deploy"] / "box.sh").write_text(f'#!/bin/sh\ncd {d["box"]} && sh -c "$(echo "$1" | sed '
+                                        f'"s#/shared/vouch/backups#{d["box"]}#g")"\n')
+    (d["bin"] / "docker").write_text('#!/bin/sh\n[ "$*" = "volume inspect -f {{.Mountpoint}} '
+                                     f'vouch_pds-data" ] && echo {d["volume"]}\n')
+    for f in (pull, d["deploy"] / "box.sh", d["bin"] / "docker"):
+        f.chmod(0o755)
+    (d["box"] / time.strftime("%Y%m%d-%H%M%S", time.gmtime())).mkdir()
+    with sqlite3.connect(d["volume"] / "account.sqlite") as c:
+        c.execute("create table actor (did text)")
+        c.execute("insert into actor values ('did:plc:vouch')")
+    c.close()
+    d["run"] = lambda: subprocess.run([str(pull)], capture_output=True, text=True, timeout=30,
+                                      env={"PATH": f"{d['bin']}:/usr/bin:/bin"})
+    return d
+
+
+def pds_copy(path):
+    """A PDS copy's members (each name and the file's bytes, None for a folder)."""
+    import tarfile
+    with tarfile.open(path) as t:
+        return {m.name: m.isfile() and t.extractfile(m).read() or None for m in t.getmembers()}
+
+
+def test_the_pds_is_pulled_whole_each_sqlite_file_by_its_online_backup(tmp_path):
+    """Bluesky's PDS, the home of Vouch's own account there, has no copy off the box but this
+    pull's: its volume, copied on the box, lands here whole, readable by this box's owner alone (its
+    signing keys are in it). Each SQLite file by SQLite's online backup, so a row still in its WAL
+    is in the copy; the WAL and shared-memory files left out, and blocks/tempt, the uploads'
+    staging; the rest as it is."""
+    import sqlite3
+    d = stand_in_box(tmp_path)
+    actor, v = "actors/fe/did:plc:vouch", d["volume"]
+    (v / actor).mkdir(parents=True)
+    (v / actor / "key").write_bytes(b"signing key")
+    sqlite3.connect(v / actor / "store.sqlite").execute("create table record (uri text)").close()
+    for f in ("blocks/did:plc:vouch/bafkrei", "blocks/tempt/did:plc:vouch/half"):
+        (v / f).parent.mkdir(parents=True, exist_ok=True)
+        (v / f).write_bytes(b"blob")
+    live = sqlite3.connect(v / "account.sqlite")  # held open, so its WAL is not checkpointed
+    live.execute("pragma journal_mode=wal")
+    live.execute("insert into actor values ('did:plc:in-the-wal')")
+    live.commit()
+    assert (v / "account.sqlite-wal").stat().st_size
+    r = d["run"]()
+    live.close()
+    assert r.returncode == 0, r.stdout + r.stderr
+    [copy] = d["pds"].iterdir()
+    assert copy.stat().st_mode & 0o777 == 0o600
+    files = {n: b for n, b in pds_copy(copy).items() if b is not None}
+    assert sorted(files) == ["./account.sqlite", f"./{actor}/key", f"./{actor}/store.sqlite",
+                             "./blocks/did:plc:vouch/bafkrei"]
+    assert files[f"./{actor}/key"] == b"signing key"
+    (tmp_path / "account.sqlite").write_bytes(files["./account.sqlite"])
+    with sqlite3.connect(tmp_path / "account.sqlite") as c:
+        assert [r[0] for r in c.execute("select did from actor")] == [
+            "did:plc:vouch", "did:plc:in-the-wal"]
+    c.close()
+    assert r.stdout.splitlines()[-1] == f"pulled {copy.name}"
+
+
+def test_a_pds_copy_without_its_account_database_is_not_kept(tmp_path):
+    """A copy with no account.sqlite in it (the volume gone, or the copy cut short) leaves nothing
+    here, says so and exits 1, as a backup that failed to pull does; the backup still pulled."""
+    d = stand_in_box(tmp_path)
+    (d["volume"] / "account.sqlite").unlink()
+    r = d["run"]()
+    assert r.returncode == 1
+    assert "pulling the PDS failed" in r.stdout
+    assert list(d["pds"].iterdir()) == [] and len(list(d["here"].iterdir())) == 1
+
+
+def test_the_pds_copies_kept_are_the_newest_7_as_the_backups(tmp_path):
+    d = stand_in_box(tmp_path)
+    old = [f"pds-202612{day:02}-000000.tar.gz" for day in range(1, 10)]
+    for name in old:
+        (d["pds"] / name).write_text("copy")
+    r = d["run"]()
+    assert r.returncode == 0, r.stdout + r.stderr
+    kept = sorted(p.name for p in d["pds"].iterdir())
+    assert len(kept) == 7 and kept[:6] == old[-6:]

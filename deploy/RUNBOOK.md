@@ -10,9 +10,11 @@ after every ship, HTTPS by Caddy.
     up.sh          -> /root/vouch/up.sh         (ship.sh copies it: up, Caddy reloaded, the relay
                                                 waited for)
     setup.sh       -> /root/vouch/.env, once    (Vouch's key and the weight key sent there, never
-                                                in git)
+                                                in git), and .env.pds (Bluesky's PDS's secrets)
 
 `explain.<domain>` is a second site of the same Caddy, its every path rewritten to the relay's `/explain` page.
+`/xrpc/*` and `/.well-known/atproto-did` go to `pds`, Bluesky's PDS, the home of Vouch's own
+account there, `@<domain>` (the vouch owner's).
 
 `caddy` (80, 443), the box's front for every app (The front), proxies to `web` (the relay,
 `python -m vouch.server`, uid 1000) as `vouch-web` on the box's network `front`, where the front's
@@ -125,7 +127,10 @@ backup it made before it, the newest (`vouch.admin restore`), roll back:
 `/root/vouch/.env` (mode 600), made by setup.sh: `VOUCH_KEY_VOUCH`, Vouch's key, the dev box's,
 which signs its answers and the seeded topics; without it the relay refuses to start
 (`keys.NO_VOUCH`). Edit it on the box; a ship keeps all but TAG. A change takes effect at `docker
-compose up -d web`.
+compose up -d web`. `/root/vouch/.env.pds` (mode 600), made by setup.sh as Bluesky's installer makes
+it: the PDS's JWT secret, its admin password (`createInviteCode` and the admin's calls) and its PLC
+rotation key. Without it compose refuses every service: a ship is refused at its backup and what ran
+starts again (up.sh).
 
 ## DNS
 
@@ -168,6 +173,15 @@ The box lost: a new one (A new box), shipped, then the newest backup put back on
 
     tar -C /shared/vouch-live/backups -cz <backup> | deploy/box.sh "tar -xz -C /shared/vouch/backups"
     deploy/box.sh "cd /root/vouch && docker compose stop web && docker compose run --rm -T web python -m vouch.admin restore <backup> && docker compose up -d web"
+
+Bluesky's PDS (compose.yml's pds) is in none of those: the same pull copies its volume,
+`vouch_pds-data`, on the box (deploy/pds-copy.py: each SQLite file by SQLite's online backup) into
+`/shared/vouch-live/pds/pds-<time>.tar.gz`, readable by this box's owner alone, as the account's
+signing keys are in it; kept only with its account database in it, the newest 7. `.env.pds` stays on
+the box as `.env` does (Secrets): a move takes the file along. On a new box, shipped, the newest
+copy put in the volume:
+
+    deploy/box.sh "cd /root/vouch && docker compose stop pds && v=\$(docker volume inspect -f '{{.Mountpoint}}' vouch_pds-data) && rm -rf \$v/* && tar -xz -C \$v && docker compose up -d pds" < /shared/vouch-live/pds/<copy>
 
 ## Operations
 

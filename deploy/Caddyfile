@@ -1,5 +1,5 @@
 # HTTPS for Vouch (Let's Encrypt, by Caddy) on VOUCH_DOMAIN, from /root/vouch/.env: its relay over
-# WebSocket at /, /api and /mcp, all one app; www sent to it. This Caddy is the box's front, every
+# WebSocket at /, /api and /mcp, all one app, and Bluesky's PDS under /xrpc; www sent to it. This Caddy is the box's front, every
 # other app's site imported last from /etc/caddy/sites, so the global options hold for them all: an
 # app that needs more proposes it to vouch (RUNBOOK.md, "The front").
 # A call that stalls is ended, where Caddy's defaults wait on a body and a write forever and the
@@ -18,6 +18,12 @@
 
 {$VOUCH_DOMAIN} {
 	encode gzip
+	# Bluesky's PDS (compose.yml's pds): its API, the relay's stream of it included, and its
+	# handle's proof. Nothing of the relay is under these.
+	@pds path /xrpc/* /.well-known/atproto-did
+	handle @pds {
+		reverse_proxy vouch-pds:3000
+	}
 	reverse_proxy vouch-web:8790
 }
 

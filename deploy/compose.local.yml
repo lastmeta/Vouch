@@ -25,3 +25,6 @@ services:
 
   publish:  # Vouch.sol's one publisher is the box's: a trial's never starts
     profiles: [box]
+
+  pds:  # Bluesky's PDS is the box's alone, so check-live's line for it is ✗ in a trial
+    profiles: [box]

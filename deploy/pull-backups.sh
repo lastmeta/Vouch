@@ -8,11 +8,14 @@
 # day by the vouch owner's CHECK. A line for the backup pulled (-q: none); a line and exit 1 when
 # the box does not answer, the pull fails, the newest here is older than vouch.admin's 26 hours
 # (admin.BACKUP_S), or the 10 GB took one: a store past 1.4 GB, which outgrows this history.
+# Bluesky's PDS (compose.yml's pds) too: its volume copied on the box by pds-copy.py into
+# /shared/vouch-live/pds/pds-<time>.tar.gz, kept only with its account database in it, the newest
+# 7; a copy that fails is a line and exit 1.
 set -uo pipefail
-here=/shared/vouch-live/backups keep=7 most=$((10 * 1000 ** 3)) quiet= bad=0 over=
+here=/shared/vouch-live/backups pds=/shared/vouch-live/pds keep=7 most=$((10 * 1000 ** 3)) quiet= bad=0 over=
 [ "${1:-}" = -q ] && quiet=1
 cd "$(dirname "$0")" || exit 1
-mkdir -p "$here"
+mkdir -p "$here" && mkdir -p -m 700 "$pds" || exit 1
 there=$(./box.sh "ls /shared/vouch/backups" 2>&1) || { echo "the box: $there"; exit 1; }
 kept() { ls "$here" | grep -xE '[0-9]{8}-[0-9]{6}' | sort; }
 last=$(kept | tail -1)
@@ -25,6 +28,12 @@ if [ -n "$b" ] && [[ $b > $last ]]; then  # none newer than the newest here: not
   rm -rf "$part"
 fi
 kept | head -n -$keep | while read -r old; do rm -rf "${here:?}/$old"; done
+f=pds-$(date -u +%Y%m%d-%H%M%S).tar.gz part=$(mktemp "$pds/.part-XXXXXX") || exit 1
+if ./box.sh 'python3 - "$(docker volume inspect -f "{{.Mountpoint}}" vouch_pds-data)"' <pds-copy.py >"$part" &&
+   tar -tzf "$part" | grep -x ./account.sqlite >/dev/null && mv "$part" "$pds/$f"
+then [ -n "$quiet" ] || echo "pulled $f"
+else echo "pulling the PDS failed"; rm -f "$part"; bad=1; fi
+ls "$pds" | grep -xE 'pds-[0-9]{8}-[0-9]{6}\.tar\.gz' | sort | head -n -$keep | while read -r old; do rm -f "$pds/$old"; done
 while [ "$(du -sb "$here" | cut -f1)" -gt $most ] && old=$(kept | head -n -1 | head -1) \
   && [ -n "$old" ]; do rm -rf "${here:?}/$old"; over=1 bad=1; done
 newest=$(kept | tail -1)

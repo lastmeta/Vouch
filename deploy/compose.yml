@@ -2,7 +2,8 @@
 # every app (RUNBOOK.md, "The front") -> web (the relay, python -m vouch.server); backup, a backup
 # each day, and up.sh one before each deploy; gather, the MCP registry and its packages and x402's
 # Bazaar read in
-# each day and the weights published; as services.sh does on the dev box. Its data in
+# each day and the weights published; as services.sh does on the dev box; pds, Bluesky's, the home of
+# Vouch's own account there. Its data in
 # /shared/vouch, the dev box's path, so the relay's config is the same: the events and their
 # backups. Its ledger reads Vouch.sol on Base (x-chain), and publish posts its root, the contract's
 # one publisher. Images are built on the box from the commit's source (ship.sh), so this file names
@@ -99,9 +100,41 @@ services:
     command: sh -c "while true; do python -m vouch.admin publish;
       sleep $$((86400 - ($$(date +%s) - 960) % 86400)); done"
 
+  # Bluesky's PDS, the home of Vouch's own Bluesky account (the vouch owner tells builders of agents
+  # of Vouch there; bsky.social asks a phone): Lit's (lit deploy/compose.yml), from bluesky-social/pds's
+  # compose service and its installer's pds.env. Served under VOUCH_DOMAIN itself, the Caddyfile
+  # sending it /xrpc/* and /.well-known/atproto-did, so no DNS name of its own. Its three secrets are
+  # /root/vouch/.env.pds, made by setup.sh; a move to a new box takes that file and the pds-data
+  # volume (RUNBOOK.md, "Backups"). Capped, as the box is every app's: it holds one account.
+  pds:
+    image: ghcr.io/bluesky-social/pds:0.4
+    restart: unless-stopped
+    logging: *logging
+    deploy: {resources: {limits: {memory: 256m}}}
+    environment:
+      PDS_HOSTNAME: ${VOUCH_DOMAIN:?set VOUCH_DOMAIN}
+      PDS_PORT: "3000"
+      PDS_DATA_DIRECTORY: /pds
+      PDS_BLOBSTORE_DISK_LOCATION: /pds/blocks
+      PDS_DID_PLC_URL: https://plc.directory
+      PDS_BSKY_APP_VIEW_URL: https://api.bsky.app
+      PDS_BSKY_APP_VIEW_DID: did:web:api.bsky.app
+      PDS_REPORT_SERVICE_URL: https://mod.bsky.app
+      PDS_REPORT_SERVICE_DID: did:plc:ar7c4by46qjdydhdevvrndac
+      PDS_CRAWLERS: https://bsky.network
+      PDS_RATE_LIMITS_ENABLED: "true"
+      PDS_INVITE_REQUIRED: "true"
+      LOG_ENABLED: "true"
+    env_file: .env.pds
+    networks:
+      front: {aliases: [vouch-pds]}
+    volumes:
+      - pds-data:/pds
+
 networks:
   front: {external: true}  # the box's, every app's, made by setup.sh
 
 volumes:
   caddy_data:
   caddy_config:
+  pds-data:

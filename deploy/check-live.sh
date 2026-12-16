@@ -2,7 +2,8 @@
 # Checks Vouch live from outside (RUNBOOK.md, "After every ship"): deploy/check-live.sh [tag] [-q].
 # Its NIP-11 document answers over HTTPS on its domain with a valid certificate, http and www send
 # there, a REQ over wss is answered to its EOSE, /api/ask answers an ask by text (keep false:
-# not kept, so no builder reads it in asked), /mcp lists its tools, /topics and /robots.txt answer as pages, web runs the tag's image
+# not kept, so no builder reads it in asked), /mcp lists its tools, /topics and /robots.txt answer as pages, Bluesky's PDS
+# answers /xrpc/_health, web runs the tag's image
 # (when one is given), its disk is under 80% full, and Vouch's own health check in web
 # (vouch.admin check) is quiet, each call named vouch/check-live, as Vouch's own clients name
 # themselves (vouch/counted.py, OURS). A line each, ✓ or ✗; -q, only the ✗ lines (the vouch owner's
@@ -54,6 +55,8 @@ r=$(curl "${how[@]}" "$url/topics")
 grep -q '<h1>Topics</h1>' <<<"$r" && say ok "/topics answers as a page" || say no "/topics: ${r:-no answer}"
 r=$(curl "${how[@]}" "$url/robots.txt")
 grep -q "^Sitemap: $url/sitemap.xml" <<<"$r" && say ok "/robots.txt names the sitemap" || say no "/robots.txt: ${r:-no answer}"
+r=$(curl "${how[@]}" "$url/xrpc/_health")
+grep -q '"version"' <<<"$r" && say ok "Bluesky's PDS answers /xrpc/_health" || say no "/xrpc/_health: ${r:-no answer}"
 c=$("${box[@]}" "cd vouch && docker compose exec -T web python -m vouch.admin check" 2>&1)
 [ -z "$c" ] && say ok "Vouch's health check is quiet" || say no "Vouch's health check: $(tr '\n' ';' <<<"$c")"
 exit $bad
