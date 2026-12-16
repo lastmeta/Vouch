@@ -12,6 +12,8 @@ after every ship, HTTPS by Caddy.
     setup.sh       -> /root/vouch/.env, once    (Vouch's key and the weight key sent there, never
                                                 in git)
 
+`explain.<domain>` is a second site of the same Caddy, its every path rewritten to the relay's `/explain` page.
+
 `caddy` (80, 443), the box's front for every app (The front), proxies to `web` (the relay,
 `python -m vouch.server`, uid 1000) as `vouch-web` on the box's network `front`, where the front's
 address is fixed so the relay believes the address it forwards and no other (`FORWARDED_ALLOW_IPS`,

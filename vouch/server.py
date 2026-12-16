@@ -695,6 +695,12 @@ def app(path, secret, reader=None, check=None, rpcs=None):
         return PlainTextResponse(door(str(request.base_url).rstrip("/"), relay.chain,
                                       served_calls), headers={"vary": "Accept"})
 
+    @mcp.custom_route("/explain", methods=["GET"])
+    async def explain(request):  # explain.<domain>, every path of it rewritten here by Caddy
+        figures = await relay.read(web.read_figures)
+        base = str(request.base_url).rstrip("/").replace("://explain.", "://", 1)
+        return Response(web.explain(base, figures), headers=web.HEADERS, media_type="text/html")
+
     @mcp.custom_route("/llms.txt", methods=["GET"])
     async def llms(request):
         return agent_text(request)

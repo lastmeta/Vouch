@@ -21,6 +21,13 @@
 	reverse_proxy vouch-web:8790
 }
 
+# the landing page for people: every path of it is the app's /explain
+explain.{$VOUCH_DOMAIN} {
+	encode gzip
+	rewrite * /explain
+	reverse_proxy vouch-web:8790
+}
+
 www.{$VOUCH_DOMAIN} {
 	redir https://{$VOUCH_DOMAIN}{uri} permanent
 }

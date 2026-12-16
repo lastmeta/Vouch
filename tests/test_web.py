@@ -186,3 +186,35 @@ def test_the_landing_page_counts_every_review_kept_not_only_the_weighed(api, ann
         api.ok("publish", event=comment(who, shown, "it did the job", [["t", "used"]]))
     with db.connect(api.path) as c:
         assert web.read_figures(c)["reviews"] == 2
+
+
+def test_the_explain_page_is_a_landing_page_and_the_root_links_to_it(api):
+    """prime 12-16: a typical landing page at explain.<domain>, Caddy rewriting every path to
+    /explain. It names the MCP URL of the root domain, whatever host asked, serves no script and
+    no dash, and the root's human page links to it."""
+    from urllib.parse import urlsplit
+    host = urlsplit(URL).netloc
+    for h in (host, "explain." + host):
+        r = api.http.get("/explain", headers={"host": h})
+        assert (r.status_code, r.headers["content-type"]) == (200, "text/html; charset=utf-8")
+        assert f"{URL}/mcp" in r.text and "explain.explain" not in r.text
+        for part in ("<h1>", "How it works", "Why it is different", "For builders",
+                     "For agents", "<footer", "github.com/lastmeta/Vouch", "/llms.txt", "/topics",
+                     "basescan.org/address/0xc01477e251736755b17d5f3a3dd3c4a544ad7978"):
+            assert part in r.text, part
+        assert "<script" not in r.text and "<img" not in r.text and "http://fonts" not in r.text
+        assert chr(0x2014) not in r.text and chr(0x2013) not in r.text
+        assert "default-src 'none'" in r.headers["content-security-policy"]
+    root = api.http.get("/", headers={"accept": "text/html"}).text
+    assert f'href="{URL.replace("://", "://explain.", 1)}"' in root
+
+
+def test_the_explain_page_shows_the_figures_it_reads(api, ann, bob):
+    shown = ann.topic("fred-api", "US macro series.", title="FRED API", summary="Macro series")
+    api.ok("publish", event=shown)
+    api.ok("publish", event=comment(bob, shown, "it did the job", [["t", "used"]]))
+    with db.connect(api.path) as c:
+        figures = web.read_figures(c)
+    text = api.http.get("/explain").text
+    for k in ("things", "reviews", "topics"):
+        assert f"<b>{figures[k]:,}</b>" in text
