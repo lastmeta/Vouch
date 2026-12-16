@@ -680,12 +680,24 @@ def app(path, secret, reader=None, check=None, rpcs=None):
 
     @mcp.custom_route("/", methods=["GET"])
     async def nip11(request):
-        if "application/nostr+json" in request.headers.get("accept", ""):
+        accept = request.headers.get("accept", "")
+        if "application/nostr+json" in accept:
             return JSONResponse(info(relay), media_type="application/nostr+json", headers={
                 "access-control-allow-origin": "*", "access-control-allow-headers": "*",
-                "access-control-allow-methods": "GET"})
+                "access-control-allow-methods": "GET", "vary": "Accept"})
+        if "text/html" in accept:  # a browser: a person's page, the text at /llms.txt
+            figures = await relay.read(web.read_figures)
+            return Response(web.home(str(request.base_url).rstrip("/"), figures),
+                            headers=web.HEADERS | {"vary": "Accept"}, media_type="text/html")
+        return agent_text(request)
+
+    def agent_text(request):
         return PlainTextResponse(door(str(request.base_url).rstrip("/"), relay.chain,
-                                      served_calls))
+                                      served_calls), headers={"vary": "Accept"})
+
+    @mcp.custom_route("/llms.txt", methods=["GET"])
+    async def llms(request):
+        return agent_text(request)
 
     @mcp.custom_route("/.well-known/ai-catalog.json", methods=["GET", "OPTIONS"])
     async def ai_catalog(request):

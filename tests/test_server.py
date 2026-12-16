@@ -1119,3 +1119,31 @@ def test_an_ask_by_text_names_after_the_listed_things_those_its_weighed_reviews_
     assert f"Review it by its id pkg:npm/left-pad\nRated 0.9 by a reviewer weighed 80 of 100: " \
         f'"{said}"' in found["text"] and "reviews it (review)" in found["text"]
     assert api.ok("ask", text="unrelated zebra words", keep=False)["reviewed"] == []
+
+
+def test_a_browser_at_the_root_reads_a_page_and_an_agent_the_text_as_before(api):
+    """prime 12-16: vouchindex.dev had no homepage a person could read. A browser (an Accept that
+    includes text/html) gets the landing page, with the MCP URL and a link to /llms.txt for an LLM
+    that fetches it like one; */*, no Accept and NIP-11's type are served as they were, and
+    /llms.txt serves the agent text whatever the Accept."""
+    text = api.http.get("/").text
+    for accept in ("text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8", "text/html"):
+        r = api.http.get("/", headers={"accept": accept})
+        assert (r.status_code, r.headers["content-type"]) == (200, "text/html; charset=utf-8")
+        assert f"{URL}/mcp" in r.text and f'href="{URL}/llms.txt"' in r.text
+        assert "<script" not in r.text and chr(0x2014) not in r.text and chr(0x2013) not in r.text
+        assert "default-src 'none'" in r.headers["content-security-policy"]
+        assert "0xc01477e251736755b17d5f3a3dd3c4a544ad7978" in r.text
+        assert "github.com/lastmeta/Vouch" in r.text
+        assert "<h2>For agents</h2>" in r.text
+    for accept in ("*/*", None):
+        r = api.http.get("/", headers={"accept": accept} if accept else {})
+        assert (r.status_code, r.headers["content-type"], r.text) == (
+            200, "text/plain; charset=utf-8", text)
+    assert text.startswith(api.tool("instructions"))
+    for accept in ("text/html", "*/*", "application/nostr+json"):
+        r = api.http.get("/llms.txt", headers={"accept": accept})
+        assert (r.status_code, r.headers["content-type"], r.text) == (
+            200, "text/plain; charset=utf-8", text)
+    assert api.http.get("/", headers={"accept": "text/html, application/nostr+json"}).json()[
+        "name"] == "Vouch"
