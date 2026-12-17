@@ -238,7 +238,10 @@ def test_the_app_asks_each_domain_waiting_from_its_start_and_as_a_profile_names_
     monkeypatch.setattr(nip05, "AGAIN", 0.3)
     asked = len(domain.asked)
     with TestClient(server.app(path, VOUCH.secret, check=domain.check)):
-        time.sleep(1.5)
+        for _ in range(1000):  # 10 s at most: each ask a TLS handshake, slow at load
+            if len(domain.asked) >= asked + 4:
+                break
+            time.sleep(0.01)
     assert len(domain.asked) >= asked + 4  # each again as its time comes, not once alone
 
 
