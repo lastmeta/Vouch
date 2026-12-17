@@ -483,7 +483,8 @@ def test_a_review_in_one_call_signed_by_the_nsec_given_or_one_made_and_answered_
     assert page[again["id"]]["ran"] == {"review": made["id"], "held": True}
     ask = ann.ask("left pad")
     assert api.api("publish", {"event": ask})[0] == 200
-    bad = (nostr.nsec("ff" * 32), "nsec1" + made["nsec"][5:-1] + "q", made["nsec"][:-6], "ab" * 31)
+    last = "p" if made["nsec"].endswith("q") else "q"  # its checksum broken, whatever it ended in
+    bad = (nostr.nsec("ff" * 32), made["nsec"][:-1] + last, made["nsec"][:-6], "ab" * 31)
     for name, more, why, status in (
             ("pkg:npm/left-pad", {"need": "!"}, "invalid: a need is named as a topic is", 400),
             ("pkg:npm/left-pad", {"cost": "3 $"}, "invalid: a cost is", 400),
