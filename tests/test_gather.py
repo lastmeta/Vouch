@@ -630,6 +630,37 @@ def test_a_store_from_before_listings_said_a_price_has_the_columns_at_its_start(
         assert listings(c)[WEATHER["resource"]]["payers"] == 10
 
 
+
+def test_a_body_cut_short_is_a_read_that_failed(monkeypatch):
+    """fetch let out what http.client and gzip raise of a body cut short, IncompleteRead and
+    EOFError, which no caller takes as a read that failed: one npm or PyPI cut short ended
+    gather's whole pass. Each is an OSError now, as the connection's own failures are."""
+    import gzip
+    import http.client
+
+    class Cut(io.BytesIO):
+        headers = {}
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def read(self, *a):
+            raise http.client.IncompleteRead(b'{"it', 10)
+
+    class Zipped(Cut):
+        headers = {"Content-Encoding": "gzip"}
+
+        def read(self, *a):
+            return gzip.compress(b'{"items": []}')[:-8]
+
+    for answer in (Cut, Zipped):
+        monkeypatch.setattr(gather.urllib.request, "urlopen", lambda r, timeout: answer())
+        with pytest.raises(OSError):
+            gather.fetch("https://x.example/")
+
 def test_fetch_asks_for_gzip_and_reads_it(monkeypatch):
     """The Bazaar's whole list is 179 MB as JSON and 21 MB as gzip (12-14)."""
     import gzip

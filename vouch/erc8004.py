@@ -100,15 +100,16 @@ def rating(value, decimals, tag1, revoked):
 def rate(c, now, call=reputation):
     """(agents read, feedbacks, ratings, clients unread): each verified agent's whole feedback
     (feedback) kept whole (gathered, once while unchanged) and a row each in rated, its rating
-    (rating). An agent whose chain was not read keeps the rows it had till the next pass; one no
-    longer verified has its rows go. Each agent is committed as it is done."""
+    (rating). An agent whose chain was not read, or refused even its clients, keeps the rows it
+    had till the next pass; one no longer verified has its rows go. Each agent is committed as
+    it is done."""
     c.execute("delete from rated where (chain, agent) not in (select chain, agent from agents)")
     done = [0, 0, 0, 0]
     for chain_id, agent in c.execute("select distinct chain, agent from agents"
                                      " order by chain, agent").fetchall():
         try:
             said, unread = feedback(chain_id, agent, call)
-        except OSError:
+        except (OSError, RuntimeError):  # not read, or its clients refused too
             continue
         source = f"eip155:{chain_id}:{REPUTATION}"
         seq = kept(c, source, f"{source}:readAllFeedback({agent})",

@@ -234,6 +234,10 @@ def test_an_agent_whose_chain_is_not_read_keeps_its_ratings_till_the_next_pass(c
     registry.feedback[(8453, 8)] = []
     assert erc8004.rate(c, T + 86400, registry.call) == (1, 0, 0, 0)
     assert [r[:2] for r in ratings(c)] == [(7, A.lower())]
+    registry.feedback[(8453, 7)] = RuntimeError("eth_call: execution reverted")  # its clients too
+    registry.feedback[(8453, 8)] = [(B, 1, 50, 0, "starred", "", False)]
+    assert erc8004.rate(c, T + 2 * 86400, registry.call) == (1, 1, 1, 0)  # ended the pass
+    assert [r[:2] for r in ratings(c)] == [(7, A.lower()), (8, B)]
 
 
 def test_a_store_from_before_has_the_tables_at_its_start(tmp_path):

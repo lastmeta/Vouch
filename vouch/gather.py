@@ -13,6 +13,7 @@ more than the Bazaar's own stamps changed, its listing by its URL with its price
 payers of 30 days, its ways to pay read when a review of it names a payment (paid_at). Run by
 `python -m vouch.admin gather`, never on an ask's path."""
 import gzip
+import http.client
 import json
 import re
 import time
@@ -58,14 +59,18 @@ HEX40 = re.compile(r"0x[0-9a-fA-F]{40}")  # an EVM address, as x402 writes a pay
 
 def fetch(url):
     """An answer's body as text, read whole, asked for as gzip: the Bazaar's list is 179 MB as
-    JSON and 21 MB so (12-14), and the network here has a monthly cap."""
+    JSON and 21 MB so (12-14), and the network here has a monthly cap. A body cut short is an
+    OSError, a read that failed, as the connection's own failures are."""
     asked = urllib.request.Request(url, headers={"Accept": "application/json",
                                                  "Accept-Encoding": "gzip",
                                                  "User-Agent": "Vouch (vouchindex.dev)"})
-    with urllib.request.urlopen(asked, timeout=TIMEOUT) as r:
-        body = r.read()
-        return (gzip.decompress(body) if r.headers.get("Content-Encoding") == "gzip"
-                else body).decode()
+    try:
+        with urllib.request.urlopen(asked, timeout=TIMEOUT) as r:
+            body = r.read()
+            return (gzip.decompress(body) if r.headers.get("Content-Encoding") == "gzip"
+                    else body).decode()
+    except (http.client.HTTPException, EOFError) as e:
+        raise OSError(f"{url}: {e!r}") from e
 
 
 def space(name):
