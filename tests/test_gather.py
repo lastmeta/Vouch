@@ -418,6 +418,22 @@ def test_an_answer_names_only_what_scores_half_its_best_whatever_its_index(c):
     assert "dev.pg/postgres" in text and "Agent runtime" not in text
 
 
+def test_an_asks_topics_go_best_first_by_the_three_indexes_as_one(c):
+    """The topics an ask names (kb.match) go best first by their merged score, the score their
+    block is placed by: a word one topic of two holds is rare in the topics' own index, so a topic
+    holding it in its title is that index's best, though every listing holds it (api); the topic
+    holding the ask's word no listing holds (weather) leads (production's 12-17: walletconnect
+    named first for an Ethereum RPC, drpc scoring higher merged)."""
+    gather.read(c, Source(page([remote(f"dev.filler{n}/api", f"A JSON API, number {n}.")
+                                for n in range(40)])), now=T)
+    for d, body, title in (("api-gateway", "A gateway for forecast calls.", "API gateway"),
+                           ("forecasts", "Weather forecast data by city.", "Forecasts")):
+        assert store.accept(c, Who("ann").topic(d, body, title))[0]
+    topics = kb.match(c, "a weather forecast API")
+    assert [t["topic"] for t in topics] == ["forecasts", "api-gateway"]
+    assert topics[0]["merged"] > topics[1]["merged"]
+
+
 def test_a_common_word_reads_its_best_rows_alone(c, monkeypatch):
     """Each of the ask's words reads at most its share of kb.CANDIDATES of the index's rows, its
     best first (champion lists): so an ask costs the same whatever the registry's size."""

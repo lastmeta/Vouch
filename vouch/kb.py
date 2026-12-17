@@ -140,8 +140,8 @@ def by(c, pubkey, site):
 
 
 def match(c, text):
-    """The topics that answer an ask, best first, at most MOST, each its card with what weighs
-    it (behind). By words alone, no model: the versions the topics show, each holding at least
+    """The topics that answer an ask, at most MOST, each its card with what weighs it
+    (behind). By words alone, no model: the versions the topics show, each holding at least
     COVER of the ask's words and HALF of them or one in what it says it is, scored by BM25F over
     the topics' index, which holds those versions alone (db.py: a row for each that holds a
     word, with its count; its length and the totals), with Lucene's IDF, which stays above zero
@@ -151,7 +151,10 @@ def match(c, text):
     (store.words) whose stems its version lacks, as Google's results say "Missing:", so a miss
     reads as one: how many (missed), and the first MISSING of them in the ask's order
     (missing). It reads the index's rows of the ask's words and the cards of the best MOST
-    alone, each with the verdicts its version says (judged)."""
+    alone, each with the verdicts its version says (judged). Those named go best first by their
+    merged score, the score their block is placed by (answer_text), a tie in the topics' own
+    order: by their own index's alone, a word rare among the topics that every listing holds put
+    a topic off the need first (production, 12-17)."""
     if not (stem := store.stemmed(c, asked := store.words(text))):
         return []
     said = list(dict.fromkeys(stem.values()))
@@ -172,9 +175,10 @@ def match(c, text):
     named = [(s, row) for s, row in ranked[:MOST] if s >= RELEVANT * best]
     lacks = {row: [w for w in asked if stem.get(w) not in tf[row]] for _, row in named}
     every, all_df = merged(c, said)
-    return [{**judged(c, store.at(c, row), s), "missing": lacks[row][:MISSING],
-             "missed": len(lacks[row]),
-             "merged": bm25f(tf[row], length(c, row), every, mean, all_df)} for s, row in named]
+    return sorted(({**judged(c, store.at(c, row), s), "missing": lacks[row][:MISSING],
+                    "missed": len(lacks[row]),
+                    "merged": bm25f(tf[row], length(c, row), every, mean, all_df)}
+                   for s, row in named), key=lambda t: -t["merged"])  # a tie as named
 
 
 fits, bm25f = postings.fits, postings.bm25f  # as every index scores (postings.py)
