@@ -25,9 +25,13 @@ from conftest import VOUCH, Served, Who, stored
 
 @pytest.fixture
 def tight(monkeypatch):
-    """The relay's bounds made small; named before vouch, so set before the relay starts."""
+    """The relay's bounds made small and its clock stopped, so none comes back while a busy box
+    runs the test (12-16: again in 119 s for 120); named before vouch, so set before the relay
+    starts."""
     monkeypatch.setattr(relay, "WRITES", (3, 60))
     monkeypatch.setattr(relay, "CALLS", (6, 30))
+    monkeypatch.setattr(relay, "time", types.SimpleNamespace(monotonic=lambda: 0.0,
+                                                             time=time.time))
 
 
 @pytest.fixture

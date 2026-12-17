@@ -135,10 +135,10 @@ def test_a_domain_is_asked_over_https_as_a_nip05_client_asks_it(domain, tmp_path
     assert not domain.check("sec.gov", ann.pubkey, outside=True)  # 127.0.0.1: not asked
     assert len(domain.asked) == asked + 5
     monkeypatch.setattr(nip05, "TIMEOUT", 0.5)
-    for slow in ({"wait": 1}, {"drip": 0.3}):  # each read in time, the whole too late
+    for slow in ({"wait": 2}, {"drip": 0.4}):  # each read in time, the whole (2 s) too late
         domain.names({"_": ann.pubkey}, **slow)
-        began = time.monotonic()
-        assert not domain.check("sec.gov", ann.pubkey) and time.monotonic() - began < 0.9, slow
+        began = time.monotonic()  # cut at 0.5 s, a second's room for a busy box (12-16: 0.903)
+        assert not domain.check("sec.gov", ann.pubkey) and time.monotonic() - began < 1.5, slow
     plain = Domain(tmp_path, tls=False)
     plain.names({"_": ann.pubkey})
     try:
