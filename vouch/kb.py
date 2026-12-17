@@ -193,7 +193,7 @@ def merged(c, said):
     by_reviews), as one IDF for all three dropped right topics (12-14); what each names is scored
     by these too, its length weighed against its own index's mean (a topic's body is an
     article, a listing's a line), its merged score, by which an answer's blocks are ranked
-    (answer_text)."""
+    (answer_text) and its topics within theirs (match)."""
     terms = ",".join("?" * len(said))
     df = dict.fromkeys(said, 0)
     for sql in (f"select term, count(distinct doc) from topic_terms where term in ({terms})"

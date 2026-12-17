@@ -290,9 +290,10 @@ Vouch's relay answers each ask it receives:
    reviews' words (`kb.by_reviews`), a line saying what they are (things whose weighed reviews
    share your words, with no topic or listing here that does), each its title, the topic or id
    to review it by, its verdicts as above and the review found, its rating, its reviewer's
-   weight and its words, unless a verdict line already quotes it. Each index ranks its own by its
-   own statistics; the three blocks are ranked as one, best first by the merged score of each's
-   best (`kb.merged`: BM25F by the three indexes' term statistics as one), so an answer leads with
+   weight and its words, unless a verdict line already quotes it. Each index chooses its own by
+   its own statistics; the three blocks are ranked as one, best first by the merged score of
+   each's best (`kb.merged`: BM25F by the three indexes' term statistics as one), and the topics
+   within theirs by their own merged scores, a tie in their own index's order, so an answer leads with
    what holds the ask's own words whichever index holds it, not with topics that share only the
    words every listing holds, and cut once by it (`kb.cut`): a thing scoring under half the
    answer's best is not named, whatever its own index's best scored. The answer ends asking for a report of one used, and saying how.
