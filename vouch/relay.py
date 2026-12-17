@@ -648,27 +648,32 @@ class Connection:
                 await self.ws.send_text(json.dumps(["NOTICE", why]))
                 await self.ws.close(TRY_AGAIN, "rate-limited: gave its place to one that came")
 
-    def queue_up(self, *parts):
+    def queue_up(self, *parts, size=None):
         """A message that cannot wait on its reader, its JSON in parts: sent by drain, counted in
-        unsent till then."""
-        self.queue.put_nowait(parts)
-        self.unsent += sum(map(len, parts))
+        unsent till then, as size where a part is one copy another message holds and counts."""
+        size = sum(map(len, parts)) if size is None else size
+        self.queue.put_nowait((parts, size))
+        self.unsent += size
 
     async def drain(self):
         while True:
-            parts = await self.queue.get()
-            self.unsent -= sum(map(len, parts))
+            parts, size = await self.queue.get()
+            self.unsent -= size
             await self.ws.send_text(b"".join(parts).decode())
 
     def offer(self, new):
         """A new event queued for each of this connection's subscriptions it matches: whoever
         published it does not wait on its readers, and every queue it waits in holds the one
         copy. A connection UNSENT bytes behind is let go: what waits is dropped and its
-        subscriptions ended, as it is told when it reads on."""
+        subscriptions ended, as it is told when it reads on. The copy is counted once, however
+        many of its subscriptions match."""
+        copy = len(new.data)
         for sub, held in list(self.subs.items()):
             if any(nostr.matches(new.e, f, new.tags) and (
                     said is None or not said.isdisjoint(new.words)) for f, said in held.filters):
-                self.queue_up(f'["EVENT",{json.dumps(sub)},'.encode(), new.data, b"]")
+                head = f'["EVENT",{json.dumps(sub)},'.encode()
+                self.queue_up(head, new.data, b"]", size=len(head) + 1 + copy)
+                copy = 0
         if self.unsent > UNSENT:
             while not self.queue.empty():
                 self.queue.get_nowait()
@@ -680,6 +685,8 @@ class Connection:
             self.subs.clear()
 
     async def handle(self, text):
+        calls = self.relay.calls  # each message takes one, read or not
+        limited = calls.why(wait) if (wait := calls.take(client.get())) else None
         if text is None:  # a binary frame
             return await self.say("NOTICE", "invalid: a message is a text frame")
         if (size := len(text.encode())) > MAX_MESSAGE:
@@ -693,8 +700,6 @@ class Connection:
             return await self.say("NOTICE",
                                   "invalid: a message is a JSON array, its type first")
         kind, args = message[0], message[1:]
-        calls = self.relay.calls
-        limited = calls.why(wait) if (wait := calls.take(client.get())) else None
         if kind == "EVENT" and len(args) == 1:
             e = args[0]
             ok, why = (False, limited) if limited else await self.relay.publish(e)

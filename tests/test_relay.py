@@ -573,6 +573,34 @@ def test_an_addresss_bucket_of_requests_then_rate_limited(tight, client, ann):
     assert client.read() == ["NOTICE", why]
 
 
+
+def test_a_message_the_relay_cannot_read_takes_a_request_as_any_does(tight, client):
+    """A binary frame, one too long, one not JSON or not an array was answered before the
+    address's bucket was taken from, so one sent without end was each read and answered and
+    never rate-limited: each takes one now, OVERVIEW.md's "each WebSocket message"."""
+    for n in range(6):
+        client.ws.send(b"\x00" if n % 2 else "{")
+    assert {client.read()[1].partition(":")[0] for _ in range(6)} == {"invalid"}
+    client.send("REQ", "s", {})
+    assert client.read() == ["CLOSED", "s", "rate-limited: an address's 6 requests are taken,"
+                             " one comes back each 30 s: again in 30 s"]
+
+
+def test_a_big_event_its_reader_matches_by_every_subscription_is_counted_once_unsent(
+        vouch, client, ann):
+    """A connection holds the one copy of a new event however many of its subscriptions match
+    it, but offer counted its bytes once for each before drain sent any: 20 that matched a note
+    of 100 KB were 2 MB unsent, and a reader reading at once was let go, its subscriptions
+    ended. Its bytes are counted once now."""
+    for n in range(relay.MAX_SUBS):
+        client.send("REQ", f"s{n}", {"kinds": [1]})
+        assert client.read() == ["EOSE", f"s{n}"]
+    e, other = ann.sign(1, "x" * 100_000), vouch.ws()
+    assert other.publish(e)[2] is True
+    assert [client.read() for _ in range(relay.MAX_SUBS)] == [
+        ["EVENT", f"s{n}", e] for n in range(relay.MAX_SUBS)]
+    other.close()
+
 def test_a_bucket_is_one_addresss_and_fills_again():
     b = relay.Buckets("events", 2, 60)
     assert [b.take("203.0.113.9", now=0) for _ in range(3)] == [0, 0, 60]
@@ -1256,5 +1284,5 @@ def test_a_new_event_waits_in_one_copy_whoever_is_behind(tmp_path, ann):
         served.listeners.add(c)
     e = ann.sign(1, "new")
     assert asyncio.run(served.publish(e)) == (True, "")
-    waiting = [c.queue.get_nowait()[1] for c in behind]
+    waiting = [c.queue.get_nowait()[0][1] for c in behind]  # (parts, size), its data the middle part
     assert waiting[0] is waiting[1] and json.loads(waiting[0]) == e

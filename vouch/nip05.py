@@ -13,6 +13,7 @@ import re
 import socket
 import ssl
 import threading
+import time
 from urllib.parse import urlsplit
 
 TIMEOUT = 5  # seconds a domain has to connect, and then to answer whole: NIP-05's clients wait
@@ -133,8 +134,8 @@ def domain(c, pubkey):
 class Pinned(http.client.HTTPSConnection):
     """https to a domain at an address already checked, so a second lookup of its name cannot
     send the request elsewhere (DNS rebinding); its certificate checked for the domain."""
-    def __init__(self, domain, address, port, context):
-        super().__init__(domain, port, timeout=TIMEOUT, context=context)
+    def __init__(self, domain, address, port, context, timeout=TIMEOUT):
+        super().__init__(domain, port, timeout=timeout, context=context)
         self.address = address
 
     def connect(self):
@@ -163,8 +164,11 @@ def get(domain, path, port=PORT, context=None, outside=True, most=MOST,
         if not found or outside and not all(map(public, found)):
             return None
         context = context or ssl.create_default_context()
+        until = time.monotonic() + TIMEOUT  # every address's together
         for address in found:
-            asked = Pinned(domain, address, port, context)
+            if (left := until - time.monotonic()) <= 0:
+                return None
+            asked = Pinned(domain, address, port, context, left)
             try:
                 asked.connect()
                 break

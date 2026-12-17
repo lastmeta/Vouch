@@ -418,8 +418,13 @@ def cited(text):
 def decode(text):
     """A NIP-19 name (npub, note, naddr, nevent; a nostr: link too) as a dict of its parts."""
     hrp, data = unbech32(text.removeprefix("nostr:"))
+
+    def sized(v, n=32):
+        if len(v) != n:
+            raise ValueError(f"a name's key, id or kind of {len(v)} bytes, not {n}: {text[:20]}")
+        return v
     if hrp in ("npub", "note"):
-        return {"type": hrp, {"npub": "pubkey", "note": "id"}[hrp]: data.hex()}
+        return {"type": hrp, {"npub": "pubkey", "note": "id"}[hrp]: sized(data).hex()}
     if hrp not in ("naddr", "nevent"):
         raise ValueError(f"not a name Vouch reads: {hrp}")
     found = {"type": hrp, "relays": []}
@@ -429,11 +434,11 @@ def decode(text):
         t, v, data = data[0], data[2:2 + data[1]], data[2 + data[1]:]
         if t == 0:
             found["identifier" if hrp == "naddr" else "id"] = \
-                v.decode() if hrp == "naddr" else v.hex()
+                v.decode() if hrp == "naddr" else sized(v).hex()
         elif t == 1:
             found["relays"].append(v.decode())
         elif t == 2:
-            found["pubkey"] = v.hex()
+            found["pubkey"] = sized(v).hex()
         elif t == 3:
-            found["kind"] = int.from_bytes(v, "big")
+            found["kind"] = int.from_bytes(sized(v, 4), "big")
     return found

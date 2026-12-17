@@ -4,6 +4,7 @@ certificate made for it), and what an answer and a topic's read then say of a ve
 import asyncio
 import http.server
 import json
+import socket
 import ssl
 import subprocess
 import threading
@@ -149,6 +150,23 @@ def test_a_domain_is_asked_over_https_as_a_nip05_client_asks_it(domain, tmp_path
                                       "::1", "::ffff:127.0.0.1", "2606:4700::1111")] == [
         True, False, False, False, False, False, True]
 
+
+
+def test_a_domain_of_many_addresses_none_answering_is_given_timeout_for_them_all(monkeypatch):
+    """Each of a name's addresses was given TIMEOUT to connect, so one naming ten that take a
+    connection and never answer TLS held the relay's one checking thread ten TIMEOUTs, every
+    other key's check waiting: TIMEOUT is for every address together now."""
+    monkeypatch.setattr(nip05, "TIMEOUT", 0.3)
+    mute = socket.create_server(("127.0.0.1", 0), backlog=50)
+    port = mute.getsockname()[1]
+    monkeypatch.setattr(nip05.socket, "getaddrinfo", lambda *a, **k: [
+        (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", port))] * 10)
+    began = time.monotonic()
+    try:
+        assert nip05.get("localhost", "/x", port=port, outside=False) is None
+    finally:
+        mute.close()
+    assert time.monotonic() - began < 1.5  # ten TIMEOUTs are 3 s
 
 def test_the_relay_asks_a_domain_as_a_profile_names_it_and_again_a_day_after(
         domain, tmp_path, ann, bob):

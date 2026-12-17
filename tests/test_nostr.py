@@ -77,6 +77,20 @@ def test_npub_and_note_are_bech32_as_nip19s_examples():
         nostr.decode("npub10elfcs4fr0l0r8af98jlmgdh9c8tcxjvz9qkw038js35mp4dma8qzvjptq")
 
 
+
+def test_a_name_whose_key_or_id_is_not_32_bytes_is_refused():
+    """NIP-19's npub and note, and an nevent's id and an author's key, are 32 bytes, its kind 4:
+    decode took any length, so an npub of one byte named the identity "01" to the server."""
+    for name in (nostr.bech32("npub", b"\x01"), nostr.bech32("note", b"\xab" * 33),
+                 nostr.bech32("nevent", b"\x00\x01\xab"),
+                 nostr.bech32("nevent", b"\x00\x20" + b"\xab" * 32 + b"\x02\x01\xcd"),
+                 nostr.bech32("naddr", b"\x00\x01d\x03\x02\x75\x30")):
+        with pytest.raises(ValueError, match="bytes"):
+            nostr.decode(name)
+    assert nostr.decode(nostr.bech32("naddr", b"\x00\x01d\x02\x20" + b"\xcd" * 32
+                                     + b"\x03\x04\x00\x00\x75\x92")) == {
+        "type": "naddr", "relays": [], "identifier": "d", "pubkey": "cd" * 32, "kind": 30098}
+
 def test_a_name_bip173_or_nostr_tools_refuses_is_refused_before_it_is_decoded():
     """Mixed case (BIP-173: MUST NOT), and over nostr-tools' 5,000 characters (Bech32MaxSize), so
     no call holds the relay decoding a name a body's 128 KB can carry."""
@@ -213,7 +227,7 @@ def test_a_tags_number_is_ascii_digits_alone():
 
 def test_a_name_cut_short_is_not_one():
     """A NIP-19 name's TLV that ends before its length, or before what its length says."""
-    for cut in (b"\x00", b"\x00\x20" + b"x" * 31, b"\x00\x01x\x02"):
+    for cut in (b"\x00", b"\x00\x20" + b"x" * 31, b"\x00\x20" + b"x" * 32 + b"\x02"):
         for hrp in ("nevent", "naddr"):
             with pytest.raises(ValueError, match="cut short"):
                 nostr.decode(nostr.bech32(hrp, cut))
