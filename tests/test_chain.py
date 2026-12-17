@@ -7,6 +7,7 @@ import json
 import os
 import re
 import socket
+import sqlite3
 import subprocess
 import time
 import urllib.error
@@ -393,6 +394,27 @@ def test_a_reader_takes_the_deposits_kept_to_the_block_the_store_says_is_read(tm
     reader._kept(path)
     assert (reader.read_to, reader.deposits) == (10, (ledger.Deposit(ann.pubkey, 7, 100),))
 
+
+
+def test_a_reader_whose_first_store_read_failed_reads_it_again_on_the_next(tmp_path, monkeypatch):
+    """A Reader kept its chain's id before it read the block the store says is read to, so a
+    store busy at its first read left it an id and no block: each read after compared None with
+    the head, a TypeError no read catches, till the relay restarted. Its id is kept now once
+    the store is read, so the next read reads it again."""
+    path, contract = store(tmp_path), "0x" + "11" * 20
+    monkeypatch.setattr(chain, "rpc", lambda url, method, *params: {
+        "eth_chainId": hex(chain.LOCAL), "eth_blockNumber": hex(3), "eth_getLogs": []}[method])
+    kept = chain.Reader._kept
+
+    def busy(self, path):
+        monkeypatch.setattr(chain.Reader, "_kept", kept)
+        raise sqlite3.OperationalError("database is locked")
+    monkeypatch.setattr(chain.Reader, "_kept", busy)
+    reader = chain.Reader("http://unused", contract, fresh_s=0)
+    with pytest.raises(sqlite3.OperationalError):
+        reader.read(path)
+    assert reader.read(path)[1] == ledger.Chain(chain.LOCAL, contract, ())
+    assert reader.read_to == 3
 
 def reply(who, ask, text, t):
     return who.sign(1, text, [["e", ask["id"], "", "root", ask["pubkey"]], ["t", "vouch"]], t)

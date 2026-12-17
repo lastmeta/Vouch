@@ -137,12 +137,13 @@ class Reader:
         """(params, ledger.Chain) for the ledger, the deposits of the store at path brought up to
         date first."""
         with self.lock:
-            if self.id is None:
-                self.id = int(rpc(self.url, "eth_chainId"), 16)
+            if self.id is None:  # kept once the store is read, so a read that fails is again
+                id = int(rpc(self.url, "eth_chainId"), 16)
                 if self.confirmations is None:
-                    self.confirmations = 0 if self.id == LOCAL else CONFIRMATIONS
+                    self.confirmations = 0 if id == LOCAL else CONFIRMATIONS
                 self.params = ledger.PARAMS
                 self._kept(path)
+                self.id = id
             if time.monotonic() - self.read_at >= self.fresh_s:
                 try:
                     self._catch_up(path)
