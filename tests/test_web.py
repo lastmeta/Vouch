@@ -119,8 +119,7 @@ def test_the_sitemap_lists_each_topic_and_is_an_index_past_its_limit(api, ann, m
         api.http.get(f"/sitemap.xml?page={n}").content)] for n in (1, 2)]
     assert pages == [[f"{URL}/topics", f"{URL}/t/a-topic"],
                      [f"{URL}/t/b-topic", f"{URL}/t/c-topic"]]
-    assert api.http.get("/sitemap.xml?page=3").status_code == 404
-    assert api.http.get("/sitemap.xml?page=x").status_code == 404
+    assert {api.http.get(f"/sitemap.xml?page={n}").status_code for n in (0, 3, "x")} == {404}
 
 
 def test_the_indexnow_key_is_served_at_its_file(api):

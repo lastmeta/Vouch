@@ -35,6 +35,8 @@ def test_a_page_counts_by_its_path_a_topic_s_as_one_and_where_its_reader_came_fr
         ("GET /t/", "Mozilla/5.0", "www.reddit.com")]
     assert counted.calls("POST", "/api/ask", 200, b"", "curl/8", "") == [
         ("api ask", "curl/8", "")]
+    assert counted.calls("GET", "/robots.txt", 200, b"", "x", "http://[::1") == [
+        ("GET /robots.txt", "x", "")]  # a Referer no URL: counted, where it came from unsaid
     assert counted.calls("GET", "/wp-login.php", 404, b"", "x", "") == []
     assert counted.calls("POST", "/api/ask", 429, b"", "x", "") == []
 

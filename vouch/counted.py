@@ -23,7 +23,10 @@ def calls(method, path, status, body, agent, came):
     if status >= 400:
         return []
     agent = agent[:LONG]
-    came = (urlsplit(came).hostname or "")[:SHORT] if came else ""
+    try:
+        came = (urlsplit(came).hostname or "")[:SHORT] if came else ""
+    except ValueError:  # a Referer no URL, as http://[::1 is: where it came from unsaid
+        came = ""
     if path == "/mcp" and method == "POST":
         try:
             sent = json.loads(body)

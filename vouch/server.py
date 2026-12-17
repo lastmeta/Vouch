@@ -746,7 +746,7 @@ def app(path, secret, reader=None, check=None, rpcs=None):
     async def sitemap_xml(request):
         asked = request.query_params.get("page")
         number = nostr.whole(asked, 6) if asked is not None else None
-        if asked is not None and number is None:
+        if asked is not None and not number:  # its pages count from 1
             return shown("not a sitemap's page", "text/plain", 404)
         found = await relay.read(web.read_names, number or 1)
         if found is None:
