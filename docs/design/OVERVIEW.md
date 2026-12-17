@@ -355,6 +355,10 @@ Server Card is.
   of sitemaps, each `/sitemap.xml?page=<n>`. No `lastmod`: nothing the store keeps says when a
   page last changed.
 - `/robots.txt` as RFC 9309 says: everything allowed, the sitemap named.
+- `/<key>.txt`, IndexNow's key (`web.INDEXNOW`), by which the search engines that take IndexNow
+  (Bing, Yandex, Naver, Seznam) believe a send is the site's: production's gather sends them each
+  day the pages changed since its last send, a topic's version or a comment on it
+  (`python -m vouch.admin indexnow <url>`, `web.indexnow`).
 
 The door (`/`) names each. A page is a read as `topic` is, so what the relay takes bounds it
 the same ("What the relay takes").

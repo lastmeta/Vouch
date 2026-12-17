@@ -83,11 +83,12 @@ services:
     # what the MCP registry lists read into the store at its start, whole the first time, then
     # each day what changed, and npm's and PyPI's word on its packages, then x402's Bazaar whole
     # once a day (gather.py), then the reviewers' weights published by the weight key (weight.py),
-    # as services.sh's vouch-gather; of .env's keys that one alone
+    # as services.sh's vouch-gather; of .env's keys that one alone; then the site's pages new or
+    # changed sent to the search engines that take IndexNow (web.indexnow), the public site alone
     environment:
       VOUCH_KEY_WEIGHT: ${VOUCH_KEY_WEIGHT:-}
     command: sh -c "while true; do python -m vouch.admin gather; python -m vouch.admin weigh;
-      sleep 86400; done"
+      python -m vouch.admin indexnow https://${VOUCH_DOMAIN:?set VOUCH_DOMAIN}; sleep 86400; done"
 
   publish:
     <<: *web

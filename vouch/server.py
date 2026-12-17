@@ -762,6 +762,10 @@ def app(path, secret, reader=None, check=None, rpcs=None):
     async def robots_txt(request):
         return shown(web.robots(base_of(request)), "text/plain")
 
+    @mcp.custom_route(f"/{web.INDEXNOW}.txt", methods=["GET"])
+    async def indexnow_key(request):
+        return shown(web.INDEXNOW, "text/plain")
+
     @mcp.custom_route("/api/{name}", methods=["POST"])
     async def api(request):
         if (fn := served_calls.get(request.path_params["name"])) is None:

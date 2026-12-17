@@ -123,6 +123,53 @@ def test_the_sitemap_lists_each_topic_and_is_an_index_past_its_limit(api, ann, m
     assert api.http.get("/sitemap.xml?page=x").status_code == 404
 
 
+def test_the_indexnow_key_is_served_at_its_file(api):
+    """IndexNow (indexnow.org) believes a site's submission when the key it names is served at
+    /<key>.txt on its host, the key alone."""
+    r = api.http.get(f"/{web.INDEXNOW}.txt")
+    assert (r.status_code, r.headers["content-type"]) == (200, "text/plain; charset=utf-8")
+    assert r.text == web.INDEXNOW
+    assert re.fullmatch(r"[a-f0-9]{32}", web.INDEXNOW)
+
+
+def test_indexnow_is_sent_each_page_changed_since_the_last_send(api, ann):
+    """The first send names /, /topics and every topic; then only a topic whose page changed, a
+    version or a comment kept since the last send, with /topics; nothing new, nothing sent; a
+    send refused is sent again next time."""
+    at = int(time.time()) - 600
+    api.ok("publish", event=ann.topic("a-topic", "words", at=at))
+    api.ok("publish", event=(b_topic := ann.topic("b-topic", "words", at=at + 60)))
+    sent = []
+
+    def post(body):
+        sent.append(body)
+        return 200
+
+    def send(post=post):
+        with db.connect(api.path) as c:
+            return web.indexnow(c, URL, post)
+    assert send() == "IndexNow: 4 pages sent, answered 200"
+    host = URL.split("://")[1]
+    assert sent == [{"host": host, "key": web.INDEXNOW,
+                     "keyLocation": f"{URL}/{web.INDEXNOW}.txt",
+                     "urlList": [f"{URL}/", f"{URL}/topics", f"{URL}/t/a-topic",
+                                 f"{URL}/t/b-topic"]}]
+    assert send() == "IndexNow: no page changed since the last send"
+    assert len(sent) == 1
+    api.ok("publish", event=ann.topic("a-topic", "new words", at=at + 120))
+
+    def refused(body):
+        raise OSError("HTTP Error 429: Too Many Requests")
+    assert send(refused) == ("IndexNow: 2 pages not sent (HTTP Error 429: Too Many Requests),"
+                             " sent again next time")
+    assert send() == "IndexNow: 2 pages sent, answered 200"
+    assert sent[-1]["urlList"] == [f"{URL}/topics", f"{URL}/t/a-topic"]
+    assert send() == "IndexNow: no page changed since the last send"
+    api.ok("publish", event=comment(ann, b_topic, "it did the job", [["t", "used"]]))
+    assert send() == "IndexNow: 2 pages sent, answered 200"
+    assert sent[-1]["urlList"] == [f"{URL}/topics", f"{URL}/t/b-topic"]
+
+
 def test_a_name_in_another_script_is_in_the_sitemap_as_a_url_is(api, ann):
     api.ok("publish", event=ann.topic("café-api", "words"))
     loc = [u.find(f"{SM}loc").text for u in ET.fromstring(api.http.get("/sitemap.xml").content)]

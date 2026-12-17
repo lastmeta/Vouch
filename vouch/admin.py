@@ -16,7 +16,7 @@ from websockets.exceptions import WebSocketException
 from websockets.sync.client import connect
 
 import vouch
-from vouch import chain, cli, db, erc8004, gather, keys, ledger, weight
+from vouch import chain, cli, db, erc8004, gather, keys, ledger, web, weight
 
 BACKUP_S = 26 * 3600  # a daily backup, and two hours' grace
 KEEP = 30  # backups kept, the newest; VOUCH_KEEP when set, as the server's (deploy/compose.yml)
@@ -212,6 +212,9 @@ def main(argv=None):
     sub.add_parser("weigh", help="each reviewer's weight the seeds reach, and each thing's"
                    " verdict, as NIP-85's ranks by the weight key, VOUCH_KEY_WEIGHT, kept where"
                    " they changed")
+    sent = sub.add_parser("indexnow", help="the pages new or changed since the last send, sent"
+                          " to the search engines that take IndexNow")
+    sent.add_argument("url", help="where Vouch is served: https://<its domain>")
     listed = sub.add_parser("listing", help="Vouch's entry in the MCP registry, its server.json")
     listed.add_argument("url", help="where Vouch is served: https://<its domain>")
     args = parser.parse_args(argv)
@@ -251,6 +254,10 @@ def main(argv=None):
                   + (f", {unread} client{'s' * (unread != 1)} too long to read" if unread else ""))
         elif args.command == "weigh":
             print(weigh(path))
+        elif args.command == "indexnow":
+            db.init(path)
+            with db.connect(path) as c:
+                print(web.indexnow(c, args.url.rstrip("/"), web.post))
         elif args.command == "listing":
             from vouch import server  # the MCP SDK's, loaded for this alone
             print(json.dumps(server.listing(args.url.rstrip("/")), indent=2))

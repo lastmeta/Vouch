@@ -1,13 +1,16 @@
 """The topics as web pages (OVERVIEW.md, "The pages"): /t/<name>, /topics, /sitemap.xml and
-/robots.txt, for an agent that fetches a URL and the crawlers that find the topic. Each is made
+/robots.txt, for an agent that fetches a URL and the crawlers that find the topic, each page new
+or changed sent to the search engines that take IndexNow (indexnow). Each is made
 for the base URL it was asked at, and every byte anyone wrote (a topic's name, title, summary and
 content, a comment, an author's domain) is escaped where it is shown. The pages serve no script:
 a content security policy says so too. Djot is not rendered (no renderer is a dependency): a
 topic's content is shown as the text it is."""
 import html
+import json
+import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 from xml.sax.saxutils import escape as xml
 
 from vouch import kb, nostr, store, used
@@ -17,6 +20,10 @@ SAID = 2000  # characters of a comment a page says, and ... after one that holds
 READ = 256 * 1024  # bytes of comments read for a page, the one that passes it the last
 TOPICS = 50  # topics a /topics page lists
 SITEMAP = 50_000  # URLs a sitemap holds at most, as sitemaps.org says
+INDEXNOW = "9c45c8fbb72e53ba54ec6a0d73bc933a"  # this site's IndexNow key, public by design: served
+# at /<key>.txt on the host, it tells a search engine a send naming it is the site's (indexnow.org)
+INDEXNOW_API = "https://api.indexnow.org/indexnow"  # shared by Bing, Yandex, Naver, Seznam and Yep
+SENT = "indexnow"  # gather_read's source for IndexNow: the newest event the last send saw
 HEADERS = {"content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; img-src 'self';"
            " base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
            "x-content-type-options": "nosniff", "cache-control": "public, max-age=300"}
@@ -243,6 +250,40 @@ def sitemap(base, number, names, pages):
 def robots(base):
     """/robots.txt (RFC 9309): every crawler may read everything, the sitemap named."""
     return f"User-agent: *\nAllow: /\n\nSitemap: {base}/sitemap.xml\n"
+
+
+def indexnow(c, base, post):
+    """IndexNow's send (indexnow.org) of the pages at base changed since the last, its line: the
+    first time /, /topics and every topic, then each topic whose page changed, its shown version
+    or a comment on it kept since (its rowid in events past the newest the last send saw, as
+    gather_read's SENT says), with /topics. post(body) sends it, IndexNow's answer code; a send
+    refused or failing (OSError) is sent again next time."""
+    row = c.execute("select since from gather_read where source = ?", (SENT,)).fetchone()
+    (newest,) = c.execute("select coalesce(max(rowid), 0) from events").fetchone()
+    since = int(row[0]) if row else 0
+    names = [d for (d,) in c.execute(
+        "select d from topics where shown in (select id from events where rowid > ?) union"
+        " select t.d from events e join topics t on t.d = e.topic where e.rowid > ? and t.shown"
+        " is not null order by 1", (since, since))]
+    if row and not names:
+        return "IndexNow: no page changed since the last send"
+    paths = ([] if row else ["/"]) + ["/topics"] + [topic_path(d) for d in names]
+    try:
+        status = post({"host": urlsplit(base).netloc, "key": INDEXNOW,
+                       "keyLocation": f"{base}/{INDEXNOW}.txt", "urlList": [base + p for p in paths]})
+    except OSError as e:
+        return f"IndexNow: {len(paths)} pages not sent ({e}), sent again next time"
+    c.execute("insert or replace into gather_read values (?, ?)", (SENT, str(newest)))
+    return f"IndexNow: {len(paths)} pages sent, answered {status}"
+
+
+def post(body):
+    """IndexNow's answer code to body, sent to INDEXNOW_API: 200 taken, 202 taken while it checks
+    the key; a refusal raises (HTTPError, an OSError)."""
+    asked = urllib.request.Request(INDEXNOW_API, json.dumps(body).encode(), {
+        "Content-Type": "application/json; charset=utf-8", "User-Agent": "Vouch (vouchindex.dev)"})
+    with urllib.request.urlopen(asked, timeout=30) as r:
+        return r.status
 
 
 def icon(paths):
