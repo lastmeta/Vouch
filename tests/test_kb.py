@@ -1164,6 +1164,16 @@ def test_a_topic_is_named_only_when_it_holds_two_of_the_asks_words_or_all_of_a_s
     assert [t["topic"] for t in kb.match(c, "filings")] == ["edgar"]
 
 
+def test_a_word_fts5_splits_otherwise_than_python_takes_no_other_words_stem(c, ann):
+    """FTS5's unicode61 splits words by Unicode 6.1, Python's \\w by a newer one: U+19B0, a New
+    Tai Lue vowel, joins a word to Python and splits it to FTS5. A word of two terms ended every
+    ask in an IndexError, and one of none gave the next word its stem, that word then missing."""
+    kept(c, ann.topic("redis", "redis is a cache"))
+    assert [t["topic"] for t in kb.match(c, "x\u19b0z redis cache")] == ["redis"]
+    named = kb.match(c, "\u19b0 redis cache")
+    assert [t["topic"] for t in named] == ["redis"] and named[0]["missing"] == ["\u19b0"]
+
+
 def test_a_word_in_most_topics_still_weighs_so_the_topic_named_for_the_ask_ranks_first(c, ann):
     """Lucene's IDF stays above zero where FTS5's bm25 sets a word in over half the topics to
     nearly nothing, which ranked a small knowledge base of related topics by noise."""

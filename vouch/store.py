@@ -253,25 +253,28 @@ def searched(e, d):
     return title, unlinked(e["content"])
 
 
-def tokenized(c, title, content):
-    """A title and a content read by FTS5's porter tokenizer, as words holds them, into a one-row
-    index of the connection's own: temp.one_terms then holds each stem, a column that holds it
-    and how many times."""
+def tokenized(c, *rows):
+    """Rows of a title and a content read by FTS5's porter tokenizer, as the indexes hold words,
+    into an index of the connection's own, the nth row's rowid n: temp.one_terms then holds each
+    stem, a column that holds it and how many times."""
     c.execute("create virtual table if not exists temp.one"
               " using fts5(title, content, content='', tokenize='porter unicode61')")
     c.execute("create virtual table if not exists temp.one_terms using fts5vocab(temp, one, col)")
     c.execute("insert into temp.one (one) values ('delete-all')")
-    c.execute("insert into temp.one (rowid, title, content) values (1, ?, ?)", (title, content))
+    c.executemany("insert into temp.one (rowid, title, content) values (?, ?, ?)",
+                  ((n, *row) for n, row in enumerate(rows, 1)))
 
 
 def stemmed(c, words):
     """Each of words (words's) to the stem FTS5's porter tokenizer makes of it, as the indexes
-    hold words, in one read of the text they make: words and FTS5's unicode61 split a text
-    alike, so its nth token is the nth word."""
-    tokenized(c, "", " ".join(words))
+    hold words, each word a row of its own: FTS5's unicode61 splits by Unicode 6.1 where words
+    splits by Python's newer one, so a word may make two terms (its first is its stem) or none
+    (it has none), never another word's."""
+    tokenized(c, *(("", w) for w in words))
     c.execute("create virtual table if not exists temp.one_at"
               " using fts5vocab(temp, one, instance)")
-    return {words[at]: term for term, at in c.execute("select term, offset from temp.one_at")}
+    return {words[doc - 1]: term for term, doc in c.execute(
+        "select term, doc from temp.one_at where offset = 0")}
 
 
 def index(c, version):
@@ -280,7 +283,7 @@ def index(c, version):
     and the totals with them; each row written by SQLite from FTS5's count, none through
     Python."""
     r = c.execute("select rowid, * from events where id = ?", (version,)).fetchone()
-    tokenized(c, *searched(event(r), r["d"]))
+    tokenized(c, searched(event(r), r["d"]))
     c.execute("insert into topic_terms select term, ?, col = 'content', cnt from temp.one_terms",
               (r["rowid"],))
     words = dict(c.execute("select col, sum(cnt) from temp.one_terms group by col"))
@@ -623,7 +626,7 @@ def words(text):
     """The words a search matches on: folded (fold), no stop words, NIP-50's key:value extensions
     left out (none is supported): what stands between whitespace with a colon inside it. Read
     in one pass, whatever the text holds. A word is letters and digits, as FTS5's unicode61
-    splits them, so an underscore joins none."""
+    splits them (its Unicode 6.1 aside: stemmed), so an underscore joins none."""
     text = " ".join(w for w in fold(text).split() if ":" not in w[1:-1])
     return list(dict.fromkeys(w for w in re.findall(r"[^\W_]+", text) if w not in STOP))
 
