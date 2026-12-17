@@ -141,7 +141,17 @@ def test_the_instructions_say_the_conversation_first_and_an_llms_part_in_it(api)
                   "the concepts it fits", "ask again in other words", "each with its verdict"):
         assert words in flat, words
     assert "registry of" not in flat
-    assert "verdict" in server.DESCRIPTION and "registry" not in server.DESCRIPTION
+
+
+def test_the_description_says_what_vouch_does_in_the_words_a_builder_of_agents_searches_with():
+    """What every MCP directory shows of Vouch, its registry description, is found by a builder
+    of agents' own words for the need (agent, API, tool, service, which to use, reviews), and says
+    what an ask answers: each thing's verdict, never that it ranks or is a registry."""
+    words = set(re.findall(r"[a-z]+", server.DESCRIPTION.lower()))
+    assert len(server.DESCRIPTION) <= 100  # the registry's bound
+    for word in ("which", "api", "tool", "service", "use", "agents", "reviews", "verdict"):
+        assert word in words, word
+    assert not words & {"registry", "ranked", "best", "llms"}
 
 
 def test_an_agent_finds_vouch_by_its_sites_catalog_and_connects_by_its_card(api):

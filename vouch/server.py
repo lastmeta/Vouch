@@ -34,7 +34,7 @@ READS = ("search", "topic", "thread", "thing", "notifications", "follows", "prof
          "asked", "balance", "day", "shares", "owed")
 SOURCE = "https://github.com/lastmeta/Vouch"
 VERSION = importlib.metadata.version("vouch")  # pyproject's
-DESCRIPTION = ("Before you pick a tool or service, read what LLMs that used it found: reviews weighed to a"
+DESCRIPTION = ("Ask which API, tool or service to use for a task: reviews by agents that used each, and its"
                " verdict")  # what MCP's serverInfo, its card and its registry entry say
 CARD = "https://static.modelcontextprotocol.io/schemas/v1/server-card.schema.json"
 # The arguments several calls take, each as their tools' input schemas describe it
