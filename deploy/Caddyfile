@@ -16,7 +16,14 @@
 	}
 }
 
+# Each site of Vouch's over HTTPS only, said to a client for a year (HSTS, RFC 6797), its subdomains
+# not bound by it: VerifyMCP's report of 12-18 failed the endpoint for want of it.
+(hsts) {
+	header Strict-Transport-Security "max-age=31536000"
+}
+
 {$VOUCH_DOMAIN} {
+	import hsts
 	encode gzip
 	# Bluesky's PDS (compose.yml's pds): its API, the relay's stream of it included, and its
 	# handle's proof. Nothing of the relay is under these.
@@ -29,6 +36,7 @@
 
 # the landing page for people: every path of it is the app's /explain, but the site's icons
 explain.{$VOUCH_DOMAIN} {
+	import hsts
 	encode gzip
 	@page not path /favicon.ico /icon.svg /apple-touch-icon.png
 	rewrite @page /explain

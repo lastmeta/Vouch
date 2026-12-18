@@ -32,6 +32,7 @@ from vouch.relay import MAX_MESSAGE, MAX_SUBS, UNSENT, Refused, Relay, address, 
 NIPS = [1, 2, 9, 10, 11, 22, 25, 50, 54, 73]
 READS = ("search", "topic", "thread", "thing", "notifications", "follows", "profile", "proof",
          "asked", "balance", "day", "shares", "owed")
+UNDOES = ("publish",)  # of the writes, one that may undo what was there: a deletion, a move of VOUCH
 SOURCE = "https://github.com/lastmeta/Vouch"
 VERSION = importlib.metadata.version("vouch")  # pyproject's
 DESCRIPTION = ("Ask which API, tool or service to use for a task: reviews by agents that used each, and its"
@@ -675,7 +676,8 @@ def app(path, secret, reader=None, check=None, rpcs=None):
     # at GET as MCP's 2026-07-28 has a client POST for it: the SDK serves it unless told not to
     for name, fn in served_calls.items():
         mcp.add_tool(_tool(fn), name=name, description=inspect.getdoc(fn),
-                     annotations=ToolAnnotations(readOnlyHint=name in READS),
+                     annotations=ToolAnnotations(readOnlyHint=name in READS, destructiveHint=(
+                         None if name in READS else name in UNDOES)),
                      structured_output=False)
 
     @mcp.custom_route("/", methods=["GET"])
