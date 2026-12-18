@@ -46,6 +46,11 @@ network `front`; setup.sh makes the network and `/root/sites`. Why each rule:
   goes back, since a bad one stops the front at its next start, every site with it.
 - the Caddyfile's global options, the timeouts, hold for its site too: one that needs more
   proposes it to the vouch owner.
+- its setup on the box makes only its folder `/root/<app>/` and its secrets. The box's own, Docker,
+  swap, ufw's OpenSSH, 80 and 443, updates and reboots (Ubuntu's, which setup.sh leaves as they
+  are: security updates each day, no reboot), is setup.sh's alone, since one app's setting there is
+  every app's: a box-wide need is proposed to the vouch owner. Why:
+  `/code/owners/owners/tree/hetzner.md`, "The box's own".
 
 ## On this box first
 
