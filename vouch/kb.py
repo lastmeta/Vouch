@@ -474,15 +474,15 @@ def reviewed_lines(reviewed):
             said = {r.get("review") for v in t["verdicts"] for r in v["rests_on"] if "content" in r}
             lines.append(f"\n{n}. {on}\nReview it by {by}"
                          + "".join(map(verdict_lines, t["verdicts"]))
-                         + ("" if t["review"]["id"] in said else review_line(t["review"])))
+                         + ("" if t["review"]["id"] in said else "\n" + review_line(t["review"])))
     return lines
 
 
 def review_line(r):
-    """A review as an answer says it, after a line break: its rating, its reviewer's weight and
-    its words, quoted (verdict_lines says a verdict's reviews so)."""
+    """A review as an answer says it, a verdict's (verdict_lines) and a thing's found by it
+    (reviewed_lines): its rating, its reviewer's weight and its words, quoted."""
     rated = f"Rated {r['rating']}" if r["rating"] is not None else "Reviewed"
-    return f'\n{rated} by a reviewer weighed {r["weight"]} of 100: "{r["content"]}"'
+    return f'{rated} by a reviewer weighed {r["weight"]} of 100: "{r["content"]}"'
 
 
 def topic_lines(topics):
@@ -658,13 +658,12 @@ def verdict_line(v):
 
 def verdict_lines(v):
     """A verdict's lines in an answer, each after a line break: its line (verdict_line), where
-    one is published, then one of each review whose words it says (told): its rating, its
-    reviewer's weight and its words, quoted; then its thing's ERC-8004 ratings where it has any
-    (erc8004_text)."""
+    one is published, then one of each review whose words it says (told, review_line); then
+    its thing's ERC-8004 ratings where it has any (erc8004_text)."""
     on = f" on {v['thing']}" if "thing" in v else ""
     return (f"\n{verdict_line(v)}" + "".join(
-        f'\nRated {r["rating"]} by a reviewer weighed {r["weight"]} of 100: "{r["content"]}"'
-        for r in v["rests_on"] if "content" in r) if "comment_cnt" in v else "") + (
+        f"\n{review_line(r)}" for r in v["rests_on"] if "content" in r)
+        if "comment_cnt" in v else "") + (
         f"\nERC-8004{on}: {erc8004_text(v['erc8004'])}" if "erc8004" in v else "")
 
 

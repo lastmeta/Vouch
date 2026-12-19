@@ -131,7 +131,7 @@ def ask_html(base, q, found):
     blocks = [(topics, kb.topic_lines(topics) if topics else []),
               (listed, kb.listed_lines(listed)), (reviewed, kb.reviewed_lines(reviewed))]
     blocks.sort(key=lambda b: kb.leading(b[0]), reverse=True)  # as kb.answer_text orders them
-    parts = [f"<p>{esc(lines[0])}</p><ol>" + "".join(answered(base, t, text) for t, text in
+    parts = [f'<p>{esc(lines[0])}</p><ol class="ans">' + "".join(answered(base, t, text) for t, text in
                                                      zip(things, lines[1:])) + "</ol>"
              for things, lines in blocks if lines] or [f"<p>{esc(kb.answer_text([]))}</p>"]
     body = (f"<h1>{esc(short(q, 200))}</h1><p>What Vouch answers an agent that asks this, by MCP"
@@ -141,18 +141,32 @@ def ask_html(base, q, found):
 
 def answered(base, thing, text):
     """A thing an answer names (kb's lines of it, text) as a list item: a topic's title linked to
-    its page, then the rest of its lines, its nostr: line left out."""
+    its page, its verdicts' lines under it, each one bold line (CSS, cut by an ellipsis on a
+    phone: kb's words run past one), one on the thing itself not naming it again, then what it
+    says of itself, then the rest
+    of its lines, its nostr: line left out, each review quoted folded past two lines (CSS), a tap
+    opening it: a phone compares two or three choices a screen (human 12-19, at 390 px: one a
+    screen, its verdict at its foot under a review quoted whole)."""
     lines = [line for line in text.split("\n")[1:] if not line.startswith("nostr:")]
     lines[0] = lines[0].split(". ", 1)[1]  # its number: the list numbers it
     head, title = lines[0], thing.get("title") or ""
     if thing.get("topic") and thing.get("kind", "topic") == "topic" and head.startswith(title):
         name = f'<a href="{esc(base + topic_path(thing["topic"]))}">{esc(title)}</a>'
-        said = head[len(title):]
+        said = head[len(title) + 2:]  # past its ": "
     else:  # a thing listed, its name or id first
-        name, colon, said = head.partition(": ")
-        name, said = esc(name), colon + said
-    return (f"<li><b>{name}</b>{esc(said)}"
-            + "".join(f"<br>{esc(line)}" for line in lines[1:]) + "</li>")
+        name, _, said = head.partition(": ")
+        name = esc(name)
+    shown, own = [v for v in thing.get("verdicts", ()) if "comment_cnt" in v], thing.get("id")
+    bold = {kb.verdict_line(v): kb.verdict_line({k: x for k, x in v.items() if k != "thing" or
+                                                 x != own}) for v in shown}  # its own: no "on"
+    quoted = {kb.review_line(r) for v in shown for r in v["rests_on"] if "content" in r} | (
+        {kb.review_line(thing["review"])} if "review" in thing else set())
+    rest = "".join(f'<details class="q"><summary><span>{esc(line)}</span></summary></details>'
+                   if line in quoted else f'<div class="m">{esc(line)}</div>'
+                   for line in lines[1:] if line not in bold)
+    return (f"<li><b>{name}</b>" + "".join(f'<div class="v">{esc(bold[line])}</div>'
+                                           for line in lines[1:] if line in bold)
+            + (f"<div>{esc(said)}</div>" if said else "") + rest + "</li>")
 
 
 def read_topic(c, name):
@@ -426,6 +440,12 @@ STYLE = (
     "pre.copy{background:#14181f;color:#e8ecf4;border-radius:.8rem;padding:2.8rem 1.2rem 1.1rem;margin:1rem 0;"
     "white-space:pre-wrap;overflow-wrap:anywhere;font:1rem/1.4 ui-monospace,SFMono-Regular,Menlo,Consolas,"
     "monospace;user-select:all;-webkit-user-select:all}"
+    "ol.ans{padding:0;list-style-position:inside}ol.ans>li{margin:0 0 1.4rem}"
+    ".ans .v{font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.ans .m,details.q{color:var(--mute);font-size:.92rem}"
+    "details.q{margin:0}details.q summary{list-style:none;cursor:pointer}"
+    "details.q summary::-webkit-details-marker{display:none}"
+    "details.q summary span{display:-webkit-box;-webkit-box-orient:vertical;"
+    "-webkit-line-clamp:2;overflow:hidden}details.q[open] summary span{display:inline}"
     "button.cp{position:absolute;top:.6rem;right:.6rem;padding:.3rem .8rem;font-size:.85rem;"
     "font-weight:600;background:#2c3340;color:#e8ecf4;border-radius:.5rem}"
     ".note{color:var(--mute);font-size:.95rem}"

@@ -376,7 +376,8 @@ def test_a_person_asks_on_the_web_and_the_ask_keeps_nothing(api, ann):
         assert "form-action 'self';" in r.headers["content-security-policy"], at
     r = api.http.get("/ask", params={"q": "macro series api"})
     assert (r.status_code, r.headers["content-type"]) == (200, "text/html; charset=utf-8")
-    assert f'<b><a href="{URL}/t/fred-api">FRED: the API</a></b>: Macro series by API' in r.text
+    assert f'<b><a href="{URL}/t/fred-api">FRED: the API</a></b><div>Macro series by API</div>' \
+        in r.text
     assert 'value="macro series api"' in r.text and '<meta name="robots" content="noindex">' in r.text
     assert "nostr:naddr" not in r.text
     assert api.ok("asked")["asks"] == []
@@ -385,6 +386,46 @@ def test_a_person_asks_on_the_web_and_the_ask_keeps_nothing(api, ann):
     assert api.http.get("/ask", params={"q": "a " * 1100 + " ".join(map(str, range(1100)))}
                         ).status_code == 400
     assert "Disallow: /ask" in api.http.get("/robots.txt").text
+
+
+def test_an_answer_shows_each_choices_verdict_under_its_name_its_quote_folded(api):
+    """human 12-19, at 390 px: an answer showed one choice a screen, its verdict at its foot
+    under a review quoted whole, each choice in a numbered list's indent. Each choice's verdicts
+    are bold lines under its name, a review quoted folded past two lines, a tap opening it, and
+    the list has no indent, so a phone compares two or three choices a screen (scripts/look)."""
+    said = "1: it did the job." + " Sign-in codes by SMTP from smtplib, DKIM and SPF set." * 4
+    rests = [{"review": "r1", "pubkey": "p1", "rating": "1", "weight": 100, "content": said}]
+    verdict = {"address": "30818:p1:resend", "rank": 100, "comment_cnt": 2, "rests_on": rests}
+    topic = {"topic": "resend", "title": "Resend", "summary": "Mail from your own domain",
+             "naddr": "naddr1resend", "plus": 0.0, "shares": 0, "trials": [], "missing": [],
+             "used": {"reporting": 1, "proven": 0, "paid": 0, "crossed": 0}, "domain": "lit.app",
+             "builder": False, "verdicts": [verdict, {**verdict, "thing": "pkg:npm/resend"}],
+             "expected": 0.7}
+    mcp = "https://mail.example/mcp"
+    listed = {"name": "app.mail/send", "title": "Mail", "description": "Sends mail.", "id": mcp,
+              "reviews": 1, "verdicts": [{**verdict, "thing": mcp}], "expected": 0.6}
+    review = {"id": "r2", "rating": "0.9", "weight": 80, "content": "Sent 10k receipts."}
+    reviewed = {"kind": "thing", "id": "pkg:npm/mailer", "title": None, "verdicts": [],
+                "review": review, "expected": 0.5}
+    text = web.ask_html(URL, "send mail", ([topic], [listed], [reviewed]))
+    fold = '<details class="q"><summary><span>Rated {} by a reviewer weighed {} of 100: &quot;{}&quot;'
+    of = "100 of 100: 1 weighed review of 2 comments</div>"
+    for part in (f'<li><b><a href="{URL}/t/resend">Resend</a></b><div class="v">Verdict: {of}'
+                 f'<div class="v">Verdict on pkg:npm/resend: {of}<div>Mail from your own domain'
+                 '</div><div class="m">By lit.app</div>' + fold.format(1, 100, said),
+                 f'<li><b>Mail (app.mail/send)</b><div class="v">Verdict: {of}<div>Sends mail.</div>',
+                 '<li><b>pkg:npm/mailer</b><div class="m">Review it by its id pkg:npm/mailer</div>'
+                 + fold.format(0.9, 80, "Sent 10k receipts.")):
+        assert part in text, part
+    assert text.count('<ol class="ans">') == 3 and "<ol>" not in text
+    assert "nostr:" not in text
+    rule = re.search(r"ol\.ans\{[^}]*\}", web.STYLE).group()
+    assert "padding:0" in rule and "list-style-position:inside" in rule, rule
+    line = re.search(r"\.ans \.v\{[^}]*\}", web.STYLE).group()
+    assert "white-space:nowrap" in line and "text-overflow:ellipsis" in line, line
+    clamp = re.search(r"details\.q summary span\{[^}]*\}", web.STYLE).group()
+    assert "-webkit-line-clamp:2" in clamp and "overflow:hidden" in clamp, clamp
+    assert re.search(r"details\.q\[open\] summary span\{[^}]*display:inline", web.STYLE)
 
 
 def test_a_get_on_a_call_says_how_to_call_it(api):
