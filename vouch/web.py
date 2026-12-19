@@ -121,19 +121,17 @@ def page(base, path, title, summary, body, q="", robots=""):
 
 def ask_html(base, q, found):
     """/ask as HTML at base: the search box, and for words q what ask answers an agent (found,
-    kb.answering's (topics, listed, reviewed)), its blocks in the answer's order, each topic a
-    link to its page; its Nostr address left to the agent; or why q is refused (found a str)."""
+    kb.answering's (topics, listed, reviewed)), its runs in the answer's order (kb.shown),
+    each topic a link to its page; its Nostr address left to the agent; or why q is refused
+    (found a str)."""
     if not q or isinstance(found, str):
         body = (f"<h1>Ask Vouch</h1><p>{esc(found or 'What an agent asks before it picks a tool:'
                 ' what it needs done and its situation, in plain words.')}</p>")
         return page(base, "/ask", "Ask", "Ask Vouch what to use.", body, q, "noindex")
-    topics, listed, reviewed = found
-    blocks = [(topics, kb.topic_lines(topics) if topics else []),
-              (listed, kb.listed_lines(listed)), (reviewed, kb.reviewed_lines(reviewed))]
-    blocks.sort(key=lambda b: kb.leading(b[0]), reverse=True)  # as kb.answer_text orders them
-    parts = [f'<p>{esc(lines[0])}</p><ol class="ans">' + "".join(answered(base, t, text) for t, text in
-                                                     zip(things, lines[1:])) + "</ol>"
-             for things, lines in blocks if lines] or [f"<p>{esc(kb.answer_text([]))}</p>"]
+    parts = [f'<p>{esc(lines[0])}</p><ol class="ans"' + f' start="{before + 1}"' * bool(before)
+             + ">" + "".join(answered(base, t, text) for t, text in zip(things, lines[1:]))
+             + "</ol>"
+             for things, before, lines in kb.shown(*found)] or [f"<p>{esc(kb.answer_text([]))}</p>"]
     body = (f"<h1>{esc(short(q, 200))}</h1><p>What Vouch answers an agent that asks this, by MCP"
             f" at {esc(base)}/mcp.</p>{''.join(parts)}")
     return page(base, "/ask", short(q, 100), "What Vouch answers this ask.", body, q, "noindex")

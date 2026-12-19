@@ -208,8 +208,8 @@ def calls(relay):
         one found: its id, rating, its reviewer's weight and its words. Each of the three goes best
         first by expected, the rating its weighed reviews of a need your words say (most of the
         need's words) lead one to expect, 0 to 1 (Laplace's rule of succession: 1/2 with none),
-        then by merged, its score on one scale for all three; the text's blocks go best first
-        the same way, by their best, and none under half the best's merged is named. Each topic
+        then by merged, its score on one scale for all three; the text says the three as one
+        list merged the same way, and none under half the best's merged is named. Each topic
         and listed thing has verdicts, as
         thing says a verdict (a topic's of each thing its version names, else its own; a listed
         thing's of each of its ids, and one with erc8004 alone where it has those ratings), the

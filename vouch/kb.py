@@ -198,8 +198,8 @@ def merged(c, said):
     topic as in a listing. Each index ranks its own by its own statistics (match, found,
     by_reviews), as one IDF for all three dropped right topics (12-14); what each names is scored
     by these too, its length weighed against its own index's mean (a topic's body is an
-    article, a listing's a line), its merged score, by which an answer's blocks are ranked
-    (answer_text) and its topics within theirs (match)."""
+    article, a listing's a line), its merged score, by which an answer's blocks are merged
+    (runs) and its topics within theirs (match)."""
     terms = ",".join("?" * len(said))
     df = dict.fromkeys(said, 0)
     for sql in (f"select term, count(distinct doc) from topic_terms where term in ({terms})"
@@ -352,12 +352,29 @@ def expected(rests):
     return (rated * n + PRIOR[0]) / (n + PRIOR[1])
 
 
-def leading(block):
-    """What places an answer's block among the others (answer_text), the greater first: its
-    best's expected rating (expected; 1/2 on a card without one), then its best merged score;
-    an empty one last."""
-    return max(((t.get("expected", PRIOR[0] / PRIOR[1]), t.get("merged", 0)) for t in block),
-               default=(-1, 0))
+def ranked(t):
+    """What places a thing an answer names among the others (runs), the greater first: its
+    expected rating (expected; 1/2 on a card without one), then its merged score (merged)."""
+    return t.get("expected", PRIOR[0] / PRIOR[1]), t.get("merged", 0)
+
+
+def runs(*blocks):
+    """An answer's blocks (topics, listed, reviewed), each best first, as one list merged as
+    ranked lists are (a k-way merge: each block's own order kept, the next the head that ranks
+    greater, a tie to the block first named), its things of one block in a row a run: (the
+    block's place, how many of it go before the run, its things). So a block's tail goes below
+    another's better head: an ask for email put three topics lacking its words, rated as none
+    reviewed them, above five listed senders holding them all, since their block was led by the
+    sender its reviews rated best (human, 12-19)."""
+    at, out = [0] * len(blocks), []
+    while left := [k for k, b in enumerate(blocks) if at[k] < len(b)]:
+        k = max(left, key=lambda k: (ranked(blocks[k][at[k]]), -k))
+        if out and out[-1][0] == k:
+            out[-1][2].append(blocks[k][at[k]])
+        else:
+            out.append((k, at[k], [blocks[k][at[k]]]))
+        at[k] += 1
+    return out
 
 
 def cut(*blocks):
@@ -420,19 +437,32 @@ def answer_text(topics, listed=(), reviewed=()):
     verdicts'; then the things found by their reviews (by_reviews), a line saying them, and of
     each a line with what it is, its id or topic to review it by, its verdicts' and the review's
     words (a review a verdict line quotes already is not said again); then, once for all, the
-    asking for a report of one used (ASK_REPORT). Ranked as one: the three blocks go best first
-    (leading), each by its best's expected rating, then the merged score of its best (merged), a
-    tie in that order, so an answer leads with what its weighed reviews rate best, then what
-    holds the ask's own words, whichever index holds it (aggregated search's block ranking:
-    Arguello et al., A Methodology for Evaluating Aggregated Search Results, ECIR 2011)."""
-    lines = topic_lines(topics) if topics else [
-        "Vouch's knowledge base has no topic for this yet. Ask again in other words, as a builder"
-        " of it would say what it does and how it works, or build it and write the topic: a"
-        " NIP-54 article, kind 30818."]
-    blocks = [(topics, lines), (listed, listed_lines(listed)), (reviewed, reviewed_lines(reviewed))]
-    blocks.sort(key=lambda b: leading(b[0]), reverse=True)  # stable: a tie in this order
-    return ("\n\n".join("\n".join(lines) for _, lines in blocks if lines)
-            + (ASK_REPORT if topics or listed or reviewed else ""))
+    asking for a report of one used (ASK_REPORT). Ranked as one (shown): what its weighed
+    reviews rate best first, then what holds the ask's own words, whichever index holds it
+    (aggregated search: Arguello et al., A Methodology for Evaluating Aggregated Search Results,
+    ECIR 2011); no topic, that said last."""
+    paras = ["\n".join(lines) for _, _, lines in shown(topics, listed, reviewed)]
+    if not topics:
+        paras.append("Vouch's knowledge base has no topic for this yet. Ask again in other words,"
+                      " as a builder of it would say what it does and how it works, or build it and"
+                      " write the topic: a NIP-54 article, kind 30818.")
+    return "\n\n".join(paras) + (ASK_REPORT if topics or listed or reviewed else "")
+
+
+MORE = ("topic", "topics"), ("thing listed", "things listed"), (
+    "thing found by its reviews", "things found by their reviews")  # a run's line past its first
+
+
+def shown(topics, listed=(), reviewed=()):
+    """An answer's runs (runs) as it shows them, each (its things, how many of its block go
+    before it, its lines): its block's line saying them where the run is its first, else how many
+    more of it, below what is above; then a line each, numbered on through its block."""
+    lines = topic_lines(topics), listed_lines(listed), reviewed_lines(reviewed)
+    return [(things, before, [lines[k][0] if not before else
+                              f"{len(things)} more {MORE[k][len(things) > 1]}, below what is above"
+                              " by weighed reviews of your need, then by match:",
+                              *lines[k][1 + before:1 + before + len(things)]])
+            for k, before, things in runs(topics, listed, reviewed)]
 
 
 def listed_lines(listed):

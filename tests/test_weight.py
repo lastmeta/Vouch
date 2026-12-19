@@ -381,13 +381,15 @@ def test_an_answer_leads_with_the_thing_its_weighed_reviews_of_the_need_rate_bes
         c, ann, bob, monkeypatch):
     """Among the things an ask fits (kb.cut), each card has the rating its thing is expected to
     have by its weighed reviews of the need the ask says (kb.fitting, kb.expected), and each block
-    goes best first by it, a tie by match as before, the blocks by their leaders the same way:
-    so a relay its reviews say refused or kept nothing goes after those that kept what was
-    published, and a topic none reviewed for it after a thing proven good, however well each
-    matched (the six relays Vouch publishes to, reviewed 12-19); and each block is capped after
-    it is so ordered, so nostr.mom, proven good and its index's sixth by words, is named in place
-    of relay.damus.io, proven bad and its best (production, 12-19). A review of another need
-    moves nothing."""
+    goes best first by it, a tie by match as before; the blocks are shown merged as ranked lists
+    are (kb.runs), each block's order kept, so a block's tail goes below another block's better
+    head: a relay its reviews say refused or kept nothing goes after those that kept what was
+    published and after a topic none reviewed for it, which goes after a thing proven good,
+    however well each matched (the six relays Vouch publishes to, reviewed 12-19; an ask for email
+    put three topics lacking its words above the listed senders, human 12-19); and each block is
+    capped after it is so ordered, so nostr.mom, proven good and its index's sixth by words, is
+    named in place of relay.damus.io, proven bad and its best (production, 12-19). A review of
+    another need moves nothing."""
     by = Who("weight")
     monkeypatch.setattr(weight, "KEY", by.pubkey)
     ask, now = "nostr relay to publish events to", int(time.time()) - 100
@@ -420,7 +422,12 @@ def test_an_answer_leads_with_the_thing_its_weighed_reviews_of_the_need_rate_bes
     assert [t["id"] for t in reviewed] == [at for at, *_ in relays[2:] + relays[1:2]]
     assert [round(t["expected"], 3) for t in reviewed] == [0.667] * 4 + [0.367]
     text = kb.answer_text(topics, listed, reviewed)
-    assert text.index("relay.primal.net") < text.index("relay.snort.social") < text.index(
-        "nostr-sdk")
+    assert text.index("relay.primal.net") < text.index("nostr.mom") < text.index(
+        "nostr-sdk") < text.index("relay.snort.social")
+    assert "\n\n1 more thing found by its reviews, below what is above" in text
+    assert "\n5. https://relay.snort.social/" in text  # numbered on from its block's first four
+    page = web.ask_html("https://vouch.example", ask, (topics, listed, reviewed))
+    assert page.index("nostr.mom") < page.index("nostr-sdk") < page.index("relay.snort.social")
+    assert page.count('<ol class="ans"') == 3 and '<ol class="ans" start="5">' in page
     other = kb.answering(c, "nostr relay for a chat app")  # says one of the need's three words
     assert {t.get("expected") for b in other for t in b} == {0.5}

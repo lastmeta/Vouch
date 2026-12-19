@@ -305,8 +305,9 @@ Vouch's relay answers each ask it receives:
    sample size, Kish's), each block goes best first by it, a tie in the order above, and only
    then is cut to its 10 topics or 5 things (retrieve, rerank, cut to the page), each index
    handing its best 100 by words (`kb.RERANK`, a reranking's depth): so one proven good that its
-   words rank sixth is named in place of one proven bad. The blocks go by their best the same
-   way (`kb.leading`). So a thing no review of the need weighs is
+   words rank sixth is named in place of one proven bad. The blocks are said as one list merged
+   the same way (`kb.runs`: a k-way merge, each block's order kept), each run of one block under
+   its line, so a block's tail goes below another's better head. So a thing no review of the need weighs is
    expected at 1/2, between one its reviews proved good for it and one they proved bad, and an
    answer leads with the best proven of the things that fit ("This is your best choice now",
    prime 12-06). The answer ends asking for a report of one used, and saying how.
@@ -379,7 +380,7 @@ Server Card is. Each opens with the people page's header and has its one style (
   of sitemaps, each `/sitemap.xml?page=<n>`. No `lastmod`: nothing the store keeps says when a
   page last changed.
 - `/ask?q=<words>`: what `ask` answers an agent for those words, for a person deciding whether
-  to connect one (human, 12-19): its blocks in the answer's order, each topic a link to its page.
+  to connect one (human, 12-19): its runs in the answer's order, each topic a link to its page.
   A GET is safe (RFC 9110, 9.2.1), so it keeps no ask (`keep` false) and says `noindex`. Each
   page has its search box, a GET form to it; a GET on `/api/<call>` answers 405 with how to call
   it and this URL.
