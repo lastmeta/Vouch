@@ -546,10 +546,13 @@ def test_the_builder_card_counts_the_asks_kept_and_promises_none(api):
 def test_a_builder_reads_what_listing_publishes_before_pasting_its_line(api):
     """human 12-19: before a builder at a company pastes the line, whoever says yes must know
     under whose name it appears, whether it can be changed or taken down, and whether anyone else
-    can edit it: under the line, as store.show and NIP-09 do it."""
+    can edit it: under the line, as store.show and NIP-09 do it; and that a version by another
+    shows as by its author, so backing it with VOUCH never puts words under the builder's name
+    (human 12-19 22:46, kb.by)."""
     said = web.listing(URL)
     assert said.startswith(web.pasted(f"List my product on Vouch, as {URL}/llms.txt says."))
     for words in ("signed by your agent's own key", "as by your domain", "new version",
-                  "delete it", "cannot change yours", "backed by more VOUCH"):
+                  "delete it", "cannot change yours", "backed by more VOUCH",
+                  "shown as by them, never as yours"):
         assert words in said, words
     assert said in api.http.get("/", headers={"accept": "text/html"}).text

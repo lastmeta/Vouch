@@ -488,12 +488,14 @@ def listing(base):
     """The line a builder gives its agent to list its product (llms.txt's "List a product you
     make"), and under it what that publishes, as whoever at its company says yes must know
     (human 12-19): whose name it is under (nip05), that it can be changed or taken down (a new
-    version supersedes, NIP-09 hides), and what others can do (store.show)."""
+    version supersedes, NIP-09 hides), and what others can do (store.show), theirs shown as by
+    them (kb.by), so VOUCH behind a rival's never puts its words under the builder's name."""
     return (pasted(f"List my product on Vouch, as {esc(base)}/llms.txt says.")
             + '<p class="note">The page is signed by your agent\'s own key and shows as by your domain'
             " once that key's profile names it (NIP-05). Your agent can publish a new version or"
             " delete it at any time. Others may write versions of their own but cannot change"
-            " yours; the first one written stays shown unless another is backed by more VOUCH.</p>")
+            " yours; the first one written stays shown unless another is backed by more VOUCH,"
+            " and another's is shown as by them, never as yours.</p>")
 
 
 def home(base, figures, name):
