@@ -41,7 +41,7 @@ def test_a_topic_is_a_page_whose_every_stranger_byte_is_escaped(api, ann, bob):
     assert r.headers["x-content-type-options"] == "nosniff"
     html = r.text
     assert re.findall(r"<(?!/?(?:html|head|meta|title|link|style|body|main|h1|h2|p|pre|a|b|ul|li|"
-                      r"nav|dl|dt|dd|section|article|header|footer|span|div)\b)[a-zA-Z]", html) \
+                      r"nav|dl|dt|dd|section|article|header|footer|span|div|form|input|button|ol|br|details|summary)\b)[a-zA-Z]", html) \
         == [], "an element nothing here makes"
     assert "<script" not in html.lower() and "<img" not in html.lower()
     assert "onerror=alert(2)>" not in html
@@ -176,10 +176,10 @@ def test_a_name_in_another_script_is_in_the_sitemap_as_a_url_is(api, ann):
     assert "café-api" in api.http.get("/t/caf%C3%A9-api").text
 
 
-def test_robots_allows_all_and_names_the_sitemap(api):
+def test_robots_allows_all_but_the_asks_and_names_the_sitemap(api):
     r = api.http.get("/robots.txt")
     assert (r.status_code, r.headers["content-type"]) == (200, "text/plain; charset=utf-8")
-    assert r.text == f"User-agent: *\nAllow: /\n\nSitemap: {URL}/sitemap.xml\n"
+    assert r.text == f"User-agent: *\nDisallow: /ask\nAllow: /\n\nSitemap: {URL}/sitemap.xml\n"
 
 
 def test_the_door_links_the_pages(api):
@@ -282,3 +282,37 @@ def test_each_page_names_vouchs_logo_as_its_icon_and_the_site_serves_it(api, ann
         assert "img-src 'self'" in r.headers["content-security-policy"], at
     home = api.http.get("/", headers={"accept": "text/html"}).text
     assert 'rel="apple-touch-icon" href="/apple-touch-icon.png"' in home
+
+
+def test_a_person_asks_on_the_web_and_the_ask_keeps_nothing(api, ann):
+    """human 12-19: a developer will not add an MCP server it has not seen answer, so each page
+    has a search box (a GET form, no script) and /ask?q= answers as ask answers an agent, each
+    topic a link to its page. A GET is safe (RFC 9110, 9.2.1): it keeps no ask, and its pages
+    are for no crawler."""
+    api.ok("publish", event=ann.topic("fred-api", "US macro series.", title="FRED: the API",
+                                      summary="Macro series by API"))
+    for at in ("/t/fred-api", "/topics", "/explain", "/ask"):
+        r = api.http.get(at, headers={"accept": "text/html"})
+        assert f'<form action="{URL}/ask" method="get" role="search">' in r.text, at
+        assert f"form-action 'self' {URL}" in r.headers["content-security-policy"], at
+    r = api.http.get("/ask", params={"q": "macro series api"})
+    assert (r.status_code, r.headers["content-type"]) == (200, "text/html; charset=utf-8")
+    assert f'<b><a href="{URL}/t/fred-api">FRED: the API</a></b>: Macro series by API' in r.text
+    assert 'value="macro series api"' in r.text and '<meta name="robots" content="noindex">' in r.text
+    assert "nostr:naddr" not in r.text
+    assert api.ok("asked")["asks"] == []
+    none = api.http.get("/ask", params={"q": "zzyzx quux"})
+    assert none.status_code == 200 and "no topic for this yet" in none.text
+    assert api.http.get("/ask", params={"q": "a " * 1100 + " ".join(map(str, range(1100)))}
+                        ).status_code == 400
+    assert "Disallow: /ask" in api.http.get("/robots.txt").text
+
+
+def test_a_get_on_a_call_says_how_to_call_it(api):
+    """GET /api/ask?q= in a browser answered a bare Method Not Allowed (human 12-19)."""
+    r = api.http.get("/api/ask", params={"q": "email"})
+    assert (r.status_code, r.headers["allow"]) == (405, "POST")
+    why = r.json()["error"]
+    assert f"POST {URL}/api/ask a JSON object of its arguments" in why
+    assert f"{URL}/ask?q=" in why
+    assert api.http.get("/api/nope").status_code == 404

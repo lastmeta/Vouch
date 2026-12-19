@@ -694,7 +694,7 @@ def app(path, secret, reader=None, check=None, rpcs=None):
         if "text/html" in accept:  # a browser: a person's page, the text at /llms.txt
             figures, base = await relay.read(web.read_figures), str(request.base_url).rstrip("/")
             return Response(web.home(base, figures, card(base)["name"]),
-                            headers=web.HEADERS | {"vary": "Accept"}, media_type="text/html")
+                            headers=web.headers(base) | {"vary": "Accept"}, media_type="text/html")
         return agent_text(request)
 
     def agent_text(request):
@@ -705,7 +705,8 @@ def app(path, secret, reader=None, check=None, rpcs=None):
     async def explain(request):  # explain.<domain>, every path of it rewritten here by Caddy
         figures = await relay.read(web.read_figures)
         base = str(request.base_url).rstrip("/").replace("://explain.", "://", 1)
-        return Response(web.explain(base, figures), headers=web.HEADERS, media_type="text/html")
+        return Response(web.explain(base, figures), headers=web.headers(base),
+                        media_type="text/html")
 
     @mcp.custom_route("/llms.txt", methods=["GET"])
     async def llms(request):
@@ -729,24 +730,34 @@ def app(path, secret, reader=None, check=None, rpcs=None):
     def base_of(request):
         return str(request.base_url).rstrip("/")
 
-    def shown(body, media, status=200, **headers):
-        return Response(body, status, web.HEADERS | headers, media)
+    def shown(body, media, status=200, base="", **headers):
+        return Response(body, status, web.headers(base) | headers, media)
 
     @mcp.custom_route("/t/{name:path}", methods=["GET"])
     async def topic_page(request):
         base, name = base_of(request), request.path_params["name"]
         if not (d := kb.normalize(name)) or len(d.encode()) > nostr.NAMED:
-            return shown(web.missing(base, name[:nostr.NAMED]), "text/html", 404)
+            return shown(web.missing(base, name[:nostr.NAMED]), "text/html", 404, base)
         if d != name:
             return Response(status_code=301, headers={"location": base + web.topic_path(d)})
         if (found := await relay.read(web.read_topic, d)) is None:
-            return shown(web.missing(base, d), "text/html", 404)
-        return shown(web.topic_html(base, found), "text/html")
+            return shown(web.missing(base, d), "text/html", 404, base)
+        return shown(web.topic_html(base, found), "text/html", base=base)
+
+    @mcp.custom_route("/ask", methods=["GET"])
+    async def ask_page(request):  # a person's ask, answered as ask answers an agent, kept not
+        base, q = base_of(request), request.query_params.get("q", "").strip()
+        if not q:
+            return shown(web.ask_html(base, "", None), "text/html", base=base)
+        if why := store.too_many(q, "an ask"):
+            return shown(web.ask_html(base, q, why), "text/html", 400, base)
+        return shown(web.ask_html(base, q, await relay.match(q)), "text/html", base=base)
 
     @mcp.custom_route("/topics", methods=["GET"])
     async def topics_page(request):
         rows, more = await relay.read(web.read_topics, request.query_params.get("after", ""))
-        return shown(web.topics_html(base_of(request), rows, more), "text/html")
+        base = base_of(request)
+        return shown(web.topics_html(base, rows, more), "text/html", base=base)
 
     @mcp.custom_route("/sitemap.xml", methods=["GET"])
     async def sitemap_xml(request):
@@ -772,11 +783,17 @@ def app(path, secret, reader=None, check=None, rpcs=None):
     async def indexnow_key(request):
         return shown(web.INDEXNOW, "text/plain")
 
-    @mcp.custom_route("/api/{name}", methods=["POST"])
+    @mcp.custom_route("/api/{name}", methods=["GET", "POST"])
     async def api(request):
-        if (fn := served_calls.get(request.path_params["name"])) is None:
-            return JSONResponse({"error": f"no call {request.path_params['name']!r}: the calls"
+        if (fn := served_calls.get(name := request.path_params["name"])) is None:
+            return JSONResponse({"error": f"no call {name!r}: the calls"
                                           f" are {', '.join(served_calls)}"}, 404)
+        if request.method == "GET":  # a browser's: how to call it, and where a person asks
+            base = base_of(request)
+            return JSONResponse({"error": f"POST {base}/api/{name} a JSON object of its arguments,"
+                                          f" as {base}/llms.txt says; a person asks at"
+                                          f" {base}/ask?q=<what you need done>"}, 405,
+                                {"allow": "POST"})
         try:
             args = nostr.loads(await request.body())
             if not isinstance(args, dict):

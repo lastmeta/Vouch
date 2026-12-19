@@ -368,7 +368,12 @@ Server Card is.
 - `/sitemap.xml` as sitemaps.org says: each topic's URL, and `/topics`; more than 50,000, an index
   of sitemaps, each `/sitemap.xml?page=<n>`. No `lastmod`: nothing the store keeps says when a
   page last changed.
-- `/robots.txt` as RFC 9309 says: everything allowed, the sitemap named.
+- `/ask?q=<words>`: what `ask` answers an agent for those words, for a person deciding whether
+  to connect one (human, 12-19): its blocks in the answer's order, each topic a link to its page.
+  A GET is safe (RFC 9110, 9.2.1), so it keeps no ask (`keep` false) and says `noindex`. Each
+  page has its search box, a GET form to it; a GET on `/api/<call>` answers 405 with how to call
+  it and this URL.
+- `/robots.txt` as RFC 9309 says: everything allowed but `/ask`, the sitemap named.
 - `/<key>.txt`, IndexNow's key (`web.INDEXNOW`), by which the search engines that take IndexNow
   (Bing, Yandex, Naver, Seznam) believe a send is the site's: production's gather sends them each
   day the pages changed since its last send, a topic's version or a comment on it

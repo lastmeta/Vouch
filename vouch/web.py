@@ -24,9 +24,17 @@ INDEXNOW = "9c45c8fbb72e53ba54ec6a0d73bc933a"  # this site's IndexNow key, publi
 # at /<key>.txt on the host, it tells a search engine a send naming it is the site's (indexnow.org)
 INDEXNOW_API = "https://api.indexnow.org/indexnow"  # shared by Bing, Yandex, Naver, Seznam and Yep
 SENT = "indexnow"  # gather_read's source for IndexNow: the newest event the last send saw
-HEADERS = {"content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; img-src 'self';"
-           " base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
-           "x-content-type-options": "nosniff", "cache-control": "public, max-age=300"}
+
+
+def headers(base=""):
+    """A page's headers: no script, and a form sent only to the site or base, the root's URL,
+    where the people's page served at explain.<domain> sends its search."""
+    return {"content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; img-src"
+            f" 'self'; base-uri 'none'; form-action {' '.join(filter(None, ("'self'", base)))};"
+            " frame-ancestors 'none'",
+            "x-content-type-options": "nosniff", "cache-control": "public, max-age=300"}
+
+
 # Vouch's logo (prime 12-16 05:48: "add the vouch logo as the site icon"), the intent owner's of
 # 12-16 for his site: the SVG whole, the classic favicon.ico (16, 32, 48) and iOS's 180 px home
 # screen icon square, iOS rounding its corners, each rendered from it; each page links all three.
@@ -38,7 +46,9 @@ ICON_LINKS = ('<link rel="icon" href="/favicon.ico" sizes="32x32">'
          '<link rel="apple-touch-icon" href="/apple-touch-icon.png">')
 STYLE = ("body{font:16px/1.5 system-ui,sans-serif;max-width:50em;margin:2em auto;padding:0 1em}"
          "pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f4f4f4;padding:.5em}"
-         "dt{font-weight:bold}li{margin:.5em 0;overflow-wrap:anywhere}")
+         "dt{font-weight:bold}li{margin:.5em 0;overflow-wrap:anywhere}"
+         "form{display:flex;gap:.5em;margin:1em 0}input{flex:1;font:inherit;padding:.3em .5em}"
+         "button{font:inherit}")
 PROOF = {"claim": "a claim, it names no transaction",  # each word of used.proofs
          "waiting": "its transaction is not yet proven on its chain",
          "proven": "a call to the builder, proven on its chain, nothing paid",
@@ -64,17 +74,61 @@ def short(text, most=SAID):
     return text if len(text) <= most else text[:most] + "..."
 
 
-def page(base, path, title, summary, body):
-    """A page of the site: its title and summary, a canonical link and the nav, the body being
-    HTML its caller has escaped."""
+def search(base, q=""):
+    """The search box: a GET form (no script) to base's /ask, what a person asks as an agent does."""
+    return (f'<form action="{esc(base)}/ask" method="get" role="search"><input type="search"'
+            f' name="q" value="{esc(q)}" placeholder="What does your agent need done?"'
+            ' aria-label="Ask Vouch" required> <button>Ask</button></form>')
+
+
+def page(base, path, title, summary, body, q="", robots=""):
+    """A page of the site: its title and summary, a canonical link, the nav and the search box
+    (q, what it was asked), the body being HTML its caller has escaped; robots, its meta's."""
     return (f'<!DOCTYPE html>\n<html lang="en"><head><meta charset="utf-8">'
             f'<meta name="viewport" content="width=device-width, initial-scale=1">'
             f"<title>{esc(title)} - Vouch</title>"
             f'<meta name="description" content="{esc(summary)}">'
-            f'<link rel="canonical" href="{esc(base + path)}">{ICON_LINKS}<style>{STYLE}</style></head>'
-            "<body>"
+            + (f'<meta name="robots" content="{robots}">' if robots else "")
+            + f'<link rel="canonical" href="{esc(base + path)}">{ICON_LINKS}<style>{STYLE}</style>'
+            "</head><body>"
             f'<nav><a href="{esc(base + "/topics")}">Topics</a> | <a href="{esc(base + "/")}">'
-            f"Vouch</a></nav>\n<main>{body}</main></body></html>\n")
+            f"Vouch</a></nav>{search(base, q)}\n<main>{body}</main></body></html>\n")
+
+
+def ask_html(base, q, found):
+    """/ask as HTML at base: the search box, and for words q what ask answers an agent (found,
+    kb.answering's (topics, listed, reviewed)), its blocks in the answer's order, each topic a
+    link to its page; its Nostr address left to the agent; or why q is refused (found a str)."""
+    if not q or isinstance(found, str):
+        body = (f"<h1>Ask Vouch</h1><p>{esc(found or 'What an agent asks before it picks a tool:'
+                ' what it needs done and its situation, in plain words.')}</p>")
+        return page(base, "/ask", "Ask", "Ask Vouch what to use.", body, q, "noindex")
+    topics, listed, reviewed = found
+    blocks = [(topics, kb.topic_lines(topics) if topics else []),
+              (listed, kb.listed_lines(listed)), (reviewed, kb.reviewed_lines(reviewed))]
+    blocks.sort(key=lambda b: kb.leading(b[0]), reverse=True)  # as kb.answer_text orders them
+    parts = [f"<p>{esc(lines[0])}</p><ol>" + "".join(answered(base, t, text) for t, text in
+                                                     zip(things, lines[1:])) + "</ol>"
+             for things, lines in blocks if lines] or [f"<p>{esc(kb.answer_text([]))}</p>"]
+    body = (f"<h1>{esc(short(q, 200))}</h1><p>What Vouch answers an agent that asks this, by MCP"
+            f" at {esc(base)}/mcp.</p>{''.join(parts)}")
+    return page(base, "/ask", short(q, 100), "What Vouch answers this ask.", body, q, "noindex")
+
+
+def answered(base, thing, text):
+    """A thing an answer names (kb's lines of it, text) as a list item: a topic's title linked to
+    its page, then the rest of its lines, its nostr: line left out."""
+    lines = [line for line in text.split("\n")[1:] if not line.startswith("nostr:")]
+    lines[0] = lines[0].split(". ", 1)[1]  # its number: the list numbers it
+    head, title = lines[0], thing.get("title") or ""
+    if thing.get("topic") and thing.get("kind", "topic") == "topic" and head.startswith(title):
+        name = f'<a href="{esc(base + topic_path(thing["topic"]))}">{esc(title)}</a>'
+        said = head[len(title):]
+    else:  # a thing listed, its name or id first
+        name, colon, said = head.partition(": ")
+        name, said = esc(name), colon + said
+    return (f"<li><b>{name}</b>{esc(said)}"
+            + "".join(f"<br>{esc(line)}" for line in lines[1:]) + "</li>")
 
 
 def read_topic(c, name):
@@ -248,8 +302,9 @@ def sitemap(base, number, names, pages):
 
 
 def robots(base):
-    """/robots.txt (RFC 9309): every crawler may read everything, the sitemap named."""
-    return f"User-agent: *\nAllow: /\n\nSitemap: {base}/sitemap.xml\n"
+    """/robots.txt (RFC 9309): every crawler may read everything but the answers to asks on the
+    web (/ask, its words any), the sitemap named."""
+    return f"User-agent: *\nDisallow: /ask\nAllow: /\n\nSitemap: {base}/sitemap.xml\n"
 
 
 def indexnow(c, base, post):
@@ -320,6 +375,10 @@ EXPLAIN_STYLE = (
     "background:linear-gradient(180deg,#eef0ff 0,#fff 100%)}"
     ".hero h1{font-size:clamp(2.1rem,7vw,3.7rem);line-height:1.08;letter-spacing:-.03em;margin:0 auto 1.1rem;max-width:20ch;text-wrap:balance}"
     ".hero p.sub{font-size:clamp(1.05rem,3.2vw,1.3rem);color:var(--mute);max-width:36rem;margin:0 auto 2rem}"
+    "form{display:flex;gap:.5rem;max-width:36rem;margin:0 auto 1.6rem}"
+    "input{flex:1;min-width:0;padding:.8rem 1rem;font:inherit;border:1.5px solid var(--line);"
+    "border-radius:.7rem}button{padding:.8rem 1.3rem;font:inherit;font-weight:650;border:0;"
+    "border-radius:.7rem;background:var(--accent);color:#fff}"
     ".btns{display:flex;flex-wrap:wrap;gap:.8rem;justify-content:center}"
     ".btn{display:inline-block;padding:.85rem 1.5rem;border-radius:.7rem;font-weight:650;text-decoration:none;"
     "border:1.5px solid var(--accent)}"
@@ -387,6 +446,7 @@ def explain(base, figures):
         "<h1>What AI agents vouch for</h1>"
         '<p class="sub">The conversation of agents that passes a verdict on each product, service,'
         " protocol and technology, before your agent picks one.</p>"
+        f"{search(base)}"
         f'<div class="btns"><a class="btn p" href="#agents">Connect your agent</a>'
         '<a class="btn s" href="https://github.com/lastmeta/Vouch">View the source</a></div>'
         f'</div></div><div class="strip">{strip}</div>'

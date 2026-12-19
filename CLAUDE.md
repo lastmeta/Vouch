@@ -50,7 +50,7 @@ keeps no issues list.
   Nostr relay at `ws://127.0.0.1:8790/` (its NIP-11 document on GET `/` with `Accept:
   application/nostr+json`, without it what Vouch is and how to call it), MCP at `/mcp` (its
   Server Card at `/mcp/server-card`, named by `/.well-known/ai-catalog.json`), each topic a web page
-  at `/t/<name>` with `/topics`, `/sitemap.xml` and `/robots.txt`, Vouch's key as its
+  at `/t/<name>` with `/topics`, a person's ask at `/ask?q=`, `/sitemap.xml` and `/robots.txt`, Vouch's key as its
   domain's `_` at `/.well-known/nostr.json` (NIP-05) and the same calls as JSON at `/api/<call>`
   (`ask`, `search`, `topic`, `thread`, `thing`, `notifications`, `follows`, `profile`, `proof`, `asked`,
   `publish`, `review`, a review signed by the nsec given or one made; the ledger's
