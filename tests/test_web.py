@@ -1,5 +1,6 @@
 """Each topic a web page (OVERVIEW.md, "The pages"): /t/<name>, /topics, /sitemap.xml and
 /robots.txt, each made for the URL asked at, every byte a stranger wrote escaped."""
+import html
 import re
 import time
 import xml.etree.ElementTree as ET
@@ -316,3 +317,16 @@ def test_a_get_on_a_call_says_how_to_call_it(api):
     assert f"POST {URL}/api/ask a JSON object of its arguments" in why
     assert f"{URL}/ask?q=" in why
     assert api.http.get("/api/nope").status_code == 404
+
+
+def test_the_people_page_says_how_each_client_connects_and_what_leaves_the_machine(api):
+    """human 12-19: "Connect your agent" scrolled to a bare URL, the line a Claude Code user
+    pastes only in the README; a developer checks what leaves the machine before adding anything,
+    and a builder who is a person reads llms.txt as a wall, so the page gives the prompt its agent
+    takes."""
+    text = api.http.get("/explain").text
+    for words in (f"claude mcp add --transport http vouch {URL}/mcp",
+                  f'{{"mcpServers": {{"vouch": {{"url": "{URL}/mcp"}}}}}}',
+                  "Add custom connector", "the words of its ask", "never who asked",
+                  f"List my product on Vouch, as {URL}/llms.txt says."):
+        assert html.escape(words, quote=True) in text, words
