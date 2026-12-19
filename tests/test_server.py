@@ -1161,7 +1161,8 @@ def test_a_browser_at_the_root_reads_a_page_and_an_agent_the_text_as_before(api)
         r = api.http.get("/", headers={"accept": accept})
         assert (r.status_code, r.headers["content-type"]) == (200, "text/html; charset=utf-8")
         assert f"{URL}/mcp" in r.text and f'href="{URL}/llms.txt"' in r.text
-        assert "<script" not in r.text and chr(0x2014) not in r.text and chr(0x2013) not in r.text
+        assert r.text.count("<script") == 1  # its Copy buttons' (test_web)
+        assert chr(0x2014) not in r.text and chr(0x2013) not in r.text
         assert "default-src 'none'" in r.headers["content-security-policy"]
         assert "0xc01477e251736755b17d5f3a3dd3c4a544ad7978" in r.text
         assert "github.com/lastmeta/Vouch" in r.text

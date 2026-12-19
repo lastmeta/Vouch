@@ -1,5 +1,7 @@
 """Each topic a web page (OVERVIEW.md, "The pages"): /t/<name>, /topics, /sitemap.xml and
 /robots.txt, each made for the URL asked at, every byte a stranger wrote escaped."""
+import base64
+import hashlib
 import html
 import re
 import time
@@ -246,8 +248,8 @@ def test_the_people_page_counts_every_review_kept_not_only_the_weighed(api, ann,
 def test_a_browser_at_the_root_gets_the_people_page(api):
     """prime 12-16: a typical landing page, first at explain.<domain>; human 12-19: the root a
     plain page beside it, one product with two looks. A browser at the root gets the people page,
-    its canonical the root, naming the MCP URL of the host asked, no script and no dash (Caddy
-    sends explain.<domain> to the root)."""
+    its canonical the root, naming the MCP URL of the host asked, no script but its Copy
+    buttons' and no dash (Caddy sends explain.<domain> to the root)."""
     r = api.http.get("/", headers={"accept": "text/html"})
     assert (r.status_code, r.headers["content-type"]) == (200, "text/html; charset=utf-8")
     assert f'<link rel="canonical" href="{URL}/">' in r.text and f"{URL}/mcp" in r.text
@@ -256,10 +258,33 @@ def test_a_browser_at_the_root_gets_the_people_page(api):
                  "/llms.txt", "/topics",
                  "basescan.org/address/0xc01477e251736755b17d5f3a3dd3c4a544ad7978"):
         assert part in r.text, part
-    assert "<script" not in r.text and "<img" not in r.text and "http://fonts" not in r.text
+    assert r.text.count("<script") == 1 and "<img" not in r.text and "http://fonts" not in r.text
     assert chr(0x2014) not in r.text and chr(0x2013) not in r.text
     assert "default-src 'none'" in r.headers["content-security-policy"]
     assert api.http.get("/explain").status_code == 404
+
+
+def test_each_line_to_paste_wraps_and_has_a_copy_button(api, ann):
+    """human 12-19, at 390 px: each line to paste ran off the screen, its address cut, and the
+    search hint ran past its box. Each wraps, a Copy button after it, its one script allowed by
+    its hash alone, the CSP's one exception, and no other page serves it; the hint fits a phone
+    (scripts/look measures both)."""
+    r = api.http.get("/", headers={"accept": "text/html"})
+    lines = re.findall(r'<pre class="copy">([^<]*)</pre>(<button[^>]*>Copy</button>)?', r.text)
+    assert len(lines) == 4, lines
+    assert all(b == '<button type="button" class="cp">Copy</button>' for _, b in lines), lines
+    rule = re.search(r"pre\.copy\{[^}]*\}", web.STYLE).group()
+    assert "white-space:pre-wrap" in rule and "overflow-wrap:anywhere" in rule, rule
+    assert "overflow-x" not in rule, rule
+    assert re.findall(r"<script>(.*?)</script>", r.text, re.S) == [web.COPY]
+    sha = base64.b64encode(hashlib.sha256(web.COPY.encode()).digest()).decode()
+    allowed = re.search(r"script-src ([^;]*);", r.headers["content-security-policy"]).group(1)
+    assert allowed == f"'sha256-{sha}'"
+    api.ok("publish", event=ann.topic("fred-api", "US macro series.", title="FRED API"))
+    for at in ("/t/fred-api", "/topics", "/ask?q=macro"):
+        assert "<script" not in api.http.get(at, headers={"accept": "text/html"}).text, at
+    hint = re.search(r'placeholder="([^"]*)"', r.text).group(1)
+    assert 0 < len(hint) <= 20, hint
 
 
 def test_the_people_page_says_what_moves(api, ann, bob):
