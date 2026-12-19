@@ -19,8 +19,8 @@ account there, `@<domain>` (the vouch owner's).
 `caddy` (80, 443), the box's front for every app (The front), proxies to `web` (the relay,
 `python -m vouch.server`, uid 1000) as `vouch-web` on the box's network `front`, where the front's
 address is fixed so the relay believes the address it forwards and no other (`FORWARDED_ALLOW_IPS`,
-`server.settings`). `backup` makes a backup each day. Data is in `/shared/vouch`, the dev box's
-path, so the relay's config is the same as there: the events (`events.db`) and their backups. The ledger reads Vouch.sol on Base, named once in
+`server.settings`). `backup` makes a backup a day after the last, looked for each hour, so a
+reboot delays none. Data is in `/shared/vouch`, the dev box's path, so the relay's config is the same as there: the events (`events.db`) and their backups. The ledger reads Vouch.sol on Base, named once in
 `compose.yml` (`x-chain`), and `publish` posts its root each day, the contract's one publisher (a
 trial on this box never starts it: `compose.local.yml`). Its undo: `x-chain` and `publish` out,
 shipped; the ledger is test VOUCH again and the contract stays.

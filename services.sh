@@ -6,8 +6,9 @@
 # and on its exit, loaded at its start. vouch-web: a backup of the events, then Vouch's relay
 # (python -m vouch.server, on 127.0.0.1:8790, its events in /shared/vouch/events.db) on a loop that
 # starts it again within seconds when it dies, so every deploy (a restart) has a backup before it.
-# vouch-backup: a backup each day. Each backup is a whole copy of the store (863 MB on 12-15), so
-# the newest 7 are kept here (VOUCH_KEEP), not admin.KEEP's 30. vouch-gather: what the MCP
+# vouch-backup: a backup a day after the last, looked for each hour (admin.due). Each backup is a
+# whole copy of the store (863 MB on 12-15), so the newest 7 are kept here (VOUCH_KEEP), not
+# admin.KEEP's 30. vouch-gather: what the MCP
 # registry lists read into the store at its start, whole the first time, then each day what
 # changed, and npm's and PyPI's word on its packages, then x402's Bazaar whole once a day
 # (gather.py), then the reviewers' weights published by the weight key (weight.py,
@@ -25,7 +26,7 @@ backup="VOUCH_KEEP=7 .venv/bin/python -m vouch.admin backup"
 up vouch-chain "while true; do $HOME/.foundry/bin/anvil --port 8547 --mixed-mining --block-time 300 \
   --state /shared/vouch/chain.json --state-interval 30 -q; sleep 5; done"
 up vouch-web "$backup; while true; do $on .venv/bin/python -m vouch.server; sleep 5; done"
-up vouch-backup "while true; do sleep 86400; $backup; done"
+up vouch-backup "while true; do $backup --due; sleep 3600; done"
 up vouch-gather "while true; do .venv/bin/python -m vouch.admin gather; .venv/bin/python -m vouch.admin weigh;
   sleep 86400; done"
 [ -z "$contract" ] || up vouch-publish "while true; do $on .venv/bin/python -m vouch.admin publish;

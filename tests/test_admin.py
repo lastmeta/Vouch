@@ -179,6 +179,21 @@ def test_check_names_vouch_not_answering_and_a_backup_missing_or_a_day_old(index
     assert admin.check(index, now=T + 27 * 3600) == ["The newest backup is 27 h old"]
 
 
+def test_a_backup_is_due_when_there_is_none_or_the_newest_is_a_day_old(index):
+    """What the backup loops look for each hour, so a backup comes a day after the last whenever
+    a loop started: one that slept a day first left the box rebooted 12-18 a day without."""
+    assert admin.due(index, now=T)
+    admin.backup(index, now=T)
+    assert not admin.due(index, now=T + 24 * 3600 - 1)
+    assert admin.due(index, now=T + 24 * 3600)
+
+
+def test_the_cli_backs_up_when_due_and_else_says_nothing(index, capsys):
+    assert admin.main(["backup", "--due"]) == 0 and "Backed up to" in capsys.readouterr().out
+    assert admin.main(["backup", "--due"]) == 0 and capsys.readouterr().out == ""
+    assert len(admin.made_backups(index)) == 1
+
+
 def test_the_check_asks_nothing_of_a_chain_where_vouch_reads_none(vouch, monkeypatch):
     monkeypatch.setenv("VOUCH_PORT", str(vouch.port))
     assert admin.unpublished() is None
@@ -272,6 +287,7 @@ def services(tmp_path, contract=""):
     stand_in(site / ".venv/bin/python",
              f'echo "python $*${{VOUCH_CONTRACT:+ on $VOUCH_CONTRACT}}" >> {log}')
     stand_in(tmp_path / ".foundry/bin/anvil", f'echo "anvil $*" >> {log}')
+    stand_in(bin_ / "python", f'echo "python $*" >> {log}')  # the server's (deploy/compose.yml)
     stand_in(bin_ / "date", f"echo {T}")
     stand_in(bin_ / "sleep", f'echo "sleep $1" >> {log}; [ $(grep -c ^sleep {log}) -lt 2 ] || kill $PPID')
     env = {"PATH": f"{bin_}:/usr/bin:/bin", "TMUX_TMPDIR": str(tmp_path), "HOME": str(tmp_path)}
@@ -308,13 +324,17 @@ def test_a_read_left_open_never_blocks_the_relays_writes(tmp_path):
 
 
 def test_every_start_makes_a_backup_first(tmp_path):
-    """vouch-web backs up, then serves and serves again when it dies; vouch-backup backs up after
-    each day; with no contract named, the ledger is test VOUCH's and nothing is published."""
+    """vouch-web backs up, then serves and serves again when it dies; vouch-backup backs up when
+    one is due, looked for each hour; with no contract named, the ledger is test VOUCH's and
+    nothing is published."""
     run, started = services(tmp_path)
     assert set(started) == {"vouch-chain", "vouch-web", "vouch-backup", "vouch-gather"}
     backup, serve = "python -m vouch.admin backup", "python -m vouch.server"
     assert run(started["vouch-web"]) == [backup, serve, "sleep 5", serve, "sleep 5"]
-    assert run(started["vouch-backup"]) == ["sleep 86400", backup, "sleep 86400"]
+    assert run(started["vouch-backup"]) == [f"{backup} --due", "sleep 3600"] * 2
+    box = re.search(r'\n  backup:\n(?:    .*\n)*?    command: sh -c "(.*)"',
+                    (REPO / "deploy/compose.yml").read_text())[1]
+    assert run(box) == run(started["vouch-backup"])  # the server's loop, a reboot's start too
 
 
 def test_gather_reads_the_registry_at_its_start_and_each_day_after_then_weighs(tmp_path):

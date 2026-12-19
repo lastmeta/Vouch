@@ -19,6 +19,7 @@ import vouch
 from vouch import chain, cli, db, erc8004, gather, keys, ledger, web, weight
 
 BACKUP_S = 26 * 3600  # a daily backup, and two hours' grace
+DAY_S = 24 * 3600  # the newest backup's age when the next is due (backup --due)
 KEEP = 30  # backups kept, the newest; VOUCH_KEEP when set, as the server's (deploy/compose.yml)
 CHAIN_STATE = "chain.json"  # vouch-chain's state, beside the events (services.sh)
 STAMP = "%Y%m%d-%H%M%S"  # a backup's folder: when it was made, UTC
@@ -88,6 +89,14 @@ def backup(path, now=None):
     for _, old in made_backups(path)[:-int(os.environ.get("VOUCH_KEEP") or KEEP)]:
         shutil.rmtree(old)
     return dest
+
+
+def due(path, now=None):
+    """Whether a backup is due: none made, or the newest a day old. The backup loops look each
+    hour (deploy/compose.yml, services.sh), so one comes a day after the last whenever a loop
+    started, a reboot's start too."""
+    made = made_backups(path)
+    return not made or (time.time() if now is None else now) - made[-1][0] >= DAY_S
 
 
 def with_log(path):
@@ -198,7 +207,9 @@ def weigh(path, now=None):
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="python -m vouch.admin")
     sub = parser.add_subparsers(dest="command", required=True)
-    sub.add_parser("backup", help="the events, kept beside them in backups/")
+    made = sub.add_parser("backup", help="the events, kept beside them in backups/")
+    made.add_argument("--due", action="store_true", help="only when none is made or the newest"
+                      " is a day old")
     put = sub.add_parser("restore", help="put a backup back, Vouch stopped")
     put.add_argument("backup", help="its folder's name in backups/")
     sub.add_parser("check", help="what is wrong now, one line each; nothing when all is well")
@@ -221,7 +232,8 @@ def main(argv=None):
     path = db.path()
     try:
         if args.command == "backup":
-            print(f"Backed up to {backup(path)}")
+            if not args.due or due(path):
+                print(f"Backed up to {backup(path)}")
         elif args.command == "restore":
             print(f"Restored {args.backup}; what it replaced is in {restore(path, args.backup)}")
         elif args.command == "publish":
