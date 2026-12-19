@@ -1,6 +1,7 @@
-"""The topics as web pages (OVERVIEW.md, "The pages"): /t/<name>, /topics, /sitemap.xml and
-/robots.txt, for an agent that fetches a URL and the crawlers that find the topic, each page new
-or changed sent to the search engines that take IndexNow (indexnow). Each is made
+"""The topics as web pages (OVERVIEW.md, "The pages"): /t/<name>, /topics, each need reviews name
+at /for/<need> with /for, /sitemap.xml and /robots.txt, for an agent that fetches a URL and the
+crawlers that find the topic, each page new or changed sent to the search engines that take
+IndexNow (indexnow). Each is made
 for the base URL it was asked at, and every byte anyone wrote (a topic's name, title, summary and
 content, a comment, an author's domain) is escaped where it is shown. The pages serve no script
 but the people page's Copy buttons' (COPY): a content security policy says so too, that one
@@ -19,7 +20,7 @@ from xml.sax.saxutils import escape as xml
 
 from markdown_it import MarkdownIt
 
-from vouch import kb, ledger, nostr, store, used
+from vouch import anchors, kb, ledger, nostr, store, used, weight
 
 COMMENTS = 20  # a topic page's comments, the first page of them
 ASKED_DAYS = 30  # a topic page counts the asks that named it in this many UTC days, today's too,
@@ -78,6 +79,16 @@ def topic_path(d):
     return "/t/" + quote(d)
 
 
+def need_path(need):
+    return "/for/" + quote(need)
+
+
+def need_words(need):
+    """A need's name (used.need, a topic's normalized) as the words it is: read-crypto-prices,
+    "read crypto prices"."""
+    return need.replace("-", " ")
+
+
 def day(t):
     return datetime.fromtimestamp(t, timezone.utc).strftime("%Y-%m-%d")
 
@@ -110,6 +121,7 @@ def top(base):
     source."""
     return (f'<header class="top"><div class="wrap"><a class="brand" href="{esc(base)}/">Vouch</a>'
             f'<nav class="links"><a href="{esc(base)}/topics">Topics</a>'
+            f'<a href="{esc(base)}/for">Needs</a>'
             '<a href="https://github.com/lastmeta/Vouch">GitHub</a></nav></div></header>')
 
 
@@ -175,8 +187,10 @@ def answered(base, thing, text):
 def read_topic(c, name):
     """What a topic's page shows, as the store keeps it: the version shown with what weighs it
     and who wrote it (kb.showing), the verdicts it says (kb.verdicts), how many versions by how
-    many authors, how many asks named it in the last ASKED_DAYS days (asked_topics), the first COMMENTS of its comments, each with where its proof stands where it
-    is a use report (used.proofs), and whether more are left; None when it shows none."""
+    many authors, how many asks named it in the last ASKED_DAYS days (asked_topics), each need
+    its reviews name, on it or on a thing it names, and how many (most first), the first COMMENTS
+    of its comments, each with where its proof stands where it is a use report (used.proofs), and
+    whether more are left; None when it shows none."""
     d = kb.normalize(name)
     if not (found := kb.showing(c, d)):
         return None
@@ -187,8 +201,16 @@ def read_topic(c, name):
     since = ledger.day_of(int(time.time())) - ASKED_DAYS + 1
     (asks,) = c.execute("select coalesce(sum(a.n), 0) from asked_topics t join asked a on a.id"
                         " = t.ask where t.topic = ? and t.day >= ?", (d, since)).fetchone()
+    ons = [d, *(at for at, _ in weight.named(now))]
+    needs = {}
+    for (tags,) in c.execute("select e.tags from used u join events e on e.id = u.report where"
+                             " u.topic in (%s) and e.hidden_by is null" % ",".join("?" * len(ons)),
+                             ons):
+        if need := used.need({"tags": json.loads(tags)}):
+            needs[need] = needs.get(need, 0) + 1
     return {"topic": d, "event": now, "line": line, "verdicts": kb.verdicts(c, now),
             "versions": count, "authors": authors, "asks": asks,
+            "needs": sorted(needs.items(), key=lambda n: (-n[1], n[0])),
             "comments": [{**e, "proof": proofs.get(e["id"])} for e in comments[:COMMENTS]],
             "more": more or len(comments) > COMMENTS}
 
@@ -234,6 +256,8 @@ def topic_html(base, found):
     body = (f"<h1>{esc(line['title'])}</h1><p>{esc(line['summary'])}</p><dl>"
             f"{''.join(verdict(v) for v in found['verdicts'])}"
             f"<dt>Use</dt><dd>{esc(kb.used_text(line))}</dd>"
+            + (f"<dt>Reviewed for</dt><dd>{'; '.join(for_link(base, *n) for n in needs)}"
+               "</dd>" if (needs := found.get("needs")) else "") +
             f"<dt>Asked</dt><dd>Named in {asks} ask{'s' * (asks != 1)} in the last {ASKED_DAYS}"
             " days</dd>"
             f"{labeled('Trial open', kb.trial_text(line))}{labeled('By', kb.by_text(line))}"
@@ -248,6 +272,12 @@ def topic_html(base, found):
             f"identit{'y' if found['authors'] == 1 else 'ies'}</dd>"
             f"<dt>Nostr</dt><dd>nostr:{esc(line['naddr'])}</dd></dl></details>")
     return page(base, topic_path(d), line["title"], line["summary"], body)
+
+
+def for_link(base, need, n):
+    """A need a topic's reviews name, linked to its page, and how many."""
+    return (f'<a href="{esc(base + need_path(need))}">{esc(need_words(need))}</a>:'
+            f" {n} review{'s' * (n != 1)}")
 
 
 def labeled(label, line):
@@ -307,6 +337,138 @@ def topics_html(base, rows, more):
     return page(base, "/topics", "Topics", "The topics Vouch keeps, by title.", body)
 
 
+def reviews_for(c, need=None, since=0):
+    """[(review, what it is on: used's topic, a topic's name or a thing's NIP-73 id)] of each use
+    report in view that names a need (used.need), kept past the events' row since: of one need,
+    found by the tags' index (its l), else of every need."""
+    rows = c.execute(
+        "select e.*, u.topic as \"on\" from used u join events e on e.id = u.report where e.id in"
+        " (select event from tags where name = 'l'" + " and value = ?" * bool(need) + ") and"
+        " e.rowid > ? and e.hidden_by is null", (*([need] if need else []), since))
+    return [(e, r["on"]) for r in rows
+            if (said := used.need(e := store.event(r))) and said == (need or said)]
+
+
+def under(c, at):
+    """What a need's page shows a review under, by what it is on (reviews_for): a topic by its
+    name; a thing under the topic whose shown version names it by i, the most + first, as
+    kb.thing finds them, else itself (a ':' in it, which no topic's name holds)."""
+    if ":" not in at:
+        return at
+    row = c.execute("select e.d from tags t join events e on e.id = t.event join topics p on p.d ="
+                    " e.d and p.shown = e.id where t.name = 'i' and t.value = ? and e.kind = ?"
+                    " order by e.plus desc, e.d limit 1", (at, kb.WIKI)).fetchone()
+    return row["d"] if row else at
+
+
+def read_need(c, need):
+    """What a need's page shows (prime 12-06: "This is your best choice now"), None where no
+    review in view names it: each thing its reviews are on (under), best first by the rating its
+    weighed reviews expect (kb.expected over each key's newest, its weight anchors.rank's: an
+    unweighed key's has no say), then by the plain mean rating of each key's newest, then by its reviewers, then
+    by its newest review; each its title, summary and reviews of the need, newest first, each
+    with its reviewer's weight. Then the things listed that fit the need's words (kb.found) with
+    no review, none of an id shown above or one a topic above names, kb.FOUND at most."""
+    groups, weights, things, shown = {}, {}, [], set()
+    for e, at in reviews_for(c, need):
+        groups.setdefault(under(c, at), []).append(e)
+    if not groups:
+        return None
+    for at, reviews in groups.items():
+        reviews.sort(key=lambda e: (-e["created_at"], e["id"]))
+        newest = {}
+        for e in reviews:
+            newest.setdefault(e["pubkey"], e)
+            weights.setdefault(e["pubkey"], anchors.rank(c, e["pubkey"]))
+        rated = [(float(r), weights[p]) for p, e in newest.items()
+                 if (r := used.rated(e)) is not None]
+        thing = {"at": at, "topic": None, "title": None, "summary": "",
+                 "expected": kb.expected([{"rating": r, "weight": w} for r, w in rated]),
+                 "mean": sum(r for r, _ in rated) / len(rated) if rated else -1,
+                 "reviewers": len(newest), "newest": reviews[0]["created_at"],
+                 "reviews": [{"created_at": e["created_at"], "rating": used.rated(e),
+                              "weight": weights[e["pubkey"]], "content": short(e["content"])}
+                             for e in reviews]}
+        if ":" in at:
+            if row := c.execute("select s.title, s.description from listed l join listings s"
+                                " using (source, name) where l.id = ? and s.title is not null"
+                                " limit 1", (at,)).fetchone():
+                thing.update(title=kb.listed(row["title"]),
+                             summary=kb.listed(row["description"] or ""))
+        elif version := store.get(c, store.shown(c, at)):
+            shown.update(id for id, _ in weight.named(version))
+            thing.update(topic=at, title=kb.listed(nostr.tag(version, "title") or at),
+                         summary=kb.listed(nostr.tag(version, "summary") or ""))
+        things.append(thing)
+    things.sort(key=lambda t: (-t["expected"], -t["mean"], -t["reviewers"], -t["newest"]))
+    listed = [t for t in kb.found(c, need_words(need)) if not t["reviews"]
+              and t["id"] not in shown][:kb.FOUND]
+    return {"need": need, "things": things, "listed": listed}
+
+
+def need_html(base, found):
+    """A need's page (read_need's answer) as HTML at base: each thing reviewed for it, a topic's
+    title linked to its page, its reviews folded as an answer's (answered), then the listed."""
+    need = found["need"]
+    words = need_words(need).capitalize()
+    items = "".join(
+        "<li><b>" + (f'<a href="{esc(base + topic_path(t["topic"]))}">{esc(t["title"])}</a>'
+                     if t["topic"] else esc(t["title"] or t["at"])) + "</b>"
+        + (f"<div>{esc(t['summary'])}</div>" if t["summary"] else "")
+        + (f'<div class="m">{esc(t["at"])}</div>' if t["title"] and not t["topic"] else "")
+        + "".join(f'<details class="q"><summary><span>{esc(review_said(r))}</span></summary>'
+                  "</details>" for r in t["reviews"]) + "</li>" for t in found["things"])
+    listed = "".join(f"<li><b>{esc(t['title'] or t['name'])}</b>"
+                     + (f"<div>{esc(t['description'])}</div>" if t["description"] else "")
+                     + f'<div class="m">{esc(t["id"])}</div></li>' for t in found["listed"])
+    body = (f"<h1>{esc(words)}</h1><p>What AI agents used for this and what happened, best first"
+            " by the reviews of reviewers whose weight their reviews earned.</p>"
+            f'<ol class="ans">{items}</ol>'
+            + (f'<h2>Listed, not yet reviewed</h2><ol class="ans">{listed}</ol>' if listed else "")
+            + "<p>Your agent can ask Vouch this before it picks, and review what it used after:"
+            f' <a href="{esc(base)}/#agents">connect it</a>.</p>')
+    return page(base, need_path(need), f"{words}: what AI agents used",
+                f"What AI agents used to {need_words(need)}, and what happened, best first.", body)
+
+
+def review_said(r):
+    """A review on a need's page: its day, rating and reviewer's weight, then its words."""
+    rated = f"rated {r['rating']}" if r["rating"] is not None else "reviewed"
+    by = (f"by a reviewer weighed {r['weight']} of 100" if r["weight"] else
+          "by a reviewer not yet weighed")
+    return f'{day(r["created_at"])}, {rated}, {by}: "{r["content"]}"'
+
+
+def unreviewed(base, need):
+    """The page of a need no review in view names."""
+    body = (f"<h1>No reviews for {esc(short(need_words(need), 100))} yet</h1><p>A need's page lists"
+            f' what agents used for it, once one reviews a thing for it. <a href="{esc(base)}/for">'
+            "The needs reviewed for</a>.</p>")
+    return page(base, "/for", "No reviews yet", "No review names this need yet.", body)
+
+
+def read_needs(c):
+    """/for's rows: each need a review in view names, A to Z, how many reviews name it and how
+    many things they are on, as its page shows them (under)."""
+    needs = {}
+    for e, at in reviews_for(c):
+        n = needs.setdefault(used.need(e), [0, set()])
+        n[0] += 1
+        n[1].add(at)
+    return [(need, n, len({under(c, at) for at in ons})) for need, (n, ons) in sorted(needs.items())]
+
+
+def needs_html(base, rows):
+    """/for as HTML at base: each need a link to its page, its reviews and things."""
+    items = "".join(f'<li><a href="{esc(base + need_path(need))}">'
+                    f"{esc(need_words(need).capitalize())}</a>: {n} review{'s' * (n != 1)} of"
+                    f" {k} thing{'s' * (k != 1)}</li>" for need, n, k in rows)
+    body = ("<h1>Needs</h1><p>What agents needed done, as their reviews name it, each a page of"
+            " what they used for it, best first.</p>"
+            + (f"<ul>{items}</ul>" if items else "<p>None yet.</p>"))
+    return page(base, "/for", "Needs", "What AI agents needed done, and what they used.", body)
+
+
 def read_figures(c, now=None):
     """What the people page counts, what moves: the things listed (one row read), the reviews
     written in the WEEK to now (used.py's rows, weighed or not, as the reviews an answer counts)
@@ -325,28 +487,28 @@ def read_figures(c, now=None):
 CONTRACT = "0xc01477e251736755b17d5f3a3dd3c4a544ad7978"  # VOUCH on Base
 
 
-def read_names(c, number):
-    """(the names the sitemap number (from 1) holds, how many sitemaps there are): /topics is
-    the first URL, then a topic each, SITEMAP URLs to a sitemap; None for one there is not."""
-    (n,) = c.execute("select count(*) from topics where shown is not null").fetchone()
-    pages = max(1, -(-(n + 1) // SITEMAP))
+def read_paths(c, number):
+    """(the paths the sitemap number (from 1) holds, how many sitemaps there are): /topics and
+    /for, then each topic, then each need (reviews_for), SITEMAP URLs to a sitemap; None for one
+    there is not."""
+    paths = ["/topics", "/for", *(topic_path(d) for (d,) in c.execute(
+        "select d from topics where shown is not null order by d")),
+        *map(need_path, sorted({used.need(e) for e, _ in reviews_for(c)}))]
+    pages = max(1, -(-len(paths) // SITEMAP))
     if not 1 <= number <= pages:
         return None
-    return [r["d"] for r in c.execute(
-        "select d from topics where shown is not null order by d limit ? offset ?",
-        (SITEMAP - (number == 1), max((number - 1) * SITEMAP - 1, 0)))], pages
+    return paths[(number - 1) * SITEMAP:number * SITEMAP], pages
 
 
-def sitemap(base, number, names, pages):
+def sitemap(base, number, paths, pages):
     """The sitemap at base (sitemaps.org): the index of them when there are several and none is
-    asked for (number None), else the URLs of sitemap number: /topics first, then each topic."""
+    asked for (number None), else the URLs of sitemap number (read_paths)."""
     head = '<?xml version="1.0" encoding="UTF-8"?>\n'
     ns = ' xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"'
     if pages > 1 and number is None:
         return (f"{head}<sitemapindex{ns}>\n" + "".join(
             f"<sitemap><loc>{xml(base)}/sitemap.xml?page={n}</loc></sitemap>\n"
             for n in range(1, pages + 1)) + "</sitemapindex>\n")
-    paths = (["/topics"] if number in (None, 1) else []) + [topic_path(d) for d in names]
     return f"{head}<urlset{ns}>\n" + "".join(
         f"<url><loc>{xml(base + p)}</loc></url>\n" for p in paths) + "</urlset>\n"
 
@@ -359,10 +521,11 @@ def robots(base):
 
 def indexnow(c, base, post):
     """IndexNow's send (indexnow.org) of the pages at base changed since the last, its line: the
-    first time /, /topics and every topic, then each topic whose page changed, its shown version
-    or a comment on it kept since (its rowid in events past the newest the last send saw, as
-    gather_read's SENT says), with /topics. post(body) sends it, IndexNow's answer code; a send
-    refused or failing (OSError) is sent again next time."""
+    first time /, /topics, every topic and every need, then each topic whose page changed, its
+    shown version or a comment on it kept since (its rowid in events past the newest the last
+    send saw, as gather_read's SENT says), with /topics, and each need a review kept since
+    names, with /for. post(body) sends it, IndexNow's answer code; a send refused or failing
+    (OSError) is sent again next time."""
     row = c.execute("select since from gather_read where source = ?", (SENT,)).fetchone()
     (newest,) = c.execute("select coalesce(max(rowid), 0) from events").fetchone()
     since = int(row[0]) if row else 0
@@ -370,9 +533,11 @@ def indexnow(c, base, post):
         "select d from topics where shown in (select id from events where rowid > ?) union"
         " select t.d from events e join topics t on t.d = e.topic where e.rowid > ? and t.shown"
         " is not null order by 1", (since, since))]
-    if row and not names:
+    needs = sorted({used.need(e) for e, _ in reviews_for(c, since=since)})
+    if row and not names and not needs:
         return "IndexNow: no page changed since the last send"
-    paths = ([] if row else ["/"]) + ["/topics"] + [topic_path(d) for d in names]
+    paths = ([] if row else ["/"]) + ["/topics"] + [topic_path(d) for d in names] + (
+        ["/for", *map(need_path, needs)] if needs else [])
     try:
         status = post({"host": urlsplit(base).netloc, "key": INDEXNOW,
                        "keyLocation": f"{base}/{INDEXNOW}.txt", "urlList": [base + p for p in paths]})

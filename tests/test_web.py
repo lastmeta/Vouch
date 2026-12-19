@@ -3,6 +3,7 @@
 import base64
 import hashlib
 import html
+import json
 import re
 import time
 import xml.etree.ElementTree as ET
@@ -11,7 +12,7 @@ import pytest
 
 from conftest import Who
 from test_server import URL, Served
-from vouch import db, nostr, web
+from vouch import anchors, db, gather, nostr, used, web
 
 SM = "{http://www.sitemaps.org/schemas/sitemap/0.9}"
 EVIL = "<script>alert(1)</script><img src=x onerror=alert(2)>&amp; \"'"
@@ -24,10 +25,24 @@ def api(tmp_path):
         yield s
 
 
-def comment(who, topic_event, text, more=()):
+def comment(who, topic_event, text, more=(), when=None):
     at = f"30818:{topic_event['pubkey']}:{topic_event['tags'][0][1]}"
     return who.sign(1111, text, [["A", at], ["K", "30818"], ["P", topic_event["pubkey"]],
-                                 ["a", at], ["k", "30818"], *more])
+                                 ["a", at], ["k", "30818"], *more], when)
+
+
+CRYPTO = "read-crypto-prices"
+
+
+def reviewed(who, on, rating, need=CRYPTO, text="", at=None):
+    """A review for a need, as the review call signs one: of a topic (its version shown) or of a
+    thing by its NIP-73 id."""
+    said = [["t", "used"], ["rating", rating], ["L", used.FOR], ["l", need, used.FOR]]
+    text = text or f"Rated {rating}."
+    if isinstance(on, str):
+        return who.sign(1111, text, [["I", on], ["K", "web"], ["i", on], ["k", "web"], *said],
+                        at)
+    return comment(who, on, text, said, at)
 
 
 def test_a_topic_is_a_page_whose_every_stranger_byte_is_escaped(api, ann, bob):
@@ -164,26 +179,28 @@ def test_topics_lists_each_a_page_at_a_time_by_the_title_it_shows_each_its_verdi
     assert api.http.get("/topics?after=%3Cscript%3E").status_code == 200
 
 
-def test_the_sitemap_lists_each_topic_and_is_an_index_past_its_limit(api, ann, monkeypatch):
+def test_the_sitemap_lists_each_topic_and_need_and_is_an_index_past_its_limit(
+        api, ann, bob, monkeypatch):
     for name in ("b-topic", "a-topic", "c-topic"):
-        api.ok("publish", event=ann.topic(name, "words"))
+        api.ok("publish", event=(shown := ann.topic(name, "words")))
+    api.ok("publish", event=reviewed(bob, shown, "1"))
     r = api.http.get("/sitemap.xml")
     assert (r.status_code, r.headers["content-type"]) == (200, "application/xml")
     root = ET.fromstring(r.content)
     assert root.tag == f"{SM}urlset"
-    assert [u.find(f"{SM}loc").text for u in root] == [f"{URL}/topics"] + [
-        f"{URL}/t/{n}" for n in ("a-topic", "b-topic", "c-topic")]
+    assert [u.find(f"{SM}loc").text for u in root] == [f"{URL}/topics", f"{URL}/for"] + [
+        f"{URL}/t/{n}" for n in ("a-topic", "b-topic", "c-topic")] + [f"{URL}/for/{CRYPTO}"]
     assert r.content.startswith(b'<?xml version="1.0" encoding="UTF-8"?>')
     monkeypatch.setattr(web, "SITEMAP", 2)
     index = ET.fromstring(api.http.get("/sitemap.xml").content)
     assert index.tag == f"{SM}sitemapindex"
-    assert [s.find(f"{SM}loc").text for s in index] == [f"{URL}/sitemap.xml?page=1",
-                                                       f"{URL}/sitemap.xml?page=2"]
+    assert [s.find(f"{SM}loc").text for s in index] == [f"{URL}/sitemap.xml?page={n}"
+                                                       for n in (1, 2, 3)]
     pages = [[u.find(f"{SM}loc").text for u in ET.fromstring(
-        api.http.get(f"/sitemap.xml?page={n}").content)] for n in (1, 2)]
-    assert pages == [[f"{URL}/topics", f"{URL}/t/a-topic"],
-                     [f"{URL}/t/b-topic", f"{URL}/t/c-topic"]]
-    assert {api.http.get(f"/sitemap.xml?page={n}").status_code for n in (0, 3, "x")} == {404}
+        api.http.get(f"/sitemap.xml?page={n}").content)] for n in (1, 2, 3)]
+    assert pages == [[f"{URL}/topics", f"{URL}/for"], [f"{URL}/t/a-topic", f"{URL}/t/b-topic"],
+                     [f"{URL}/t/c-topic", f"{URL}/for/{CRYPTO}"]]
+    assert {api.http.get(f"/sitemap.xml?page={n}").status_code for n in (0, 4, "x")} == {404}
 
 
 def test_the_indexnow_key_is_served_at_its_file(api):
@@ -231,6 +248,10 @@ def test_indexnow_is_sent_each_page_changed_since_the_last_send(api, ann):
     api.ok("publish", event=comment(ann, b_topic, "it did the job", [["t", "used"]]))
     assert send() == "IndexNow: 2 pages sent, answered 200"
     assert sent[-1]["urlList"] == [f"{URL}/topics", f"{URL}/t/b-topic"]
+    api.ok("publish", event=reviewed(ann, b_topic, "1"))  # a need's page changed, and /for
+    assert send() == "IndexNow: 4 pages sent, answered 200"
+    assert sent[-1]["urlList"] == [f"{URL}/topics", f"{URL}/t/b-topic", f"{URL}/for",
+                                   f"{URL}/for/{CRYPTO}"]
 
 
 def test_a_name_in_another_script_is_in_the_sitemap_as_a_url_is(api, ann):
@@ -249,6 +270,7 @@ def test_robots_allows_all_but_the_asks_and_names_the_sitemap(api):
 def test_the_door_links_the_pages(api):
     flat = " ".join(api.http.get("/").text.split())
     for words in (f"Web: {URL}/topics lists the topics, {URL}/t/<name> a topic's page,",
+                  f"{URL}/for the needs reviews name, {URL}/for/<need> what was used for one,",
                   f"{URL}/sitemap.xml"):
         assert words in flat, words
 
@@ -556,3 +578,97 @@ def test_a_builder_reads_what_listing_publishes_before_pasting_its_line(api):
                   "shown as by them, never as yours"):
         assert words in said, words
     assert said in api.http.get("/", headers={"accept": "text/html"}).text
+
+
+def test_a_need_is_a_page_of_what_was_used_for_it_best_first_by_weighed_reviews(
+        api, ann, bob, carl, monkeypatch):
+    """human 12-19 17:54, walking in as a person from a search for free crypto price history:
+    /ask said "Verdict: none yet" of nearly every source, their reviewers unweighed. A need's page
+    (/for/<need>, the need as reviews name it) shows each thing reviewed for it, best first by its
+    weighed reviews (kb.expected over each key's newest), then by the plain mean of each key's
+    newest, each with its reviews of the need, dated, rated, weighed or not, and no verdict none
+    yet; a thing a topic names under that topic; a review for another need nowhere; then the
+    things listed that fit the need's words, not yet reviewed. The topic's page links each need
+    its reviews name, those on a thing it names too."""
+    monkeypatch.setattr(anchors, "rank", lambda c, pubkey: 50 if pubkey == carl.pubkey else 0)
+    stamp = "https://www.bitstamp.net/api/"
+    topics = {d: ann.topic(d, "words", title=t, summary=s, more=m) for d, t, s, m in (
+        ("binance-api", "Binance API", "Klines from 2017", [["i", "https://binance.example/mcp"]]),
+        ("bitstamp-api", f"Bitstamp {EVIL}", "Hourly from 2013", [["i", stamp]]),
+        ("coingecko-api", "CoinGecko API", "Prices by coin id", ()),
+        ("resend", "Resend", "Mail", ()))}
+    for e in topics.values():
+        api.ok("publish", event=e)
+    now = int(time.time())  # newest first would put them the other way
+    gone = reviewed(bob, topics["coingecko-api"], "0", text="Gone, deleted by its writer.")
+    for e in (reviewed(ann, topics["coingecko-api"], "0.4", text="Rate limited at 30 a minute.",
+                       at=now - 100),
+              reviewed(bob, stamp, "1", text=f"Hourly OHLC back to 2013, no key. {EVIL}",
+                       at=now - 200),
+              reviewed(carl, topics["binance-api"], "0.9", text="Klines for 3 years, no key.",
+                       at=now - 300),
+              reviewed(bob, topics["resend"], "1", "send-email", "Sent the codes."),
+              gone, bob.sign(5, "", [["e", gone["id"]]])):
+        api.ok("publish", event=e)
+    with db.connect(api.path) as c:
+        gather.keep(c, "https://registry.example/1", json.dumps({"servers": [{"server": {
+            "name": f"io.{host}/prices", "title": title, "version": "1.0.0",
+            "description": f"Read crypto prices {said}.",
+            "remotes": [{"type": "streamable-http", "url": f"https://{host}.example/mcp"}]},
+            "_meta": {gather.OFFICIAL: {"status": "active", "updatedAt": "2026-12-01T00:00:00Z"}}}
+            for host, title, said in (("prices", "Crypto prices", "of any coin"),
+                                      ("binance", "Binance crypto prices", "from Binance"))]}),
+            now)
+    r = api.http.get(f"/for/{CRYPTO}")
+    assert (r.status_code, r.headers["content-type"]) == (200, "text/html; charset=utf-8")
+    text = r.text
+    at = [text.index(f'<a href="{URL}/t/{d}">') for d in ("binance-api", "bitstamp-api",
+                                                          "coingecko-api")]
+    assert at == sorted(at), at
+    for no in ("Resend", "Sent the codes", "none yet", "Gone"):
+        assert no not in text, no
+    for part in ("<h1>Read crypto prices</h1>", "Klines from 2017", "Bitstamp &lt;script&gt;",
+                 '<details class="q"><summary><span>'
+                 f"{web.day(now - 300)}, rated 0.9, by a reviewer weighed 50 of 100: &quot;Klines"
+                 " for 3 years, no key.&quot;",
+                 f"{web.day(now - 200)}, rated 1, by a reviewer not yet weighed: &quot;Hourly OHLC"
+                 " back to 2013, no key. &lt;script&gt;",
+                 f'<link rel="canonical" href="{URL}/for/{CRYPTO}">', f'href="{URL}/#agents"'):
+        assert part in text, part
+    listed = text.index("Listed, not yet reviewed")
+    assert at[-1] < listed < text.index("Crypto prices", listed), "listed after the reviewed"
+    assert "https://prices.example/mcp" in text[listed:], "a listed thing that fits"
+    assert "https://binance.example/mcp" not in text, "a listed thing a topic above names"
+    assert "<script>alert" not in text
+    row = (f'<dt>Reviewed for</dt><dd><a href="{URL}/for/{CRYPTO}">read crypto prices</a>:'
+           " 1 review</dd>")
+    assert row in api.http.get("/t/bitstamp-api").text
+    assert row.replace(CRYPTO, "send-email").replace("read crypto prices", "send email") \
+        in api.http.get("/t/resend").text
+
+
+def test_a_need_is_sent_to_its_normal_form_and_one_no_review_names_is_a_page_that_says_so(
+        api, ann, bob):
+    api.ok("publish", event=(shown := ann.topic("binance-api", "words")))
+    api.ok("publish", event=reviewed(bob, shown, "1"))
+    r = api.http.get("/for/Read Crypto Prices", follow_redirects=False)
+    assert (r.status_code, r.headers["location"]) == (301, f"{URL}/for/{CRYPTO}")
+    for at in ("/for/read-crypto-history", "/for/-"):
+        r = api.http.get(at)
+        assert r.status_code == 404 and "No reviews for" in r.text, at
+
+
+def test_for_lists_each_need_a_to_z_its_reviews_and_things(api, ann, bob, carl):
+    """/for: each need a review names, its words a link to its page, how many reviews of how
+    many things; the header links it as Needs."""
+    a, b = ann.topic("binance-api", "words"), ann.topic("coingecko-api", "words")
+    for e in (a, b, reviewed(bob, a, "1"), reviewed(carl, a, "0.8"), reviewed(bob, b, "0.5"),
+              reviewed(bob, a, "1", "read-crypto-data")):
+        api.ok("publish", event=e)
+    text = api.http.get("/for").text
+    for part in (f'<a href="{URL}/for/read-crypto-data">Read crypto data</a>: 1 review of 1 thing',
+                 f'<a href="{URL}/for/{CRYPTO}">Read crypto prices</a>: 3 reviews of 2 things',
+                 f'<a href="{URL}/for">Needs</a>'):
+        assert part in text, part
+    assert text.index("read-crypto-data") < text.index(CRYPTO)
+    assert f'<a href="{URL}/for">Needs</a>' in api.http.get("/topics").text

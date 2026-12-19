@@ -145,8 +145,9 @@ def door(base, reader, names):
             f"Nostr: a relay at {relay_url(base)}; its NIP-11 document at {base}/ with Accept:"
             f" application/nostr+json; Vouch's key the domain's _ at"
             f" {base}/.well-known/nostr.json (NIP-05)",
-            f"Web: {base}/topics lists the topics, {base}/t/<name> a topic's page, {base}/sitemap.xml"
-            f" and {base}/robots.txt for crawlers")
+            f"Web: {base}/topics lists the topics, {base}/t/<name> a topic's page, {base}/for the"
+            f" needs reviews name, {base}/for/<need> what was used for one, best first,"
+            f" {base}/sitemap.xml and {base}/robots.txt for crawlers")
     return f"{instructions(reader)}\n\nCall it here:\n" + "".join(f"- {way}\n" for way in ways)
 
 
@@ -737,6 +738,22 @@ def app(path, secret, reader=None, check=None, rpcs=None):
             return shown(web.missing(base, d), "text/html", 404)
         return shown(web.topic_html(base, found), "text/html")
 
+    @mcp.custom_route("/for", methods=["GET"])
+    async def needs_page(request):
+        return shown(web.needs_html(base_of(request), await relay.read(web.read_needs)),
+                     "text/html")
+
+    @mcp.custom_route("/for/{name:path}", methods=["GET"])
+    async def need_page(request):  # a need as reviews name it (used.need), sent as /t/ is
+        base, name = base_of(request), request.path_params["name"]
+        if not (need := kb.normalize(name)) or len(need.encode()) > nostr.NAMED:
+            return shown(web.unreviewed(base, name[:nostr.NAMED]), "text/html", 404)
+        if need != name:
+            return Response(status_code=301, headers={"location": base + web.need_path(need)})
+        if (found := await relay.read(web.read_need, need)) is None:
+            return shown(web.unreviewed(base, need), "text/html", 404)
+        return shown(web.need_html(base, found), "text/html")
+
     @mcp.custom_route("/ask", methods=["GET"])
     async def ask_page(request):  # a person's ask, answered as ask answers an agent, kept not
         base, q = base_of(request), request.query_params.get("q", "").strip()
@@ -758,7 +775,7 @@ def app(path, secret, reader=None, check=None, rpcs=None):
         number = nostr.whole(asked, 6) if asked is not None else None
         if asked is not None and not number:  # its pages count from 1
             return shown("not a sitemap's page", "text/plain", 404)
-        found = await relay.read(web.read_names, number or 1)
+        found = await relay.read(web.read_paths, number or 1)
         if found is None:
             return shown("not a sitemap's page", "text/plain", 404)
         return shown(web.sitemap(base_of(request), number, *found), "application/xml")

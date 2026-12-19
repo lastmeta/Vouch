@@ -364,8 +364,10 @@ Server Card is. Each opens with the people page's header and has its one style (
   HTTP 301; none kept, HTTP 404), what a person asks first (human, 12-19): its title and
   summary, its verdicts as published (each a rank of 100 and how many weighed reviews of how many
   comments), its use counts ("Use reports"), how many asks named it in the last 30 days
-  (`asked_topics`, none of them shown), who wrote it where a domain did (whether its builder,
-  "Identities") and what weighs it where anything does (shares, staked +); then its content as a
+  (`asked_topics`, none of them shown), each need its reviews name, on it or on a thing it names,
+  a link to that need's page with how many ("Reviewed for"), who wrote it where a domain did
+  (whether its builder, "Identities") and what weighs it where anything does (shares, staked +);
+  then its content as a
   page (human, 12-19: its source in a box read badly on a phone), rendered as CommonMark by
   markdown-it-py (NIP-54's Djot is written here as Markdown, the two alike in headings, links and
   code): its headings under the page's own, its writer's HTML shown as text, no image, each link
@@ -376,9 +378,18 @@ Server Card is. Each opens with the people page's header and has its one style (
 - `/topics`: the topics, a page of them at a time by the title each shows, its case aside,
   then by name, each a title and summary as a list says them and its verdicts' lines, else
   that it has none yet, `?after=<name>` reading on.
-- `/sitemap.xml` as sitemaps.org says: each topic's URL, and `/topics`; more than 50,000, an index
-  of sitemaps, each `/sitemap.xml?page=<n>`. No `lastmod`: nothing the store keeps says when a
-  page last changed.
+- `/for/<need>`: a need as reviews name it (`used.FOR`'s l, named as a topic is; another spelling
+  is sent to it, 301; none in view, 404), for a person or agent that searched for one (human
+  12-19, prime "I approved all six"): each thing reviewed for it, a thing a topic names under that
+  topic, best first by the rating its weighed reviews expect (`kb.expected` over each key's
+  newest), then by the plain mean of each key's newest, then its reviewers, then its newest
+  review; each its reviews of the need, newest first, each dated, rated and with its reviewer's
+  weight or "not yet weighed", folded as an answer's. Then the things listed that fit the need's
+  words with no review (`kb.found`), and a link to connect an agent. `/for`: each need, A to Z,
+  how many reviews of how many things. The header links it as Needs.
+- `/sitemap.xml` as sitemaps.org says: `/topics`, `/for`, each topic's URL, each need's; more
+  than 50,000, an index of sitemaps, each `/sitemap.xml?page=<n>`. No `lastmod`: nothing the
+  store keeps says when a page last changed.
 - `/ask?q=<words>`: what `ask` answers an agent for those words, for a person deciding whether
   to connect one (human, 12-19): its runs in the answer's order, each topic a link to its page.
   A GET is safe (RFC 9110, 9.2.1), so it keeps no ask (`keep` false) and says `noindex`. Each
@@ -387,8 +398,9 @@ Server Card is. Each opens with the people page's header and has its one style (
 - `/robots.txt` as RFC 9309 says: everything allowed but `/ask`, the sitemap named.
 - `/<key>.txt`, IndexNow's key (`web.INDEXNOW`), by which the search engines that take IndexNow
   (Bing, Yandex, Naver, Seznam) believe a send is the site's: production's gather sends them each
-  day the pages changed since its last send, a topic's version or a comment on it
-  (`python -m vouch.admin indexnow <url>`, `web.indexnow`).
+  day the pages changed since its last send, a topic's version or a comment on it, and a need's
+  page with `/for` where a review naming it was kept (`python -m vouch.admin indexnow <url>`,
+  `web.indexnow`).
 
 The door (`/`) names each. A page is a read as `topic` is, so what the relay takes bounds it
 the same ("What the relay takes").
