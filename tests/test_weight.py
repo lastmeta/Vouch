@@ -321,3 +321,93 @@ def test_an_asks_answer_says_each_verdict_it_finds_with_its_most_weighed_reviews
     unranked = weight.shown(c, weight.TOPIC, nostr.address(bare))
     c.set_trace_callback(None)
     assert ("rank" not in unranked, unranked["rests_on"], len(reads)) == (True, [], 1)
+
+
+def test_a_thing_is_expected_to_rate_as_its_weighed_reviews_and_laplaces_prior_say():
+    """Laplace's rule of succession, a Beta(1, 1) prior's posterior mean: the weighed rating of
+    the reviews given, taken as that share of successes in as many trials as their weights'
+    effective sample size (Kish's, (sum w)^2 / sum w^2), and one success and one failure more;
+    so a thing with none is expected at 1/2, between one proven good and one proven bad, and
+    more reviews make it surer."""
+    def rests(*rated):
+        return [{"rating": r, "weight": w} for r, w in rated]
+    assert kb.expected([]) == 0.5
+    assert kb.expected(rests(("1", 100))) == pytest.approx(2 / 3)
+    assert kb.expected(rests(("0", 100))) == pytest.approx(1 / 3)
+    assert kb.expected(rests(("0.1", 100))) == pytest.approx(1.1 / 3)
+    assert kb.expected(rests(("1", 100), ("1", 100))) == pytest.approx(3 / 4)  # two, surer
+    assert kb.expected(rests(("1", 5))) == kb.expected(rests(("1", 100)))  # one review is one
+    assert kb.expected(rests(("1", 100), ("1", 1))) == pytest.approx(2 / 3, abs=0.01)  # near 0
+    assert kb.expected(rests(("1", 100), ("0", 100))) == pytest.approx(1 / 2)
+
+
+def test_a_review_fits_an_ask_that_says_most_of_its_need(c, ann):
+    """Of the weighed reviews a card's verdicts rest on, those whose need (used.need) the ask
+    says, more than half of its words stemmed as the ask's are, each once however many verdicts
+    rest on it: a verdict earned on another need fits none (a domain registrar's reviews of
+    managing DNS, on a GPU job's ask, 12-19), nor does a review naming no need or an ERC-8004
+    rating."""
+    at, now = "https://api.example.com/", int(time.time()) - 100
+    dns, gpu = (review(ann, {"id": at}, "1", at=now + n, need=need)
+                for n, need in enumerate(("manage-dns-records", "run-gpu-job"), 1))
+    none = ann.sign(1111, "Ran a GPU job.", [["I", at], ["K", "web"], ["t", "used"],
+                                             ["rating", "1"]], now + 3)
+    for e in (dns, gpu, none):
+        assert store.accept(c, e)[0], e
+    card = {"verdicts": [{"rests_on": [{"review": e["id"], "rating": "1", "weight": 100}
+                                       for e in (dns, gpu, none)]},
+                         {"rests_on": [{"review": gpu["id"], "rating": "1", "weight": 100},
+                                       {"agent": "eip155:8453:0x01", "rating": "1", "weight": 9}]}]}
+
+    def fit(ask):
+        said = set(store.stemmed(c, store.words(ask)).values())
+        return [r["review"] for r in kb.fitting(c, said, card)]
+    assert fit("I need to run a GPU job for a few minutes without managing servers") == [gpu["id"]]
+    assert fit("running jobs on GPUs") == [gpu["id"]]  # stemmed as an ask is
+    assert fit("a GPU to rent") == []  # one of its three words
+    assert fit("manage my DNS") == [dns["id"]]  # two of three
+    assert fit("") == []
+
+
+def test_an_answer_leads_with_the_thing_its_weighed_reviews_of_the_need_rate_best(
+        c, ann, bob, monkeypatch):
+    """Among the things an ask fits (kb.cut), each card has the rating its thing is expected to
+    have by its weighed reviews of the need the ask says (kb.fitting, kb.expected), and each block
+    goes best first by it, a tie by match as before, the blocks by their leaders the same way:
+    so a relay its reviews say refused or kept nothing goes after those that kept what was
+    published, and a topic none reviewed for it after a thing proven good, however well each
+    matched (the six relays Vouch publishes to, reviewed 12-19). A review of another need moves
+    nothing."""
+    by = Who("weight")
+    monkeypatch.setattr(weight, "KEY", by.pubkey)
+    ask, now = "nostr relay to publish events to", int(time.time()) - 100
+    sdk = bob.topic("nostr-sdk", "A nostr client: publish events to a relay, read events from a"
+                    " relay.", title="nostr-sdk", summary="Publish nostr events to a relay.",
+                    at=now)
+    kept = ("Took and kept the nostr events published to this relay: a profile, a relay list and"
+            " two notes, read back a day on by a REQ on their key.")
+    relays = [("https://relay.damus.io/", "0", "Refused nostr events published to this relay,"
+               " its relay TLS refused."),
+              ("https://relay.snort.social/", "0.1", "Answers OK but keeps no nostr event published"
+               " to this relay."),
+              ("https://relay.primal.net/", "1", kept),
+              ("https://offchain.pub/", "1", kept),
+              ("https://nos.lol/", "1", kept)]
+    for e in (ann.sign(0, json.dumps({"nip05": "_@ann.dev"}), [], now), sdk,
+              *(review(ann, {"id": at}, rating, at=now + n, text=said,
+                       need="publish-nostr-events")
+                for n, (at, rating, said) in enumerate(relays, 1))):
+        assert store.accept(c, e)[0], e
+    nip05.keep(c, ann.pubkey, "ann.dev", True, now)
+    weight.publish(c, by.secret, now + 10)
+    topics, listed, reviewed = kb.answering(c, ask)
+    assert [t["topic"] for t in topics] == ["nostr-sdk"] and listed == []
+    assert topics[0]["merged"] > max(t["merged"] for t in reviewed)  # it matches best
+    assert topics[0]["expected"] == 0.5  # none reviewed it
+    assert max(reviewed, key=lambda t: t["merged"])["id"] in {at for at, *_ in relays[:2]}
+    assert [t["id"] for t in reviewed] == [at for at, *_ in relays[2:] + relays[1::-1]]
+    assert [round(t["expected"], 3) for t in reviewed] == [0.667] * 3 + [0.367, 0.333]
+    text = kb.answer_text(topics, listed, reviewed)
+    assert text.index("relay.primal.net") < text.index("relay.damus.io") < text.index("nostr-sdk")
+    other = kb.answering(c, "nostr relay for a chat app")  # says one of the need's three words
+    assert {t.get("expected") for b in other for t in b} == {0.5}

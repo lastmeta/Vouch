@@ -26,6 +26,8 @@ CANDIDATES = 1000  # rows of the listings' index an ask reads to find what to sc
 LISTINGS = 10  # listings a thing's page says at most, as an answer's topics: one repository a bulk
 # filler names is in thousands of the MCP registry's (3,599 on 12-14)
 TOLD = 2  # of each verdict an answer says, the reviews whose words it says, the most weighed
+PRIOR = 1, 2  # Laplace's rule of succession: one success in two trials more, so a thing none
+# weighed is expected to rate 1/2 (expected)
 PAID = ("price", "calls", "payers")  # what a listing of a thing paid for by x402 says beside
 # (gather.bazaar), said where it is
 
@@ -152,9 +154,9 @@ def match(c, text):
     reads as one: how many (missed), and the first MISSING of them in the ask's order
     (missing). It reads the index's rows of the ask's words and the cards of the best MOST
     alone, each with the verdicts its version says (judged). Those named go best first by their
-    merged score, the score their block is placed by (answer_text), a tie in the topics' own
-    order: by their own index's alone, a word rare among the topics that every listing holds put
-    a topic off the need first (production, 12-17)."""
+    merged score, a tie in the topics' own order, the order answering keeps among a tie of their
+    verdicts: by their own index's alone, a word rare among the topics that every listing holds
+    put a topic off the need first (production, 12-17)."""
     if not (stem := store.stemmed(c, asked := store.words(text))):
         return []
     said = list(dict.fromkeys(stem.values()))
@@ -297,9 +299,51 @@ def by_reviews(c, text, topics=(), listed=()):
 
 def answering(c, text):
     """(topics, listed, reviewed): what answers an ask, as its answer names it (match, found,
-    by_reviews, then cut)."""
+    by_reviews, then cut), each card with the rating its thing is expected to have for the need
+    the ask says (expected, of its fitting reviews), each block best first by it, a tie in its
+    own order, by words: so among the things an ask fits, the one its weighed reviews of that
+    need rate best leads (prime, 12-06: "This is your best choice now"); by words alone a relay
+    its reviews said kept nothing led those that kept all, and by every verdict a registrar
+    reviewed for DNS led a GPU job's ask over the GPU host reviewed for one (12-19)."""
     topics, listed = match(c, text), found(c, text)
-    return cut(topics, listed, by_reviews(c, text, topics, listed))
+    said = set(store.stemmed(c, asked).values()) if (asked := store.words(text)) else set()
+    return tuple(sorted(({**t, "expected": expected(fitting(c, said, t))} for t in b),
+                        key=lambda t: -t["expected"])
+                 for b in cut(topics, listed, by_reviews(c, text, topics, listed)))
+
+
+def fitting(c, said, t):
+    """The weighed reviews a card's verdicts rest on (weight.shown's rests_on, each once) whose
+    need the ask says: more than HALF of its words (used.need), stemmed as an ask's are, among
+    the ask's stems said; a review naming no need, or an ERC-8004 rating, fits none."""
+    rests = {r["review"]: r for v in t.get("verdicts", ()) for r in v["rests_on"] if "review" in r}
+    needs = {id: store.words(used.need(store.get(c, id))) for id in rests}
+    words = list({w for need in needs.values() for w in need})
+    stem = store.stemmed(c, words) if words else {}
+    return [r for id, r in rests.items() if (need := {stem[w] for w in needs[id] if w in stem})
+            and len(need & said) > HALF * len(need)]
+
+
+def expected(rests):
+    """The rating a thing is expected to have, 0 to 1, by the weighed reviews rests (fitting):
+    Laplace's rule of succession, the posterior mean of a uniform Beta(1, 1) prior (PRIOR),
+    their weighed rating taken as that share of successes in as many trials as their weights'
+    effective sample size (Kish's, (sum w)^2 / sum w^2, so a rating is one whatever its weight,
+    and one weighed near nothing beside another adds near nothing). So a thing with none is
+    expected at 1/2, between one proven good and one proven bad, and more reviews make it surer."""
+    if not (total := sum(r["weight"] for r in rests)):
+        return PRIOR[0] / PRIOR[1]
+    rated = sum(float(r["rating"]) * r["weight"] for r in rests) / total
+    n = total ** 2 / sum(r["weight"] ** 2 for r in rests)
+    return (rated * n + PRIOR[0]) / (n + PRIOR[1])
+
+
+def leading(block):
+    """What places an answer's block among the others (answer_text), the greater first: its
+    best's expected rating (expected; 1/2 on a card without one), then its best merged score;
+    an empty one last."""
+    return max(((t.get("expected", PRIOR[0] / PRIOR[1]), t.get("merged", 0)) for t in block),
+               default=(-1, 0))
 
 
 def cut(*blocks):
@@ -362,16 +406,17 @@ def answer_text(topics, listed=(), reviewed=()):
     verdicts'; then the things found by their reviews (by_reviews), a line saying them, and of
     each a line with what it is, its id or topic to review it by, its verdicts' and the review's
     words (a review a verdict line quotes already is not said again); then, once for all, the
-    asking for a report of one used (ASK_REPORT). Ranked as one: the three blocks go best first,
-    each by the merged score of its best (merged), a tie in that order, so an answer leads with
-    what holds the ask's own words, whichever index holds it (aggregated search's block ranking:
+    asking for a report of one used (ASK_REPORT). Ranked as one: the three blocks go best first
+    (leading), each by its best's expected rating, then the merged score of its best (merged), a
+    tie in that order, so an answer leads with what its weighed reviews rate best, then what
+    holds the ask's own words, whichever index holds it (aggregated search's block ranking:
     Arguello et al., A Methodology for Evaluating Aggregated Search Results, ECIR 2011)."""
     lines = topic_lines(topics) if topics else [
         "Vouch's knowledge base has no topic for this yet. Ask again in other words, as a builder"
         " of it would say what it does and how it works, or build it and write the topic: a"
         " NIP-54 article, kind 30818."]
     blocks = [(topics, lines), (listed, listed_lines(listed)), (reviewed, reviewed_lines(reviewed))]
-    blocks.sort(key=lambda b: -max((t.get("merged", 0) for t in b[0]), default=0))
+    blocks.sort(key=lambda b: leading(b[0]), reverse=True)  # stable: a tie in this order
     return ("\n\n".join("\n".join(lines) for _, lines in blocks if lines)
             + (ASK_REPORT if topics or listed or reviewed else ""))
 
@@ -381,9 +426,9 @@ def listed_lines(listed):
     lines = []
     if listed:
         lines.append(f"{len(listed)} thing{'s' * (len(listed) > 1)} listed"
-                     f" share{'s' * (len(listed) == 1)} your words, with no topic yet, best match"
-                     " first, one a publisher: judge by what each says of itself. Its id reads"
-                     " it (thing) and reviews it (review).")
+                     f" share{'s' * (len(listed) == 1)} your words, with no topic yet, best first"
+                     " by weighed reviews of your need, then by match, one a publisher: judge by"
+                     " what each says of itself. Its id reads it (thing) and reviews it (review).")
         for n, t in enumerate(listed, 1):
             reviews = (f"{t['reviews']} review{'s' * (t['reviews'] > 1)}" if t["reviews"]
                        else "Not yet reviewed")
@@ -405,9 +450,9 @@ def reviewed_lines(reviewed):
     lines = []
     if reviewed:
         lines.append(f"{len(reviewed)} thing{'s' * (len(reviewed) > 1)} whose weighed reviews"
-                     f" share your words, with no topic or listing here that does, best match"
-                     " first: judge by what their reviewers say. Its id or topic reads it (thing,"
-                     " topic) and reviews it (review).")
+                     " share your words, with no topic or listing here that does, best first by"
+                     " weighed reviews of your need, then by match: judge by what their reviewers"
+                     " say. Its id or topic reads it (thing, topic) and reviews it (review).")
         for n, t in enumerate(reviewed, 1):
             on = (f"{t['title']} (topic {t['topic']})" if t["kind"] == "topic" else
                   f"{t['title']} ({t['id']})" if t["title"] else t["id"])
@@ -429,8 +474,8 @@ def review_line(r):
 def topic_lines(topics):
     """The lines of an answer saying its topics (answer_text)."""
     lines = [f"Vouch's knowledge base has {len(topics)} topic{'s' * (len(topics) > 1)} for this,"
-             " best match first. These share your words: judge by their summaries, and ask again in"
-             " other words if none fits."]
+             " best first by weighed reviews of your need, then by match. These share your"
+             " words: judge by their summaries, and ask again in other words if none fits."]
     for n, t in enumerate(topics, 1):
         missing = (f"Missing: {', '.join(t['missing'])}"
                    f"{f' and {more} more' if (more := t['missed'] - len(t['missing'])) else ''}"

@@ -190,7 +190,8 @@ def calls(relay):
         no model: judge each topic by its summary and ask again in other words when none fits.
         search finds any event by words instead, topic reads one topic.
 
-        Returns text, the answer to read, and topics, best match first, each with its name
+        Returns text, the answer to read, and topics, best first by weighed reviews of your
+        need, then by match, each with its name
         (topic), title, summary, naddr (its Nostr link), version, author, what weighs the
         version it shows (shares, and plus, the VOUCH staked behind its + reactions; 0 and 0,
         no one has weighed it yet), used (how many identities report using it, how many of them
@@ -204,9 +205,12 @@ def calls(relay):
         reviewed, the things whose
         weighed reviews share your words though no topic or listing here does, each its kind
         (topic or thing), topic or id (to read it by and review it by), title, and review, the
-        one found: its id, rating, its reviewer's weight and its words. Each of the three has merged, its score
-        on one scale for all three, by which the text's blocks go best first and none under half
-        the best's is named. Each topic and listed thing has verdicts, as
+        one found: its id, rating, its reviewer's weight and its words. Each of the three goes best
+        first by expected, the rating its weighed reviews of a need your words say (most of the
+        need's words) lead one to expect, 0 to 1 (Laplace's rule of succession: 1/2 with none),
+        then by merged, its score on one scale for all three; the text's blocks go best first
+        the same way, by their best, and none under half the best's merged is named. Each topic
+        and listed thing has verdicts, as
         thing says a verdict (a topic's of each thing its version names, else its own; a listed
         thing's of each of its ids, and one with erc8004 alone where it has those ratings), the
         first 2 reviews of rests_on each with its words (content), as the

@@ -105,6 +105,12 @@ def rated(e):
         t[:2] for t in e["tags"]] else None
 
 
+def need(e):
+    """The need a review names, its l in FOR's namespace, a topic's name as NIP-54 normalizes one
+    ("send-email"); "" where it names none."""
+    return next((t[1] for t in e["tags"] if t[0] == "l" and t[2:3] == [FOR]), "")
+
+
 def ran(e):
     """The id of the review e ran again, None when it ran none: e is a review replying to a
     comment (NIP-22's parent, e and k 1111)."""

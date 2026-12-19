@@ -272,7 +272,7 @@ Vouch's relay answers each ask it receives:
    (`kb.MOST`), its title, summary, the ask's words it lacks as Google's results say "Missing:"
    (the first 10, `kb.MISSING`, and how many more), so a topic that only shares a common word reads
    as the miss it is and no find is dropped, what weighs the version it shows (the shares behind it and the
-   VOUCH staked behind its `+`, where any is, so an agent tells a topic others weighed) and its link, best match first, the title and the summary as a list says them (What
+   VOUCH staked behind its `+`, where any is, so an agent tells a topic others weighed) and its link, best first (below), the title and the summary as a list says them (What
    the relay takes), and one short line: these share its words, judge by their summaries, and ask
    again in other words if none fits (a concept in the words a builder would use); or that the
    knowledge base has no topic for it yet. Its tags name each
@@ -291,12 +291,22 @@ Vouch's relay answers each ask it receives:
    share your words, with no topic or listing here that does), each its title, the topic or id
    to review it by, its verdicts as above and the review found, its rating, its reviewer's
    weight and its words, unless a verdict line already quotes it. Each index chooses its own by
-   its own statistics; the three blocks are ranked as one, best first by the merged score of
-   each's best (`kb.merged`: BM25F by the three indexes' term statistics as one), and the topics
-   within theirs by their own merged scores, a tie in their own index's order, so an answer leads with
-   what holds the ask's own words whichever index holds it, not with topics that share only the
-   words every listing holds, and cut once by it (`kb.cut`): a thing scoring under half the
-   answer's best is not named, whatever its own index's best scored. The answer ends asking for a report of one used, and saying how.
+   its own statistics; the three blocks are ranked as one by the merged score (`kb.merged`: BM25F
+   by the three indexes' term statistics as one), and the topics within theirs by their own
+   merged scores, a tie in their own index's order, so an answer leads with what holds the ask's
+   own words whichever index holds it, not with topics that share only the words every listing
+   holds, and cut once by it (`kb.cut`): a thing scoring under half the answer's best is not
+   named, whatever its own index's best scored. Among what is named, evidence for the ask's need
+   comes before words: of the weighed reviews each thing's verdicts rest on, those whose need the
+   ask says (`kb.fitting`: more than half of the need's words among the ask's, stemmed alike), so
+   a verdict earned on another need orders nothing; each card has the rating they lead one to
+   expect (`kb.expected`: Laplace's rule of succession, a uniform prior's posterior mean, their
+   weighed rating taken as that share of successes in as many trials as their weights' effective
+   sample size, Kish's), each block goes best first by it, a tie in the order above, and the
+   blocks by their best the same way (`kb.leading`). So a thing no review of the need weighs is
+   expected at 1/2, between one its reviews proved good for it and one they proved bad, and an
+   answer leads with the best proven of the things that fit ("This is your best choice now",
+   prime 12-06). The answer ends asking for a report of one used, and saying how.
 3. **Kept**: the ask, the answer, and each topic it served with its score, which the answer's
    thread shows.
 

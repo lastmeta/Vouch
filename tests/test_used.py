@@ -205,7 +205,7 @@ def test_a_review_holds_a_rating_its_need_and_its_cost_each_well_formed_or_is_re
     assert used.problem(bob.sign(1, "good", [["rating", "5"]])) is None  # a note is no review
 
 
-def review(who, root, rating, to=None, at=None, text="padded"):
+def review(who, root, rating, to=None, at=None, text="padded", need="pad"):
     """A review of a thing (I and K its root) or of a topic's version (A, K and P), as the CLI's
     used signs one: rated, for a need; replying to another review (to: e, k 1111 and p, NIP-22's
     parent) when it ran that one again."""
@@ -217,7 +217,7 @@ def review(who, root, rating, to=None, at=None, text="padded"):
     tags += [["e", to["id"], "", to["pubkey"]], ["k", "1111"], ["p", to["pubkey"]]] if to else []
     more = [["rating", rating]] if rating is not None else []
     return who.sign(1111, text, [*tags, ["t", "used"], *more, ["L", used.FOR],
-                                 ["l", "pad", used.FOR]], at)
+                                 ["l", need, used.FOR]], at)
 
 
 def test_a_review_run_again_replies_to_it_and_holds_when_both_ratings_say_the_same_of_the_job(

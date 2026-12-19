@@ -23,8 +23,7 @@ def root(e):
 
 def words(e):
     """(its need as words, its words) of a comment, the columns of its document."""
-    need = next((t[1] for t in e["tags"] if t[0] == "l" and len(t) > 2 and t[2] == used.FOR), "")
-    return need.replace("-", " "), store.searched(e, "")[1]
+    return used.need(e).replace("-", " "), store.searched(e, "")[1]
 
 
 def ranked(tags):
