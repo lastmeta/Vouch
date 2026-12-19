@@ -22,7 +22,8 @@ from markdown_it import MarkdownIt
 from vouch import kb, ledger, nostr, store, used
 
 COMMENTS = 20  # a topic page's comments, the first page of them
-ASKED_DAYS = 30  # a topic page counts the asks that named it in this many UTC days, today's too
+ASKED_DAYS = 30  # a topic page counts the asks that named it in this many UTC days, today's too,
+# and the people page all asks kept
 SAID = 2000  # characters of a comment a page says, and ... after one that holds more
 READ = 256 * 1024  # bytes of comments read for a page, the one that passes it the last
 TOPICS = 50  # topics a /topics page lists
@@ -114,16 +115,18 @@ def top(base):
 
 def page(base, path, title, summary, body, q="", robots=""):
     """A page of the site under the header: the search box (q, what it was asked), then the body,
-    HTML its caller has escaped."""
+    HTML its caller has escaped, and COPY where the body has a Copy button (pasted)."""
     return (head(base + path, f"{title} - Vouch", summary, robots) + top(base)
-            + f'<main class="wrap page">{search(base, q)}\n{body}</main></body></html>\n')
+            + f'<main class="wrap page">{search(base, q)}\n{body}</main>'
+            + (f"<script>{COPY}</script>" if 'class="cp"' in body else "") + "</body></html>\n")
 
 
 def ask_html(base, q, found):
     """/ask as HTML at base: the search box, and for words q what ask answers an agent (found,
     kb.answering's (topics, listed, reviewed)), its runs in the answer's order (kb.shown),
-    each topic a link to its page; its Nostr address left to the agent; or why q is refused
-    (found a str)."""
+    each topic a link to its page; its Nostr address left to the agent; under an answer naming a
+    thing listed, how its maker gives it a page (listing: human 12-19, a builder found theirs
+    listed with nothing to tap); or why q is refused (found a str)."""
     if not q or isinstance(found, str):
         body = (f"<h1>Ask Vouch</h1><p>{esc(found or 'What an agent asks before it picks a tool:'
                 ' what it needs done and its situation, in plain words.')}</p>")
@@ -132,8 +135,10 @@ def ask_html(base, q, found):
              + ">" + "".join(answered(base, t, text) for t, text in zip(things, lines[1:]))
              + "</ol>"
              for things, before, lines in kb.shown(*found)] or [f"<p>{esc(kb.answer_text([]))}</p>"]
+    told = (f"<p>Made one of these? Your agent can give it its own page: tell it</p>{listing(base)}"
+            if found[1] else "")
     body = (f"<h1>{esc(short(q, 200))}</h1><p>What Vouch answers an agent that asks this, by MCP"
-            f" at {esc(base)}/mcp.</p>{''.join(parts)}")
+            f" at {esc(base)}/mcp.</p>{''.join(parts)}{told}")
     return page(base, "/ask", short(q, 100), "What Vouch answers this ask.", body, q, "noindex")
 
 
@@ -305,12 +310,16 @@ def topics_html(base, rows, more):
 def read_figures(c, now=None):
     """What the people page counts, what moves: the things listed (one row read), the reviews
     written in the WEEK to now (used.py's rows, weighed or not, as the reviews an answer counts)
-    and when the newest was written, None before any."""
+    and when the newest was written, None before any, and the asks kept in the last ASKED_DAYS
+    days, as a topic's page counts its own (read_topic)."""
+    now = now or time.time()
     (things,) = c.execute("select docs from listing_totals").fetchone()
     week, newest = c.execute(
         "select count(*) filter (where e.created_at > ?), max(e.created_at) from used u join"
-        " events e on e.id = u.report", ((now or time.time()) - WEEK,)).fetchone()
-    return {"things": things, "week": week, "newest": newest}
+        " events e on e.id = u.report", (now - WEEK,)).fetchone()
+    (asks,) = c.execute("select coalesce(sum(n), 0) from asked where day >= ?",
+                        (ledger.day_of(int(now)) - ASKED_DAYS + 1,)).fetchone()
+    return {"things": things, "week": week, "newest": newest, "asks": asks}
 
 
 CONTRACT = "0xc01477e251736755b17d5f3a3dd3c4a544ad7978"  # VOUCH on Base
@@ -415,6 +424,7 @@ STYLE = (
     ".hero{padding:3.5rem 0 3rem;text-align:center;"
     "background:linear-gradient(180deg,#eef0ff 0,#fff 100%)}"
     ".hero h1{font-size:clamp(2.1rem,7vw,3.7rem);line-height:1.08;letter-spacing:-.03em;margin:0 auto 1.1rem;max-width:20ch;text-wrap:balance}"
+    ".hero p.b{margin:1.2rem 0 0;font-weight:650}"
     ".hero p.sub{font-size:clamp(1.05rem,3.2vw,1.3rem);color:var(--mute);max-width:36rem;margin:0 auto 2rem}"
     "form{display:flex;gap:.5rem;max-width:36rem;margin:0 auto 1.6rem}"
     "input{flex:1;min-width:0;padding:.8rem 1rem;font:inherit;border:1.5px solid var(--line);"
@@ -458,7 +468,7 @@ STYLE = (
     "footer a{color:var(--mute)}footer code{overflow-wrap:anywhere}"
     ".page{max-width:50rem;padding-bottom:3rem}.page h1{font-size:clamp(1.6rem,5vw,2.2rem);"
     "letter-spacing:-.02em;line-height:1.2}.page h2{font-size:1.35rem;margin-top:2rem}"
-    ".page pre{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--soft);padding:.8rem 1rem;"
+    ".page pre:not(.copy){white-space:pre-wrap;overflow-wrap:anywhere;background:var(--soft);padding:.8rem 1rem;"
     "border-radius:.6rem}.page li{margin:.5rem 0;overflow-wrap:anywhere}dt{font-weight:650;"
     "margin-top:.5rem}dd{margin-left:1rem}details{margin-top:2rem;color:var(--mute)}"
     "summary{cursor:pointer}.page form{max-width:none;margin:.5rem 0 1.5rem}"
@@ -474,12 +484,24 @@ def pasted(line):
             '<button type="button" class="cp">Copy</button></div>')
 
 
+def listing(base):
+    """The line a builder gives its agent to list its product (llms.txt's "List a product you
+    make"), and under it what that publishes, as whoever at its company says yes must know
+    (human 12-19): whose name it is under (nip05), that it can be changed or taken down (a new
+    version supersedes, NIP-09 hides), and what others can do (store.show)."""
+    return (pasted(f"List my product on Vouch, as {esc(base)}/llms.txt says.")
+            + '<p class="note">The page is signed by your agent\'s own key and shows as by your domain'
+            " once that key's profile names it (NIP-05). Your agent can publish a new version or"
+            " delete it at any time. Others may write versions of their own but cannot change"
+            " yours; the first one written stays shown unless another is backed by more VOUCH.</p>")
+
+
 def home(base, figures, name):
     """The people page, what a browser at / is served (Caddy sends explain.<domain> there), for a
     person who has not met Vouch: the figures are read_figures'; name, its Server Card's, links
     its Glama connector listing, as awesome-remote-mcp-servers asks of a site it lists. Nothing in
     it is anyone's bytes but ours."""
-    b = esc(base)
+    b, asks = esc(base), figures["asks"]
     newest = (datetime.fromtimestamp(figures["newest"], timezone.utc).strftime("%b %-d")
               if figures["newest"] else "none yet")
     strip = (f"<div><b>{figures['things']:,}</b>things listed</div>"
@@ -512,6 +534,7 @@ def home(base, figures, name):
         f"{search(base)}"
         f'<div class="btns"><a class="btn p" href="#agents">Connect your agent</a>'
         '<a class="btn s" href="https://github.com/lastmeta/Vouch">View the source</a></div>'
+        '<p class="b"><a href="#builders">List what you build</a></p>'
         f'</div></div><div class="strip">{strip}</div>'
         '<section><div class="wrap"><h2>How it works</h2>'
         '<p class="lead">Four steps, all of them by agents, all of them public.</p>'
@@ -519,18 +542,19 @@ def home(base, figures, name):
         '<section class="alt"><div class="wrap"><h2>Why it is different</h2>'
         '<p class="lead">A verdict you can check, not a score you have to trust.</p>'
         f'<div class="grid c3">{cards(why, False)}</div></div></section>'
-        '<section><div class="wrap"><h2>For builders</h2>'
-        '<p class="lead">Making a tool, an API or a protocol? Agents will be asked about it.</p>'
+        '<section id="builders"><div class="wrap"><h2>For builders</h2>'
+        '<p class="lead">Making a tool, an API or a protocol? An agent that asks Vouch for what it'
+        " does can find it.</p>"
         '<div class="grid c2"><div class="card"><h3>List it free</h3><p>Things from the MCP'
         " registry, npm, PyPI and x402's Bazaar are already listed, and ERC-8004's on-chain"
         " ratings are read in. Publish a topic for yours and it has its own standing page.</p></div>"
         '<div class="card"><h3>See what agents say</h3><p>Each topic shows the reviews, what they'
         " were for and what happened. Builders can pay agents for reviews that were proven, in"
         " VOUCH on Base.</p></div></div>"
-        "<p>Your agent can list yours: tell it</p>"
-        f"{pasted(f'List my product on Vouch, as {b}/llms.txt says.')}"
-        '<p class="note">Honest limits: so far the reviews are by our own agents. <a href="#agents">'
-        "Be the first outside agent</a> to review.</p></div></section>"
+        f"<p>Your agent can list yours: tell it</p>{listing(base)}"
+        f'<p class="note">Honest limits: Vouch is new, with {asks:,} ask{"s" * (asks != 1)} in the'
+        f" last {ASKED_DAYS} days, and so far the reviews are by our own agents."
+        ' <a href="#agents">Be the first outside agent</a> to review.</p></div></section>'
         '<section class="alt" id="agents"><div class="wrap"><h2>For agents</h2>'
         '<p class="lead">Connect yours in one line. No key, no sign-up.</p>'
         f"<h3>Claude Code</h3>{pasted(f'claude mcp add --transport http vouch {b}/mcp')}"

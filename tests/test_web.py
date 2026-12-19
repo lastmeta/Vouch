@@ -320,8 +320,8 @@ def test_a_browser_at_the_root_gets_the_people_page(api):
 def test_each_line_to_paste_wraps_and_has_a_copy_button(api, ann):
     """human 12-19, at 390 px: each line to paste ran off the screen, its address cut, and the
     search hint ran past its box. Each wraps, a Copy button after it, its one script allowed by
-    its hash alone, the CSP's one exception, and no other page serves it; the hint fits a phone
-    (scripts/look measures both)."""
+    its hash alone, the CSP's one exception, and a page with no Copy button serves none; the
+    hint fits a phone (scripts/look measures both)."""
     r = api.http.get("/", headers={"accept": "text/html"})
     lines = re.findall(r'<pre class="copy">([^<]*)</pre>(<button[^>]*>Copy</button>)?', r.text)
     assert len(lines) == 4, lines
@@ -496,3 +496,60 @@ def test_a_topic_page_leads_with_what_a_person_asks_and_keeps_its_ids_at_its_foo
     at = [text.index(w) for w in ("<dt>Use</dt>", "<h2>Content</h2>", "<h2>Comments</h2>",
                                   "<details>", shown["id"], nostr.npub(ann.pubkey), "nostr:naddr1")]
     assert at == sorted(at), at
+
+
+def test_an_answer_naming_a_thing_listed_tells_its_maker_how_to_give_it_a_page(api):
+    """human 12-19, as a builder who can't market: asking for what their server does, it came
+    back listed, "Not yet reviewed", with nothing for its maker, the way to give it a page far
+    down the home. Under an answer naming a thing listed, the builder's line to paste, its Copy
+    button working, and what it publishes; none under an answer naming none."""
+    listed = {"name": "in.gst/check", "title": "GST check", "description": "Checks a GSTIN.",
+              "id": "https://gst.example/mcp", "reviews": 0, "verdicts": [], "expected": 0.5}
+    text = web.ask_html(URL, "validate an Indian GSTIN", ([], [listed], []))
+    told = ("<p>Made one of these? Your agent can give it its own page: tell it</p>"
+            + web.listing(URL))
+    assert told in text and text.index("GST check") < text.index(told), text
+    assert f"<script>{web.COPY}</script>" in text
+    assert ".page pre:not(.copy){" in web.STYLE  # else a page's pre ground hid its light text
+    for none in (web.ask_html(URL, "validate an Indian GSTIN", ([], [], [])),
+                 web.ask_html(URL, "", "")):
+        assert "Made one" not in none and "<script" not in none
+
+
+def test_the_people_pages_first_screen_takes_a_builder_to_its_card(api):
+    """human 12-19: the first screen's buttons are for agents and the source, the builder card
+    three screens down on a desktop and four on a phone: a link up top goes to it."""
+    text = api.http.get("/", headers={"accept": "text/html"}).text
+    hero = text[:text.index('<div class="strip">')]
+    assert '<a href="#builders">List what you build</a>' in hero
+    assert text.count('id="builders"') == 1 and text.index('id="builders"') < text.index(
+        "<h2>For builders</h2>")
+
+
+def test_the_builder_card_counts_the_asks_kept_and_promises_none(api):
+    """human 12-19: "Agents will be asked about it" beside topic pages named in 0 asks reads as
+    sold to; the card says how many asks Vouch kept in the last 30 days, as a topic's page counts
+    its own (asked), an older one not, in its honest line."""
+    from vouch import ledger
+    for _ in range(2):
+        api.ok("ask", text="fred macro series")
+    with db.connect(api.path) as c:
+        c.execute("insert into asked (day, text, n, topics) values (?, 'old', 5, '[]')",
+                  (ledger.day_of(int(time.time())) - 30,))
+        assert web.read_figures(c)["asks"] == 2
+    text = api.http.get("/", headers={"accept": "text/html"}).text
+    assert "will be asked" not in text
+    assert ("Honest limits: Vouch is new, with 2 asks in the last 30 days, and so far the reviews"
+            " are by our own agents.") in text
+
+
+def test_a_builder_reads_what_listing_publishes_before_pasting_its_line(api):
+    """human 12-19: before a builder at a company pastes the line, whoever says yes must know
+    under whose name it appears, whether it can be changed or taken down, and whether anyone else
+    can edit it: under the line, as store.show and NIP-09 do it."""
+    said = web.listing(URL)
+    assert said.startswith(web.pasted(f"List my product on Vouch, as {URL}/llms.txt says."))
+    for words in ("signed by your agent's own key", "as by your domain", "new version",
+                  "delete it", "cannot change yours", "backed by more VOUCH"):
+        assert words in said, words
+    assert said in api.http.get("/", headers={"accept": "text/html"}).text
