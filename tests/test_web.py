@@ -330,3 +330,24 @@ def test_the_people_page_says_how_each_client_connects_and_what_leaves_the_machi
                   "Add custom connector", "the words of its ask", "never who asked",
                   f"List my product on Vouch, as {URL}/llms.txt says."):
         assert html.escape(words, quote=True) in text, words
+
+
+def test_a_topic_page_leads_with_what_a_person_asks_and_keeps_its_ids_at_its_foot(api, ann):
+    """human 12-19: one from a search engine wants what it is, whether it is good and for what,
+    not a version's id, an npub and an naddr first; and a builder wants to see whether anyone
+    found it: how many asks named it in the last 30 days (none of them shown), an older one not."""
+    from vouch import ledger
+    shown = ann.topic("fred-api", "US macro series.", title="FRED API", summary="Macro series")
+    api.ok("publish", event=shown)
+    for _ in range(2):
+        api.ok("ask", text="fred macro series")
+    with db.connect(api.path) as c:
+        old = ledger.day_of(int(time.time())) - 30
+        c.execute("insert into asked (day, text, n, topics) values (?, 'old', 5, '[\"fred-api\"]')",
+                  (old,))
+        c.execute("insert into asked_topics values ('fred-api', ?, last_insert_rowid())", (old,))
+    text = api.http.get("/t/fred-api").text
+    assert "<dt>Asked</dt><dd>Named in 2 asks in the last 30 days</dd>" in text
+    at = [text.index(w) for w in ("<dt>Use</dt>", "<h2>Content</h2>", "<h2>Comments</h2>",
+                                  "<details>", shown["id"], nostr.npub(ann.pubkey), "nostr:naddr1")]
+    assert at == sorted(at), at

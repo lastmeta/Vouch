@@ -7,15 +7,17 @@ a content security policy says so too. Djot is not rendered (no renderer is a de
 topic's content is shown as the text it is."""
 import html
 import json
+import time
 import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import quote, urlsplit
 from xml.sax.saxutils import escape as xml
 
-from vouch import kb, nostr, store, used
+from vouch import kb, ledger, nostr, store, used
 
 COMMENTS = 20  # a topic page's comments, the first page of them
+ASKED_DAYS = 30  # a topic page counts the asks that named it in this many UTC days, today's too
 SAID = 2000  # characters of a comment a page says, and ... after one that holds more
 READ = 256 * 1024  # bytes of comments read for a page, the one that passes it the last
 TOPICS = 50  # topics a /topics page lists
@@ -48,7 +50,7 @@ STYLE = ("body{font:16px/1.5 system-ui,sans-serif;max-width:50em;margin:2em auto
          "pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f4f4f4;padding:.5em}"
          "dt{font-weight:bold}li{margin:.5em 0;overflow-wrap:anywhere}"
          "form{display:flex;gap:.5em;margin:1em 0}input{flex:1;font:inherit;padding:.3em .5em}"
-         "button{font:inherit}")
+         "button{font:inherit}details{margin-top:2em;color:#555}summary{cursor:pointer}")
 PROOF = {"claim": "a claim, it names no transaction",  # each word of used.proofs
          "waiting": "its transaction is not yet proven on its chain",
          "proven": "a call to the builder, proven on its chain, nothing paid",
@@ -134,7 +136,7 @@ def answered(base, thing, text):
 def read_topic(c, name):
     """What a topic's page shows, as the store keeps it: the version shown with what weighs it
     and who wrote it (kb.showing), the verdicts it says (kb.verdicts), how many versions by how
-    many authors, the first COMMENTS of its comments, each with where its proof stands where it
+    many authors, how many asks named it in the last ASKED_DAYS days (asked_topics), the first COMMENTS of its comments, each with where its proof stands where it
     is a use report (used.proofs), and whether more are left; None when it shows none."""
     d = kb.normalize(name)
     if not (found := kb.showing(c, d)):
@@ -143,8 +145,11 @@ def read_topic(c, name):
     count, authors, _ = store.counted(c, d, now["id"])
     comments, _, more = store.after(c, "events_comments", "topic", d, "", READ)
     proofs = used.proofs(c, [e["id"] for e in comments[:COMMENTS]])
+    since = ledger.day_of(int(time.time())) - ASKED_DAYS + 1
+    (asks,) = c.execute("select coalesce(sum(a.n), 0) from asked_topics t join asked a on a.id"
+                        " = t.ask where t.topic = ? and t.day >= ?", (d, since)).fetchone()
     return {"topic": d, "event": now, "line": line, "verdicts": kb.verdicts(c, now),
-            "versions": count, "authors": authors,
+            "versions": count, "authors": authors, "asks": asks,
             "comments": [{**e, "proof": proofs.get(e["id"])} for e in comments[:COMMENTS]],
             "more": more or len(comments) > COMMENTS}
 
@@ -160,20 +165,24 @@ def topic_html(base, found):
                      f"<pre>{esc(short(c['content']))}</pre></li>")
     more = (f"<p>More comments: the topic call, {esc(base)}/api/topic.</p>"
             if found["more"] else "")
+    asks = found["asks"]
     body = (f"<h1>{esc(line['title'])}</h1><p>{esc(line['summary'])}</p><dl>"
-            f"<dt>Topic</dt><dd>{esc(d)}</dd>"
-            f"<dt>Shown version</dt><dd>{esc(e['id'])}, dated {day(e['created_at'])}, by "
-            f"{esc(nostr.npub(e['pubkey']))}{', ' + esc(by) if by else ''}</dd>"
-            f"{'<dt>Weighed</dt><dd>' + esc(behind) + '</dd>' if behind else ''}"
             f"{''.join(verdict(v) for v in found['verdicts'])}"
             f"<dt>Use</dt><dd>{esc(kb.used_text(line))}</dd>"
+            f"<dt>Asked</dt><dd>Named in {asks} ask{'s' * (asks != 1)} in the last {ASKED_DAYS}"
+            " days</dd>"
             f"{'<dt>Trial</dt><dd>' + esc(kb.trial_text(line).strip()) + '</dd>' if line['trials'] else ''}"
-            f"<dt>Versions</dt><dd>{found['versions']} by {found['authors']} "
-            f"identit{'y' if found['authors'] == 1 else 'ies'}</dd>"
-            f"<dt>Nostr</dt><dd>nostr:{esc(line['naddr'])}</dd></dl>"
+            f"{'<dt>By</dt><dd>' + esc(by) + '</dd>' if by else ''}"
+            f"{'<dt>Weighed</dt><dd>' + esc(behind) + '</dd>' if behind else ''}</dl>"
             f"<h2>Content</h2><pre>{esc(e['content'])}</pre>"
             f"<h2>Comments</h2>{'<ul>' + ''.join(items) + '</ul>' if items else '<p>None yet.</p>'}"
-            f"{more}")
+            f"{more}<details><summary>Its Nostr ids and versions</summary><dl>"
+            f"<dt>Topic</dt><dd>{esc(d)}</dd>"
+            f"<dt>Shown version</dt><dd>{esc(e['id'])}, dated {day(e['created_at'])}, by "
+            f"{esc(nostr.npub(e['pubkey']))}</dd>"
+            f"<dt>Versions</dt><dd>{found['versions']} by {found['authors']} "
+            f"identit{'y' if found['authors'] == 1 else 'ies'}</dd>"
+            f"<dt>Nostr</dt><dd>nostr:{esc(line['naddr'])}</dd></dl></details>")
     return page(base, topic_path(d), line["title"], line["summary"], body)
 
 

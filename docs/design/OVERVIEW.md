@@ -357,12 +357,15 @@ wrote escaped and no script served, and each URL is made for the one it was aske
 Server Card is.
 
 - `/t/<name>`: a topic by its name as NIP-54 normalizes it (another spelling is sent to it,
-  HTTP 301; none kept, HTTP 404): its title and summary, the version it shows with who wrote it
-  (the domain and whether its builder, "Identities"), what weighs it where anything does (shares, staked +), its
-  verdicts as published (each a rank of 100 and how many weighed reviews of how many comments),
-  its use counts ("Use reports") and its content, as plain text: Djot is not rendered, no renderer being
-  a dependency (planned). Then the first page of its comments, a use report marked with where its
-  proof stands, and where more are, the `topic` call that reads on.
+  HTTP 301; none kept, HTTP 404), what a person asks first (human, 12-19): its title and
+  summary, its verdicts as published (each a rank of 100 and how many weighed reviews of how many
+  comments), its use counts ("Use reports"), how many asks named it in the last 30 days
+  (`asked_topics`, none of them shown), who wrote it where a domain did (whether its builder,
+  "Identities") and what weighs it where anything does (shares, staked +); then its content, as
+  plain text: Djot is not rendered, no renderer being a dependency (planned). Then the first page
+  of its comments, a use report marked with where its proof stands, and where more are, the
+  `topic` call that reads on; at its foot, folded, its name, the version shown (its id, date and
+  author's npub), how many versions by how many identities, and its naddr.
 - `/topics`: the topics, a page of them at a time by name, each a title and summary as a list
   says them, `?after=<name>` reading on.
 - `/sitemap.xml` as sitemaps.org says: each topic's URL, and `/topics`; more than 50,000, an index
