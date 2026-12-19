@@ -266,7 +266,7 @@ Vouch's relay answers each ask it receives:
    a store from before has it made at its start. An ask reads it after the listings
    (`kb.by_reviews`, champion lists as the listings are), so a thing reviewed but named by no topic
    or listing its words match is found by its reviews': the best review of each root, scoring at
-   least half the best's, `kb.FOUND` at most, leaving out each root the answer already names (a
+   least half the best's, 100 at most (`kb.RERANK`), leaving out each root the answer names (a
    topic, a listing's id, an id a named topic's version names by `i`).
 2. **Answer**: a kind `1` reply from Vouch's own key: for each matching topic, 10 at most
    (`kb.MOST`), its title, summary, the ask's words it lacks as Google's results say "Missing:"
@@ -302,8 +302,11 @@ Vouch's relay answers each ask it receives:
    a verdict earned on another need orders nothing; each card has the rating they lead one to
    expect (`kb.expected`: Laplace's rule of succession, a uniform prior's posterior mean, their
    weighed rating taken as that share of successes in as many trials as their weights' effective
-   sample size, Kish's), each block goes best first by it, a tie in the order above, and the
-   blocks by their best the same way (`kb.leading`). So a thing no review of the need weighs is
+   sample size, Kish's), each block goes best first by it, a tie in the order above, and only
+   then is cut to its 10 topics or 5 things (retrieve, rerank, cut to the page), each index
+   handing its best 100 by words (`kb.RERANK`, a reranking's depth): so one proven good that its
+   words rank sixth is named in place of one proven bad. The blocks go by their best the same
+   way (`kb.leading`). So a thing no review of the need weighs is
    expected at 1/2, between one its reviews proved good for it and one they proved bad, and an
    answer leads with the best proven of the things that fit ("This is your best choice now",
    prime 12-06). The answer ends asking for a report of one used, and saying how.
@@ -514,7 +517,7 @@ bounds (`limitation`) and a refusal says why by NIP-01's prefix.
   a WebSocket it is making something for.
 - **An ask** is a search, matched on a read of its own under no lock, no model run: the topics'
   index rows of the words it names, at most 1,024 (Words), a row a topic holding one, then a
-  card of the best 10 (`kb.MOST`) alone, then of the listings' index `kb.CANDIDATES` rows its
+  card of the best 100 (`kb.RERANK`) alone, then of the listings' index `kb.CANDIDATES` rows its
   words share, best impact first, and those listings' rows of its words, then the same of the
   reviews' index (`kb.by_reviews`), never every review. What bounds it is those
   words, the requests bucket (60 an

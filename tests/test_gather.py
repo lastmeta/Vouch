@@ -361,7 +361,7 @@ def test_a_listing_is_found_by_what_its_newest_read_says_while_it_is_active(c):
     assert c.execute("select count(*) from listing_df").fetchone()[0] == 0
 
 
-def test_an_asks_listings_are_one_a_namespace_and_the_best_few(c):
+def test_an_asks_listings_are_one_a_namespace_and_the_best_few(c, monkeypatch):
     """A namespace's many near-same listings fill no answer (io.github.mrfentmen's 4,383 of the
     registry's 91,842, 12-14): its best alone is named, as a search engine collapses a site's
     results, and kb.FOUND at most."""
@@ -370,9 +370,12 @@ def test_an_asks_listings_are_one_a_namespace_and_the_best_few(c):
     others = [remote(f"dev.other{n}/weather", f"Weather forecast for farms, {n}.")
               for n in range(kb.FOUND + 1)]
     gather.read(c, Source(page(filler + others)), now=T)
-    found = names(kb.found(c, "weather forecast"))
+    assert len(kb.found(c, "weather forecast")) == kb.FOUND + 2  # one a namespace: answering cuts
+    found = names(kb.answering(c, "weather forecast")[1])
     assert len(found) == kb.FOUND and found[0].startswith("io.github.filler/")
     assert sum(n.startswith("io.github.filler/") for n in found) == 1
+    monkeypatch.setattr(kb, "RERANK", 3)
+    assert len(kb.found(c, "weather forecast")) == 3  # its best by words alone
 
 
 def test_an_answer_leads_with_what_holds_the_asks_own_words_whatever_its_index(c):

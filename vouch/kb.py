@@ -14,6 +14,10 @@ REACTION = store.REACTION  # NIP-25's
 RELEVANT = 0.5  # by words alone, a thing is named when its BM25 score is at least this share of
 # the best match's: in its own index, then in the answer, by the merged score (cut)
 MOST = 10  # topics an answer names at most
+RERANK = 100  # things of each index an answer orders by their expected rating before it names its
+# first MOST or FOUND (answering): its best by words, at least RELEVANT of its best's score, as a
+# second phase reranks a first phase's best (Vespa's rerank-count, its default), so a thing the
+# words rank low costs an ask no read of its card
 LISTED = 192  # characters of a title or a summary a list says: what NIP-54's client, wikistr,
 # lists of a summary (ArticleListItem.svelte)
 COVER, HALF = postings.COVER, postings.HALF  # what an index's document holds of an ask's words
@@ -142,7 +146,7 @@ def by(c, pubkey, site):
 
 
 def match(c, text):
-    """The topics that answer an ask, at most MOST, each its card with what weighs it
+    """The topics that answer an ask, at most RERANK, each its card with what weighs it
     (behind). By words alone, no model: the versions the topics show, each holding at least
     COVER of the ask's words and HALF of them or one in what it says it is, scored by BM25F over
     the topics' index, which holds those versions alone (db.py: a row for each that holds a
@@ -152,8 +156,8 @@ def match(c, text):
     scoring at least RELEVANT of the best's are named, each card with the ask's words
     (store.words) whose stems its version lacks, as Google's results say "Missing:", so a miss
     reads as one: how many (missed), and the first MISSING of them in the ask's order
-    (missing). It reads the index's rows of the ask's words and the cards of the best MOST
-    alone, each with the verdicts its version says (judged). Those named go best first by their
+    (missing). It reads the index's rows of the ask's words and the cards of those named alone,
+    each with the verdicts its version says (judged). Those named go best first by their
     merged score, a tie in the topics' own order, the order answering keeps among a tie of their
     verdicts: by their own index's alone, a word rare among the topics that every listing holds
     put a topic off the need first (production, 12-17)."""
@@ -174,7 +178,7 @@ def match(c, text):
               for row, terms in tf.items() if fits(terms, said)]
     ranked = sorted(scored, key=lambda s: (-s[0], s[1]))  # a tie to the version kept first
     best = ranked[0][0] if ranked else 0
-    named = [(s, row) for s, row in ranked[:MOST] if s >= RELEVANT * best]
+    named = [(s, row) for s, row in ranked[:RERANK] if s >= RELEVANT * best]
     lacks = {row: [w for w in asked if stem.get(w) not in tf[row]] for _, row in named}
     every, all_df = merged(c, said)
     return sorted(({**judged(c, store.at(c, row), s), "missing": lacks[row][:MISSING],
@@ -213,7 +217,7 @@ def found(c, text):
     words match as a topic's do (fits, scored by bm25f over the listings' index, db.py), each
     holding an id to review it by, at least RELEVANT of the best's score, the best of each
     namespace alone, as a search engine collapses a site's results (a bulk filler's thousands of
-    near-same listings fill none), FOUND at most; each its source, name, title and description
+    near-same listings fill none), RERANK at most; each its source, name, title and description
     as a list says them, its first id (gather.ids), how many reviews are on any of its ids and
     the verdict of each of its ids, as published (weight.shown), as an answer says it (told).
     What is scored is read by champion lists (postings.read): each of the ask's words its share
@@ -233,7 +237,7 @@ def found(c, text):
                                 for d, r in listings.items()}, said, docs, mean, df)
     named, spaces = [], set()
     for score, d in ranked:
-        if len(named) == FOUND or score < RELEVANT * ranked[0][0]:
+        if len(named) == RERANK or score < RELEVANT * ranked[0][0]:
             break
         if (space := gather.space(listings[d]["name"])[0]) not in spaces:
             spaces.add(space)
@@ -259,7 +263,7 @@ def by_reviews(c, text, topics=(), listed=()):
     (postings.read, by champion lists: each word its share of CANDIDATES rows, best impact first,
     so an ask reads as many rows whatever the number of reviews), the best review of each root
     alone, as found keeps the best of each namespace, at least RELEVANT of the best's score,
-    FOUND at most. A root the answer already names is left out, and the best is the best of those
+    RERANK at most. A root the answer already names is left out, and the best is the best of those
     left: a topic named by its d, an id a named listing holds or an id a named topic's version
     names by i. Each says what it is on (kind "topic": its topic, its title as its shown version
     has it; kind "thing": its id, and the title of a listing that names it where one does), the
@@ -288,7 +292,7 @@ def by_reviews(c, text, topics=(), listed=()):
         if (at.split(":", 2)[2] if at.startswith(f"{WIKI}:") else at) in named or at in roots:
             continue
         best = best or score
-        if len(out) == FOUND or score < RELEVANT * best:
+        if len(out) == RERANK or score < RELEVANT * best:
             break
         roots.add(at)
         out.append(r)
@@ -298,18 +302,28 @@ def by_reviews(c, text, topics=(), listed=()):
 
 
 def answering(c, text):
-    """(topics, listed, reviewed): what answers an ask, as its answer names it (match, found,
-    by_reviews, then cut), each card with the rating its thing is expected to have for the need
-    the ask says (expected, of its fitting reviews), each block best first by it, a tie in its
-    own order, by words: so among the things an ask fits, the one its weighed reviews of that
-    need rate best leads (prime, 12-06: "This is your best choice now"); by words alone a relay
-    its reviews said kept nothing led those that kept all, and by every verdict a registrar
-    reviewed for DNS led a GPU job's ask over the GPU host reviewed for one (12-19)."""
-    topics, listed = match(c, text), found(c, text)
+    """(topics, listed, reviewed): what answers an ask, as its answer names it: of what each index
+    finds (match, found, by_reviews: its best RERANK by words), what the answer fits (cut), each
+    card with the rating its thing is expected to have for the need the ask says (expected, of
+    its fitting reviews), each block best first by it, a tie in its own order, by words, and
+    only then cut to its first MOST topics, FOUND listings and FOUND things reviewed, the things
+    reviewed those whose roots the topics and listings named leave (by_reviews): so among the
+    things an ask fits, the one its weighed reviews of that need rate best leads (prime, 12-06:
+    "This is your best choice now"), and one rated 1 is named in place of one rated 0 whichever
+    its words rank higher (retrieve, rerank, then cut to the page). By words alone a relay its
+    reviews said kept nothing led those that kept all, and by every verdict a registrar
+    reviewed for DNS led a GPU job's ask over the GPU host reviewed for one; cut by words
+    before it was reranked, the relay its index found sixth, rated 1, was left out for its
+    first, rated 0 (production, 12-19)."""
     said = set(store.stemmed(c, asked).values()) if (asked := store.words(text)) else set()
-    return tuple(sorted(({**t, "expected": expected(fitting(c, said, t))} for t in b),
-                        key=lambda t: -t["expected"])
-                 for b in cut(topics, listed, by_reviews(c, text, topics, listed)))
+
+    def best(b):
+        return sorted(({**t, "expected": expected(fitting(c, said, t))} for t in b),
+                      key=lambda t: -t["expected"])
+    topics, listed = cut(match(c, text), found(c, text))
+    topics, listed = best(topics)[:MOST], best(listed)[:FOUND]
+    topics, listed, reviewed = cut(topics, listed, best(by_reviews(c, text, topics, listed)))
+    return topics, listed, reviewed[:FOUND]
 
 
 def fitting(c, said, t):

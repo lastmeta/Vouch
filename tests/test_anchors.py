@@ -138,8 +138,11 @@ def test_a_things_best_review_alone_is_named_and_at_most_kb_found(c, by, ann, bo
          review(bob, LEFT, "0.9", at=NOW + 1, text=SAID),
          *(review(ann, {"id": f"pkg:npm/p{n}"}, "1", at=NOW + 2 + n, text=SAID + "x" * n)
            for n in range(kb.FOUND + 1)))
-    found = kb.by_reviews(c, ASK)
+    assert len(kb.by_reviews(c, ASK)) == kb.FOUND + 2  # left-pad once, then all: answering cuts
+    found = kb.answering(c, ASK)[2]
     assert len(found) == kb.FOUND and len(set(thing_ids(found))) == kb.FOUND
+    monkeypatch.setattr(kb, "RERANK", 3)
+    assert len(kb.by_reviews(c, ASK)) == 3  # its best by words alone
     monkeypatch.setattr(kb, "CANDIDATES", 1)
     assert len(kb.by_reviews(c, ASK)) == 1  # a word reads its best row alone (champion lists)
 

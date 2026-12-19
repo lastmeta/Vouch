@@ -407,7 +407,7 @@ def test_a_title_and_a_summary_are_said_as_a_list_says_them_so_vouchs_answer_is_
     the whole is in the event a topic's read shows."""
     long = "\U0001d4b3 daily macro rates " * 2_500  # 57 KB, its first character four bytes
     big = [ann.topic(f"big-{n}", "series", title=long, summary=long, at=T + n)
-           for n in range(kb.MOST)]
+           for n in range(kb.MOST + 1)]
     kept(c, *big, bob.topic("big-0", "prices", title="Bob's", summary="as he has them", at=T - 1))
     assert all(len(json.dumps(e, ensure_ascii=False).encode()) < MAX_MESSAGE for e in big)
     ask = bob.ask("daily macro rates")
@@ -1132,7 +1132,7 @@ def test_a_store_from_before_a_tie_went_to_who_wrote_first_shows_it_as_it_is_ope
         assert "plus" in [r["name"] for r in c.execute("pragma index_info(events_topic)")]
 
 
-def test_an_answer_names_each_topic_at_least_half_the_bests_score_best_first(c, ann):
+def test_an_answer_names_each_topic_at_least_half_the_bests_score_best_first(c, ann, monkeypatch):
     kept(c, ann.topic("fred-api", "macro series rates rates rates daily", title="FRED API"),
          ann.topic("yahoo-chart", "daily prices and rates", title="Yahoo chart"),
          ann.topic("edgar", "filings only", title="EDGAR"),
@@ -1141,6 +1141,8 @@ def test_an_answer_names_each_topic_at_least_half_the_bests_score_best_first(c, 
     assert [t["topic"] for t in named] == ["fred-api", "yahoo-chart"]
     assert named[0]["score"] > named[1]["score"] >= named[0]["score"] / 2
     assert kb.match(c, "transcribe phone calls") == []
+    monkeypatch.setattr(kb, "RERANK", 1)
+    assert [t["topic"] for t in kb.match(c, "daily rates")] == ["fred-api"]  # its best alone
 
 
 def test_an_ask_is_matched_on_the_words_that_tell_topics_apart(c, ann, bob):
