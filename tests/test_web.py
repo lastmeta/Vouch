@@ -93,7 +93,33 @@ def test_a_page_says_what_a_topic_shows_who_wrote_it_and_where_its_reports_stand
                   "pulled CPI by month", "use report: a claim, it names no transaction",
                   "nostr:naddr1", f'href="{URL}/topics"'):
         assert words in html, words
-    assert "<dt>Weighed</dt>" not in html  # nothing behind it: no shares, no staked +
+    assert "<dt>Weighed by</dt>" not in html  # nothing behind it: no shares, no staked +
+
+
+def test_a_topics_page_says_each_label_once(ann):
+    """human 12-19 at /t/fred: "By" over "By vouchindex.dev". A line an answer says with its own
+    first words (by, weighed, trial) shows those words as its label alone, the rest under it."""
+    shown = ann.topic("fred", "US macro.", title="FRED", summary="Macro")
+    line = {"title": "FRED", "summary": "Macro", "naddr": "naddr1fred", "domain": "vouchindex.dev",
+            "builder": False, "shares": 3, "plus": 2.5,
+            "used": {"reporting": 0, "proven": 0, "paid": 0, "crossed": 0},
+            "trials": [{"left": 3, "each": 0.5, "least": 7, "asset": "ethereum:31337:coin"}]}
+    text = web.topic_html(URL, {"topic": "fred", "event": shown, "line": line, "comments": [],
+                                "more": False, "asks": 0, "verdicts": [], "versions": 1,
+                                "authors": 1})
+    rows = re.findall(r"<dt>([^<]*)</dt><dd>([^<]*)</dd>", text)
+    for row in (("By", "vouchindex.dev"),
+                ("Weighed by", "3 shares and + reactions carrying 2.5 staked VOUCH"),
+                ("Trial open", "3 refunds of 0.5 VOUCH for a payment of at least 7 of"
+                               " ethereum:31337:coin, each to an identity whose report proves"
+                               " one, whatever it says")):
+        assert row in rows, row
+    for label, said in rows:
+        assert not said.startswith(label.split()[0]), (label, said)
+    builders = web.topic_html(URL, {"topic": "fred", "event": shown, "line": {
+        **line, "builder": True}, "comments": [], "more": False, "asks": 0, "verdicts": [],
+        "versions": 1, "authors": 1})
+    assert "<dt>By</dt><dd>its builder, vouchindex.dev</dd>" in builders
 
 
 def test_a_page_is_made_for_the_url_it_is_asked_at(api, ann):
@@ -239,7 +265,7 @@ def test_a_page_says_a_trial_is_open_how_many_refunds_are_left_and_how_much_each
     api.ok("publish", event=ann.sign(ledger.TRIAL, "", ledger.trying(
         "fred-api", ledger.UNIT // 2, 3, "ethereum:31337:coin", 7), now))
     html = api.http.get("/t/fred-api").text
-    assert re.search(r"<dt>Trial</dt><dd>Trial open: 3 refunds of 0\.5 VOUCH for a payment of at"
+    assert re.search(r"<dt>Trial open</dt><dd>3 refunds of 0\.5 VOUCH for a payment of at"
                      r" least 7 of ethereum:31337:coin, each to an identity whose report proves"
                      r" one, whatever it says</dd>", html)
 

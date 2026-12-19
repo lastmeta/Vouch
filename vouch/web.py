@@ -220,7 +220,6 @@ def content(text):
 def topic_html(base, found):
     """A topic's page (read_topic's answer) as HTML at base."""
     d, e, line = found["topic"], found["event"], found["line"]
-    by, behind = kb.by_text(line), kb.behind_text(line)
     items = []
     for c in found["comments"]:
         mark = f"<b>use report: {esc(PROOF[c['proof']])}</b> " if c["proof"] else ""
@@ -234,9 +233,8 @@ def topic_html(base, found):
             f"<dt>Use</dt><dd>{esc(kb.used_text(line))}</dd>"
             f"<dt>Asked</dt><dd>Named in {asks} ask{'s' * (asks != 1)} in the last {ASKED_DAYS}"
             " days</dd>"
-            f"{'<dt>Trial</dt><dd>' + esc(kb.trial_text(line).strip()) + '</dd>' if line['trials'] else ''}"
-            f"{'<dt>By</dt><dd>' + esc(by) + '</dd>' if by else ''}"
-            f"{'<dt>Weighed</dt><dd>' + esc(behind) + '</dd>' if behind else ''}</dl>"
+            f"{labeled('Trial open', kb.trial_text(line))}{labeled('By', kb.by_text(line))}"
+            f"{labeled('Weighed by', kb.behind_text(line))}</dl>"
             f"<h2>Content</h2>{content(e['content'])}"
             f"<h2>Comments</h2>{'<ul>' + ''.join(items) + '</ul>' if items else '<p>None yet.</p>'}"
             f"{more}<details><summary>Its Nostr ids and versions</summary><dl>"
@@ -247,6 +245,13 @@ def topic_html(base, found):
             f"identit{'y' if found['authors'] == 1 else 'ies'}</dd>"
             f"<dt>Nostr</dt><dd>nostr:{esc(line['naddr'])}</dd></dl></details>")
     return page(base, topic_path(d), line["title"], line["summary"], body)
+
+
+def labeled(label, line):
+    """A line of a topic's answer as its page's row: the words it opens with its label, the
+    rest under it, so neither says them twice ("By" over "By vouchindex.dev", human 12-19)."""
+    return (f"<dt>{label}</dt><dd>{esc(line.strip().removeprefix(label).lstrip(': '))}</dd>"
+            if line else "")
 
 
 def verdict(v):
