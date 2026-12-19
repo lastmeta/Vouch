@@ -12,7 +12,7 @@ after every ship, HTTPS by Caddy.
     setup.sh       -> /root/vouch/.env, once    (Vouch's key and the weight key sent there, never
                                                 in git), and .env.pds (Bluesky's PDS's secrets)
 
-`explain.<domain>` is a second site of the same Caddy, its every path rewritten to the relay's `/explain` page.
+`explain.<domain>`, where the people page was first, sends each path to the root, where a browser gets it.
 `/xrpc/*` and `/.well-known/atproto-did` go to `pds`, Bluesky's PDS, the home of Vouch's own
 account there, `@<domain>` (the vouch owner's).
 

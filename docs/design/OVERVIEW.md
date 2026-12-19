@@ -354,8 +354,11 @@ owner's check and prime's page.
 Each topic is a web page, for an agent that fetches a URL and for the search engines that find
 the topic a person's agent was sent to. Each is HTML made at `vouch/web.py`, every byte anyone
 wrote escaped and no script served, and each URL is made for the one it was asked at, as the
-Server Card is.
+Server Card is. Each opens with the people page's header and has its one style (human, 12-19).
 
+- `/` for a browser (an Accept with `text/html`): the people page, what Vouch is and how it works,
+  what moves (the things listed, the reviews of the last 7 days, the newest's day), how each
+  client connects and what leaves the machine; `explain.<domain>`, its first home, sends there.
 - `/t/<name>`: a topic by its name as NIP-54 normalizes it (another spelling is sent to it,
   HTTP 301; none kept, HTTP 404), what a person asks first (human, 12-19): its title and
   summary, its verdicts as published (each a rank of 100 and how many weighed reviews of how many

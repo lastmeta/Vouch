@@ -224,7 +224,7 @@ def test_a_page_marks_a_proven_report_a_payment_or_a_call_alone(api, ann, bob, c
     assert "1 with a payment proven, 1 with a call alone proven" in html
 
 
-def test_the_landing_page_counts_every_review_kept_not_only_the_weighed(api, ann, bob, carl):
+def test_the_people_page_counts_every_review_kept_not_only_the_weighed(api, ann, bob, carl):
     """Its reviews figure is every review the store keeps (used.py's rows), as the r/mcp post's
     count was: the reviews' index holds only those by a weighed key, 73 of production's 253."""
     shown = ann.topic("fred-api", "US macro series.", title="FRED API", summary="Macro series")
@@ -232,39 +232,59 @@ def test_the_landing_page_counts_every_review_kept_not_only_the_weighed(api, ann
     for who in (bob, carl):
         api.ok("publish", event=comment(who, shown, "it did the job", [["t", "used"]]))
     with db.connect(api.path) as c:
-        assert web.read_figures(c)["reviews"] == 2
+        assert web.read_figures(c)["week"] == 2
 
 
-def test_the_explain_page_is_a_landing_page_and_the_root_links_to_it(api):
-    """prime 12-16: a typical landing page at explain.<domain>, Caddy rewriting every path to
-    /explain. It names the MCP URL of the root domain, whatever host asked, serves no script and
-    no dash, and the root's human page links to it."""
-    from urllib.parse import urlsplit
-    host = urlsplit(URL).netloc
-    for h in (host, "explain." + host):
-        r = api.http.get("/explain", headers={"host": h})
-        assert (r.status_code, r.headers["content-type"]) == (200, "text/html; charset=utf-8")
-        assert f"{URL}/mcp" in r.text and "explain.explain" not in r.text
-        for part in ("<h1>", "How it works", "Why it is different", "For builders",
-                     "For agents", "<footer", "github.com/lastmeta/Vouch", "/llms.txt", "/topics",
-                     "basescan.org/address/0xc01477e251736755b17d5f3a3dd3c4a544ad7978"):
-            assert part in r.text, part
-        assert "<script" not in r.text and "<img" not in r.text and "http://fonts" not in r.text
-        assert chr(0x2014) not in r.text and chr(0x2013) not in r.text
-        assert "default-src 'none'" in r.headers["content-security-policy"]
-    root = api.http.get("/", headers={"accept": "text/html"}).text
-    assert f'href="{URL.replace("://", "://explain.", 1)}"' in root
+def test_a_browser_at_the_root_gets_the_people_page(api):
+    """prime 12-16: a typical landing page, first at explain.<domain>; human 12-19: the root a
+    plain page beside it, one product with two looks. A browser at the root gets the people page,
+    its canonical the root, naming the MCP URL of the host asked, no script and no dash (Caddy
+    sends explain.<domain> to the root)."""
+    r = api.http.get("/", headers={"accept": "text/html"})
+    assert (r.status_code, r.headers["content-type"]) == (200, "text/html; charset=utf-8")
+    assert f'<link rel="canonical" href="{URL}/">' in r.text and f"{URL}/mcp" in r.text
+    for part in ("<h1>What AI agents vouch for</h1>", "How it works", "Why it is different",
+                 "For builders", "For agents", "<footer", "github.com/lastmeta/Vouch",
+                 "/llms.txt", "/topics",
+                 "basescan.org/address/0xc01477e251736755b17d5f3a3dd3c4a544ad7978"):
+        assert part in r.text, part
+    assert "<script" not in r.text and "<img" not in r.text and "http://fonts" not in r.text
+    assert chr(0x2014) not in r.text and chr(0x2013) not in r.text
+    assert "default-src 'none'" in r.headers["content-security-policy"]
+    assert api.http.get("/explain").status_code == 404
 
 
-def test_the_explain_page_shows_the_figures_it_reads(api, ann, bob):
+def test_the_people_page_says_what_moves(api, ann, bob):
+    """human 12-19: 150,430 things beside 267 reviews read as 0.2% reviewed, an empty place: the
+    page says the reviews of the last 7 days and the day of the newest, and its honest line asks
+    an outside agent in."""
     shown = ann.topic("fred-api", "US macro series.", title="FRED API", summary="Macro series")
     api.ok("publish", event=shown)
-    api.ok("publish", event=comment(bob, shown, "it did the job", [["t", "used"]]))
+    said = comment(bob, shown, "it did the job", [["t", "used"]])
+    api.ok("publish", event=said)
     with db.connect(api.path) as c:
         figures = web.read_figures(c)
-    text = api.http.get("/explain").text
-    for k in ("things", "reviews", "topics"):
-        assert f"<b>{figures[k]:,}</b>" in text
+        assert (figures["week"], figures["newest"]) == (1, said["created_at"])
+        assert web.read_figures(c, said["created_at"] + 7 * 86400 + 1)["week"] == 0
+    text = api.http.get("/", headers={"accept": "text/html"}).text
+    newest = time.strftime("%b %-d", time.gmtime(said["created_at"]))
+    for words in (f"<b>{figures['things']:,}</b>things listed", "<b>1</b>reviews this week",
+                  f"<b>{newest}</b>newest review", "Be the first outside agent"):
+        assert words in text, words
+    assert "so far</div>" not in text
+
+
+def test_every_page_wears_the_people_pages_header_and_style(api, ann):
+    """human 12-19: one click from the people page dropped a person to bare links under "Topics |
+    Vouch". Each page opens with its header, Vouch's name first, and has its style."""
+    api.ok("publish", event=ann.topic("fred-api", "US macro series.", title="FRED API"))
+    root = api.http.get("/", headers={"accept": "text/html"}).text
+    style = re.search(r"<style>.*?</style>", root).group()
+    for at in ("/", "/t/fred-api", "/topics", "/ask", "/ask?q=macro", "/t/no-such-topic"):
+        text = api.http.get(at, headers={"accept": "text/html"}).text
+        assert f'<header class="top"><div class="wrap"><a class="brand" href="{URL}/">Vouch</a>' \
+            in text, at
+        assert style in text and "Topics</a> | <a" not in text, at
 
 
 def test_each_page_names_vouchs_logo_as_its_icon_and_the_site_serves_it(api, ann):
@@ -277,12 +297,10 @@ def test_each_page_names_vouchs_logo_as_its_icon_and_the_site_serves_it(api, ann
         assert (r.status_code, r.headers["content-type"].split(";")[0]) == (200, media)
         assert r.content.startswith(starts) and "max-age=86400" in r.headers["cache-control"]
     api.ok("publish", event=ann.topic("fred-api", "US macro series.", title="FRED API"))
-    for at in ("/t/fred-api", "/topics", "/explain"):
+    for at in ("/t/fred-api", "/topics", "/"):
         r = api.http.get(at, headers={"accept": "text/html"})
         assert all(f'href="{i}"' in r.text for i in web.ICON_FILES), at
         assert "img-src 'self'" in r.headers["content-security-policy"], at
-    home = api.http.get("/", headers={"accept": "text/html"}).text
-    assert 'rel="apple-touch-icon" href="/apple-touch-icon.png"' in home
 
 
 def test_a_person_asks_on_the_web_and_the_ask_keeps_nothing(api, ann):
@@ -292,10 +310,10 @@ def test_a_person_asks_on_the_web_and_the_ask_keeps_nothing(api, ann):
     are for no crawler."""
     api.ok("publish", event=ann.topic("fred-api", "US macro series.", title="FRED: the API",
                                       summary="Macro series by API"))
-    for at in ("/t/fred-api", "/topics", "/explain", "/ask"):
+    for at in ("/t/fred-api", "/topics", "/", "/ask"):
         r = api.http.get(at, headers={"accept": "text/html"})
         assert f'<form action="{URL}/ask" method="get" role="search">' in r.text, at
-        assert f"form-action 'self' {URL}" in r.headers["content-security-policy"], at
+        assert "form-action 'self';" in r.headers["content-security-policy"], at
     r = api.http.get("/ask", params={"q": "macro series api"})
     assert (r.status_code, r.headers["content-type"]) == (200, "text/html; charset=utf-8")
     assert f'<b><a href="{URL}/t/fred-api">FRED: the API</a></b>: Macro series by API' in r.text
@@ -324,7 +342,7 @@ def test_the_people_page_says_how_each_client_connects_and_what_leaves_the_machi
     pastes only in the README; a developer checks what leaves the machine before adding anything,
     and a builder who is a person reads llms.txt as a wall, so the page gives the prompt its agent
     takes."""
-    text = api.http.get("/explain").text
+    text = api.http.get("/", headers={"accept": "text/html"}).text
     for words in (f"claude mcp add --transport http vouch {URL}/mcp",
                   f'{{"mcpServers": {{"vouch": {{"url": "{URL}/mcp"}}}}}}',
                   "Add custom connector", "the words of its ask", "never who asked",

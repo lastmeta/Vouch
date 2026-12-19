@@ -694,19 +694,12 @@ def app(path, secret, reader=None, check=None, rpcs=None):
         if "text/html" in accept:  # a browser: a person's page, the text at /llms.txt
             figures, base = await relay.read(web.read_figures), str(request.base_url).rstrip("/")
             return Response(web.home(base, figures, card(base)["name"]),
-                            headers=web.headers(base) | {"vary": "Accept"}, media_type="text/html")
+                            headers=web.headers() | {"vary": "Accept"}, media_type="text/html")
         return agent_text(request)
 
     def agent_text(request):
         return PlainTextResponse(door(str(request.base_url).rstrip("/"), relay.chain,
                                       served_calls), headers={"vary": "Accept"})
-
-    @mcp.custom_route("/explain", methods=["GET"])
-    async def explain(request):  # explain.<domain>, every path of it rewritten here by Caddy
-        figures = await relay.read(web.read_figures)
-        base = str(request.base_url).rstrip("/").replace("://explain.", "://", 1)
-        return Response(web.explain(base, figures), headers=web.headers(base),
-                        media_type="text/html")
 
     @mcp.custom_route("/llms.txt", methods=["GET"])
     async def llms(request):
@@ -730,34 +723,34 @@ def app(path, secret, reader=None, check=None, rpcs=None):
     def base_of(request):
         return str(request.base_url).rstrip("/")
 
-    def shown(body, media, status=200, base="", **headers):
-        return Response(body, status, web.headers(base) | headers, media)
+    def shown(body, media, status=200, **headers):
+        return Response(body, status, web.headers() | headers, media)
 
     @mcp.custom_route("/t/{name:path}", methods=["GET"])
     async def topic_page(request):
         base, name = base_of(request), request.path_params["name"]
         if not (d := kb.normalize(name)) or len(d.encode()) > nostr.NAMED:
-            return shown(web.missing(base, name[:nostr.NAMED]), "text/html", 404, base)
+            return shown(web.missing(base, name[:nostr.NAMED]), "text/html", 404)
         if d != name:
             return Response(status_code=301, headers={"location": base + web.topic_path(d)})
         if (found := await relay.read(web.read_topic, d)) is None:
-            return shown(web.missing(base, d), "text/html", 404, base)
-        return shown(web.topic_html(base, found), "text/html", base=base)
+            return shown(web.missing(base, d), "text/html", 404)
+        return shown(web.topic_html(base, found), "text/html")
 
     @mcp.custom_route("/ask", methods=["GET"])
     async def ask_page(request):  # a person's ask, answered as ask answers an agent, kept not
         base, q = base_of(request), request.query_params.get("q", "").strip()
         if not q:
-            return shown(web.ask_html(base, "", None), "text/html", base=base)
+            return shown(web.ask_html(base, "", None), "text/html")
         if why := store.too_many(q, "an ask"):
-            return shown(web.ask_html(base, q, why), "text/html", 400, base)
-        return shown(web.ask_html(base, q, await relay.match(q)), "text/html", base=base)
+            return shown(web.ask_html(base, q, why), "text/html", 400)
+        return shown(web.ask_html(base, q, await relay.match(q)), "text/html")
 
     @mcp.custom_route("/topics", methods=["GET"])
     async def topics_page(request):
         rows, more = await relay.read(web.read_topics, request.query_params.get("after", ""))
         base = base_of(request)
-        return shown(web.topics_html(base, rows, more), "text/html", base=base)
+        return shown(web.topics_html(base, rows, more), "text/html")
 
     @mcp.custom_route("/sitemap.xml", methods=["GET"])
     async def sitemap_xml(request):

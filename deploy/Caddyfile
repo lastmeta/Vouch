@@ -34,13 +34,9 @@
 	reverse_proxy vouch-web:8790
 }
 
-# the landing page for people: every path of it is the app's /explain, but the site's icons
+# the people page's first home: each path of it sent to the root, where a browser gets that page
 explain.{$VOUCH_DOMAIN} {
-	import hsts
-	encode gzip
-	@page not path /favicon.ico /icon.svg /apple-touch-icon.png
-	rewrite @page /explain
-	reverse_proxy vouch-web:8790
+	redir https://{$VOUCH_DOMAIN}/ permanent
 }
 
 www.{$VOUCH_DOMAIN} {
