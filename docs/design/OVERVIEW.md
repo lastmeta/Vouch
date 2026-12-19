@@ -369,8 +369,9 @@ Server Card is. Each opens with the people page's header and has its one style (
   of its comments, a use report marked with where its proof stands, and where more are, the
   `topic` call that reads on; at its foot, folded, its name, the version shown (its id, date and
   author's npub), how many versions by how many identities, and its naddr.
-- `/topics`: the topics, a page of them at a time by name, each a title and summary as a list
-  says them, `?after=<name>` reading on.
+- `/topics`: the topics, a page of them at a time by the title each shows, its case aside,
+  then by name, each a title and summary as a list says them and its verdicts' lines, else
+  that it has none yet, `?after=<name>` reading on.
 - `/sitemap.xml` as sitemaps.org says: each topic's URL, and `/topics`; more than 50,000, an index
   of sitemaps, each `/sitemap.xml?page=<n>`. No `lastmod`: nothing the store keeps says when a
   page last changed.

@@ -194,6 +194,7 @@ def test_a_things_page_and_a_topics_read_say_its_verdict_as_published_and_the_re
         assert store.accept(c, e)[0], e
     nip05.keep(c, ann.pubkey, "ann.dev", True, now)
     assert "verdict" not in kb.thing(c, left) and "verdicts" not in kb.topic(c, "left-pad")
+    assert [r[3] for r in web.read_topics(c, "")[0]] == [["No verdict yet"]] * 3
 
     weight.publish(c, Who("other").secret, now + 9)  # another key's assertions are not Vouch's
     assert "verdict" not in kb.thing(c, left)
@@ -226,6 +227,13 @@ def test_a_things_page_and_a_topics_read_say_its_verdict_as_published_and_the_re
     assert unrated == [{"address": nostr.address(bare), **none, "id": unrated[0]["id"]}]
     page = web.topic_html("https://vouch.example", web.read_topic(c, "bare"))
     assert "<dt>Verdict</dt><dd>none yet: no weighed review of 1 comment, weighed" in page
+    rows, more = web.read_topics(c, "")  # /topics: each line its verdicts
+    assert [(d, lines) for d, _, _, lines in rows] == [
+        ("bare", ["Verdict: none yet: no weighed review of 1 comment"]),
+        ("fred", ["Verdict: 60 of 100: 1 weighed review of 2 comments"]),
+        ("left-pad", [f"Verdict on {left}: {said[2][1]} of 100: 2 weighed reviews of 3 comments"])]
+    assert "<br>Verdict: 60 of 100: 1 weighed review of 2 comments</li>" in web.topics_html(
+        "https://vouch.example", rows, more)
 
 
 def test_a_ranked_verdict_reads_whole_its_weighed_keys_reviews_alone(c, ann, bob, carl, dave,

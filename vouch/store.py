@@ -201,9 +201,10 @@ def upgrade(c):
     address's every version (events_address), read past those hidden or superseded: dropped,
     db.SCHEMA's hold what is sought alone. One whose index of a topic's versions does not say
     each one's + (kb.versions): the index is dropped, for db.SCHEMA to make with it. One
-    whose topics' rows do not count their versions (count), as none did that showed the
-    newest of a tie, counted any key's + or kept no version's first (show): the rows are
-    dropped, for reshow to make again with what the versions' rows keep for them. One whose
+    whose topics' rows do not say the title each shows (title), as none did that counted their
+    versions (count), showed the newest of a tie, counted any key's + or kept no version's
+    first (show): the rows are dropped, for reshow to make again with what the versions' rows
+    keep for them. One whose
     identities with a stake are kept without its amount: dropped, for the relay's start to
     keep again (back). One whose versions' rows do not say the host their URLs are on: each
     says it (sited). One whose proofs keep no payment (asset, amount) or whose uses count none
@@ -221,7 +222,7 @@ def upgrade(c):
         held = [r["name"] for r in c.execute(f"pragma table_info({table})")]
         if held and column not in held:
             c.execute(f"alter table {table} add column {column} {how}")
-    for name, holds, drop in (("events_topic", "plus", "index"), ("topics", "versions", "table"),
+    for name, holds, drop in (("events_topic", "plus", "index"), ("topics", "title", "table"),
                               ("staked", "amount", "table"), ("trialled", "least", "table")):
         held = [r["name"] for r in c.execute(f"pragma {drop}_info({name})")]
         if held and holds not in held:
@@ -453,7 +454,8 @@ def show(c, d):
     (db.py, events_shown): one seek, however many identities wrote the topic and reacted to
     it (OVERVIEW.md, "What the relay takes"); the backed are read each, as many as shares
     were bought for. The topics' index holds the version shown alone, so it moves here: when
-    another comes to be shown, the one before goes out and it is read, whole, and goes in."""
+    another comes to be shown, the one before goes out and it is read, whole, and goes in, and
+    the row says its title."""
     was, shares = shown(c, d), backed(c, d)
     own = [v for id, n in shares.items() if n and (v := c.execute(
         f"select id, created_at, plus, ({FIRST}) as first from events where id = ? and kind = ?"
@@ -469,10 +471,17 @@ def show(c, d):
     c.execute("insert into topics (d, shown) values (?, ?) on conflict (d) do update set shown ="
               " excluded.shown", (d, now))
     if was != now:
+        c.execute("update topics set title = ? where d = ?", (now and title(c, now, d), d))
         if was:
             unindex(c, was)
         if now:
             index(c, now)
+
+
+def title(c, version, d):
+    """The title a topic's version shows, as a list says it (kb.listed) before it is cut: its
+    title tag on one line, else the topic's name."""
+    return " ".join((nostr.tag({"tags": head(c, version)[1]}, "title") or "").split()) or d
 
 
 def shown(c, d):

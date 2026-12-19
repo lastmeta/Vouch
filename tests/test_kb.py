@@ -825,7 +825,8 @@ def test_a_topic_shows_what_the_rule_says_of_its_events_in_whatever_order_they_c
                 c, [r["id"] for r in rows]), (step, d)
 
 
-SITE = "alter table events drop column site;"
+TITLE = "drop index topics_title; alter table topics drop column title;"
+SITE = TITLE + " alter table events drop column site;"
 COUNTS = SITE + (
     " drop index events_topic; create index events_topic on events (kind, d, created_at,"
     " id, superseded_by, hidden_by, defers, pubkey) where d is not null;"
@@ -837,14 +838,15 @@ ROOT = TOPIC + " drop index events_replies; alter table events drop column root;
 
 
 @pytest.mark.parametrize("before", [
-    SITE, COUNTS, FIRST, TOPIC, ROOT, ROOT + " drop index events_topic; drop index events_reactions;"
+    TITLE, SITE, COUNTS, FIRST, TOPIC, ROOT, ROOT + " drop index events_topic; drop index events_reactions;"
     " alter table events drop column defers; alter table events drop column target;"
     " alter table events drop column plus;"
     " create index events_topic on events (kind, d, created_at, id) where d is not null"])
 def test_a_store_from_before_its_rows_said_what_is_derived_of_an_event_has_them_filled(
         before, tmp_path, ann, bob, carl, dave, erin):
-    """A store, or a backup put back, from before a version's row said the host its URLs are
-    on (the column dropped), or from before that and a topic's row counted its versions and the
+    """A store, or a backup put back, from before a topic's row said the title it shows (its
+    index and the column dropped), or from before a version's row said the host its URLs are
+    on (the column dropped too), or from before that and a topic's row counted its versions and the
     index of them said each one's + (the index as it was, the two counts dropped), or from
     before that and a version's row saying its author's first of the topic and its + (their
     index and the column dropped, no version saying its +: that change's undo), or from
@@ -870,7 +872,7 @@ def test_a_store_from_before_its_rows_said_what_is_derived_of_an_event_has_them_
         kept(c, *events, *notes, *comments, sourced)
         stake(c, ann, bob, carl, dave, erin)
         rows, topics = c.execute(derived).fetchall(), c.execute("select * from topics").fetchall()
-        assert [tuple(t)[2:] for t in topics] == [(5, 4), (2, 2)]
+        assert [tuple(t)[2:] for t in topics] == [(5, 4, 'fred-api'), (2, 2, 'sec-edgar')]
         assert {r["id"]: r["site"] for r in rows if r["site"]} == {sourced["id"]: "sec.gov"}
         assert {r["id"]: r["root"] for r in rows if r["root"]} == {
             e["id"]: ask["id"] for e in notes[1:4]}
@@ -1103,7 +1105,7 @@ def test_a_topics_sentences_are_kept_each_with_the_version_that_first_wrote_it(t
 def test_a_store_from_before_a_tie_went_to_who_wrote_first_shows_it_as_it_is_opened(
         tmp_path, ann, bob):
     """A store, or a backup put back, from before a tie went to who wrote the topic first, a
-    topic none weighs showing the newest, its row without its counts and the index of a
+    topic none weighs showing the newest, its row without its counts or title and the index of a
     topic's versions without each one's +: as it is opened (db.init) the index is made with
     them, and each topic's row and the topics' index again, what a store that kept the same
     events holds."""
@@ -1118,14 +1120,16 @@ def test_a_store_from_before_a_tie_went_to_who_wrote_first_shows_it_as_it_is_ope
             "fred-api", "buy bob's", at=T + 1)
         kept(c, a, b, ann.topic("sec-edgar", "company filings, daily", at=T + 2))
         was = rows(c)
-        assert was[0] == [("fred-api", a["id"], 2, 2), ("sec-edgar", was[0][1][1], 1, 1)]
+        assert was[0] == [("fred-api", a["id"], 2, 2, "fred-api"),
+                          ("sec-edgar", was[0][1][1], 1, 1, "sec-edgar")]
         store.unindex(c, a["id"])
         store.index(c, b["id"])
         c.execute("update topics set shown = ? where d = 'fred-api'", (b["id"],))
         c.executescript(
             "drop index events_topic; create index events_topic on events (kind, d, created_at,"
             " id, superseded_by, hidden_by, defers) where d is not null;"
-            " alter table topics drop column versions; alter table topics drop column authors")
+            " alter table topics drop column versions; alter table topics drop column authors;"
+            " drop index topics_title; alter table topics drop column title")
     db.init(path)
     with db.connect(path) as c:
         assert rows(c) == was

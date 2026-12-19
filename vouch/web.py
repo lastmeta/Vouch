@@ -211,27 +211,35 @@ def missing(base, name):
 
 
 def read_topics(c, after):
-    """(rows, more): the first TOPICS topics that show a version, by name, after the name given,
-    each its name, title and summary as a list says them; whether more are left."""
-    found = c.execute("select d, shown from topics where shown is not null and d > ? order by d"
-                      " limit ?", (after, TOPICS + 1)).fetchall()
+    """(rows, more): the first TOPICS topics that show a version, by the title each shows, its
+    case aside, then by name (db.py, topics_title), after the topic named, or the title its name
+    would be where none shows by it; each its name, title and summary as a list says them, and
+    its verdicts' lines (kb.verdicts), else that it has none yet; whether more are left."""
+    found = c.execute(
+        "select d, shown, title from topics where shown is not null and (title, d) > (coalesce("
+        "(select title from topics where d = ?1 and shown is not null), ?1), ?1) order by title,"
+        " d limit ?2", (after, TOPICS + 1)).fetchall()
     rows = []
     for row in found[:TOPICS]:
-        _, tags, _, _ = store.head(c, row["shown"])
-        v = {"tags": tags}
-        rows.append((row["d"], kb.listed(nostr.tag(v, "title") or row["d"]),
-                     kb.listed(nostr.tag(v, "summary") or "")))
+        pubkey, tags, _, _ = store.head(c, row["shown"])
+        version = {"kind": kb.WIKI, "pubkey": pubkey, "tags": tags}
+        said = [kb.verdict_line(v) for v in kb.verdicts(c, version) if "comment_cnt" in v]
+        rows.append((row["d"], kb.listed(row["title"]),
+                     kb.listed(nostr.tag(version, "summary") or ""), said or ["No verdict yet"]))
     return rows, len(found) > TOPICS
 
 
 def topics_html(base, rows, more):
-    """/topics as HTML at base: each topic a link, its title and summary."""
-    items = "".join(f'<li><a href="{esc(base + topic_path(d))}">{esc(title)}</a>: {esc(summary)}'
-                    "</li>" for d, title, summary in rows)
+    """/topics as HTML at base: each topic a line, its title a link, its summary and its
+    verdicts, as an answer's lines on /ask."""
+    items = "".join(f'<li><b><a href="{esc(base + topic_path(d))}">{esc(title)}</a></b>'
+                    f"{': ' + esc(summary) if summary else ''}"
+                    + "".join(f"<br>{esc(line)}" for line in lines) + "</li>"
+                    for d, title, summary, lines in rows)
     link = (f'<p><a href="{esc(base + "/topics?after=" + quote(rows[-1][0]))}">More topics</a></p>'
             if more else "")
     body = f"<h1>Topics</h1>{'<ul>' + items + '</ul>' if items else '<p>None yet.</p>'}{link}"
-    return page(base, "/topics", "Topics", "The topics Vouch keeps, by name.", body)
+    return page(base, "/topics", "Topics", "The topics Vouch keeps, by title.", body)
 
 
 def read_figures(c, now=None):

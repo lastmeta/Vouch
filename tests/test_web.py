@@ -87,17 +87,25 @@ def test_a_name_is_sent_to_its_normal_form_and_one_not_kept_is_a_page_that_says_
     assert "<script" not in api.http.get("/t/%3Cscript%3E").text
 
 
-def test_topics_lists_each_a_page_at_a_time_by_name(api, ann, monkeypatch):
+def test_topics_lists_each_a_page_at_a_time_by_the_title_it_shows_each_its_verdict(
+        api, ann, monkeypatch):
+    """/topics orders the topics by the title each shows, its case aside, else by its name, a
+    page at a time after the name of the last, or a name none shows read as a title; each line
+    its verdict, else none yet."""
     monkeypatch.setattr(web, "TOPICS", 2)
-    for name in ("b-topic", "a-topic", "c-topic"):
-        api.ok("publish", event=ann.topic(name, "words", title=f"T {name} {EVIL}",
-                                          summary=f"S {name}"))
+    for name, title in (("a-topic", "beta"), ("b-topic", "Alpha"), ("c-topic", "Gamma"),
+                        ("d-topic", " \n ")):
+        api.ok("publish", event=ann.topic(name, "words", title=f"{title} {EVIL}" if title.strip()
+                                          else title, summary=f"S {name}"))
     first = api.http.get("/topics").text
-    assert first.index("a-topic") < first.index("b-topic") and "c-topic" not in first
+    assert first.index("b-topic") < first.index("a-topic") and "c-topic" not in first
     assert f'href="{URL}/t/a-topic"' in first and "<script" not in first.lower()
-    assert f'href="{URL}/topics?after=b-topic"' in first
-    last = api.http.get("/topics?after=b-topic").text
-    assert "c-topic" in last and "b-topic" not in last and "after=" not in last
+    assert first.count("<br>No verdict yet</li>") == 2
+    assert f'href="{URL}/topics?after=a-topic"' in first
+    last = api.http.get("/topics?after=a-topic").text
+    assert last.index("d-topic</a>") < last.index("c-topic") and "a-topic" not in last
+    assert "after=" not in last
+    assert api.http.get("/topics?after=c").text == last  # no topic named c: read as a title
     assert api.http.get("/topics?after=%3Cscript%3E").status_code == 200
 
 

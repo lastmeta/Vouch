@@ -116,8 +116,10 @@ create table if not exists topics (     -- each topic with a version kept, and t
     d text primary key,                 -- shows (kb.shown), null when none: set again as an
     shown text references events(id),   -- event that can change it is kept (store.show)
     versions integer not null default 0,  -- its versions in view and the identities that wrote
-    authors integer not null default 0  -- them: moved as one is kept or hidden (store.count)
-) without rowid;
+    authors integer not null default 0,  -- them: moved as one is kept or hidden (store.count)
+    title text collate nocase           -- the title its shown version shows (store.title), set
+) without rowid;                        -- with shown: /topics lists by it (web.read_topics)
+create index if not exists topics_title on topics (title, d) where shown is not null;
 create table if not exists backed (     -- the shares behind each version that has any, by the
     d text not null,                    -- ledger of the events kept (store.back)
     version text not null references events(id),

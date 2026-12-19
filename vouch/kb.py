@@ -650,13 +650,19 @@ def erc8004_text(r):
             f" {round(100 * r['mean'])} of 100")
 
 
+def verdict_line(v):
+    """A published verdict's line (verdict_text), naming its thing by its id where it is a
+    thing's: an answer's (verdict_lines) and each topic's on /topics (web.read_topics)."""
+    return f"Verdict{' on ' + v['thing'] if 'thing' in v else ''}: {verdict_text(v)}"
+
+
 def verdict_lines(v):
-    """A verdict's lines in an answer, each after a line break: its line (verdict_text), naming
-    its thing by its id where it is a thing's, where one is published, then one of each review
-    whose words it says (told): its rating, its reviewer's weight and its words, quoted; then
-    its thing's ERC-8004 ratings where it has any (erc8004_text)."""
+    """A verdict's lines in an answer, each after a line break: its line (verdict_line), where
+    one is published, then one of each review whose words it says (told): its rating, its
+    reviewer's weight and its words, quoted; then its thing's ERC-8004 ratings where it has any
+    (erc8004_text)."""
     on = f" on {v['thing']}" if "thing" in v else ""
-    return (f"\nVerdict{on}: {verdict_text(v)}" + "".join(
+    return (f"\n{verdict_line(v)}" + "".join(
         f'\nRated {r["rating"]} by a reviewer weighed {r["weight"]} of 100: "{r["content"]}"'
         for r in v["rests_on"] if "content" in r) if "comment_cnt" in v else "") + (
         f"\nERC-8004{on}: {erc8004_text(v['erc8004'])}" if "erc8004" in v else "")
