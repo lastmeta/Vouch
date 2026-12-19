@@ -15,7 +15,7 @@ dependencies = [  # the CLI's: pip install git+https://github.com/lastmeta/Vouch
 ]
 
 [project.optional-dependencies]
-server = ["mcp>=2.3,<3", "uvicorn"]  # the relay's (deploy/Dockerfile)
+server = ["markdown-it-py>=4,<5", "mcp>=2.3,<3", "uvicorn"]  # the relay's (deploy/Dockerfile)
 dev = ["pytest"]
 
 [project.scripts]

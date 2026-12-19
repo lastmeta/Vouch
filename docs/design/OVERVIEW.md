@@ -364,8 +364,11 @@ Server Card is. Each opens with the people page's header and has its one style (
   summary, its verdicts as published (each a rank of 100 and how many weighed reviews of how many
   comments), its use counts ("Use reports"), how many asks named it in the last 30 days
   (`asked_topics`, none of them shown), who wrote it where a domain did (whether its builder,
-  "Identities") and what weighs it where anything does (shares, staked +); then its content, as
-  plain text: Djot is not rendered, no renderer being a dependency (planned). Then the first page
+  "Identities") and what weighs it where anything does (shares, staked +); then its content as a
+  page (human, 12-19: its source in a box read badly on a phone), rendered as CommonMark by
+  markdown-it-py (NIP-54's Djot is written here as Markdown, the two alike in headings, links and
+  code): its headings under the page's own, its writer's HTML shown as text, no image, each link
+  http(s) alone and `rel="nofollow ugc"`. Then the first page
   of its comments, a use report marked with where its proof stands, and where more are, the
   `topic` call that reads on; at its foot, folded, its name, the version shown (its id, date and
   author's npub), how many versions by how many identities, and its naddr.

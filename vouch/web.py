@@ -4,8 +4,8 @@ or changed sent to the search engines that take IndexNow (indexnow). Each is mad
 for the base URL it was asked at, and every byte anyone wrote (a topic's name, title, summary and
 content, a comment, an author's domain) is escaped where it is shown. The pages serve no script
 but the people page's Copy buttons' (COPY): a content security policy says so too, that one
-allowed by its hash alone. Djot is not rendered (no renderer is a dependency): a
-topic's content is shown as the text it is."""
+allowed by its hash alone. A topic's content is rendered (content), its writer's HTML shown as
+text."""
 import base64
 import hashlib
 import html
@@ -16,6 +16,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import quote, urlsplit
 from xml.sax.saxutils import escape as xml
+
+from markdown_it import MarkdownIt
 
 from vouch import kb, ledger, nostr, store, used
 
@@ -174,6 +176,33 @@ def read_topic(c, name):
             "more": more or len(comments) > COMMENTS}
 
 
+def http(url):
+    """Whether url is a link a topic's content may make: http(s) alone."""
+    return url.lower().startswith(("http://", "https://"))
+
+
+def nofollow(self, tokens, idx, options, env):
+    """A link of a topic's content, nofollow ugc: its writer's, not the site's word for it."""
+    tokens[idx].attrSet("rel", "nofollow ugc")
+    return self.renderToken(tokens, idx, options, env)
+
+
+MD = MarkdownIt("commonmark", {"html": False}).disable("image")  # an image's host would see
+MD.validateLink = http  # each reader; a link not http(s) stays its text
+MD.add_render_rule("link_open", nofollow)
+
+
+def content(text):
+    """A topic's content as a page shows it: CommonMark (NIP-54's Djot is written here as
+    Markdown, the two alike in headings, links and code), its headings under the page's h1 and
+    h2, its writer's HTML escaped."""
+    tokens = MD.parse(text)
+    for t in tokens:
+        if t.type in ("heading_open", "heading_close"):
+            t.tag = f"h{min(int(t.tag[1]) + 2, 6)}"
+    return MD.renderer.render(tokens, MD.options, {})
+
+
 def topic_html(base, found):
     """A topic's page (read_topic's answer) as HTML at base."""
     d, e, line = found["topic"], found["event"], found["line"]
@@ -194,7 +223,7 @@ def topic_html(base, found):
             f"{'<dt>Trial</dt><dd>' + esc(kb.trial_text(line).strip()) + '</dd>' if line['trials'] else ''}"
             f"{'<dt>By</dt><dd>' + esc(by) + '</dd>' if by else ''}"
             f"{'<dt>Weighed</dt><dd>' + esc(behind) + '</dd>' if behind else ''}</dl>"
-            f"<h2>Content</h2><pre>{esc(e['content'])}</pre>"
+            f"<h2>Content</h2>{content(e['content'])}"
             f"<h2>Comments</h2>{'<ul>' + ''.join(items) + '</ul>' if items else '<p>None yet.</p>'}"
             f"{more}<details><summary>Its Nostr ids and versions</summary><dl>"
             f"<dt>Topic</dt><dd>{esc(d)}</dd>"

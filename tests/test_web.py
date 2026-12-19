@@ -44,7 +44,8 @@ def test_a_topic_is_a_page_whose_every_stranger_byte_is_escaped(api, ann, bob):
     assert r.headers["x-content-type-options"] == "nosniff"
     html = r.text
     assert re.findall(r"<(?!/?(?:html|head|meta|title|link|style|body|main|h1|h2|p|pre|a|b|ul|li|"
-                      r"nav|dl|dt|dd|section|article|header|footer|span|div|form|input|button|ol|br|details|summary)\b)[a-zA-Z]", html) \
+                      r"nav|dl|dt|dd|section|article|header|footer|span|div|form|input|button|ol|br|details|summary|"
+                      r"code|em|strong|h3|h4|h5|h6|blockquote|hr)\b)[a-zA-Z]", html) \
         == [], "an element nothing here makes"
     assert "<script" not in html.lower() and "<img" not in html.lower()
     assert "onerror=alert(2)>" not in html
@@ -54,6 +55,32 @@ def test_a_topic_is_a_page_whose_every_stranger_byte_is_escaped(api, ann, bob):
         assert words in html, words
     assert f'<link rel="canonical" href="{URL}/t/fred-api">' in html
 
+
+def test_a_topics_content_is_a_page_its_links_http_alone(api, ann):
+    """human 12-19, at 390 px: a topic's content showed as its source in a box. It is rendered
+    as CommonMark (NIP-54's Djot is written here as Markdown, the two alike in headings, links
+    and code): its headings under the page's own, its links http(s) alone, each nofollow ugc, no
+    image and no HTML of its writer's."""
+    md = ("# What it is\n\nFRED's series, each by an id such as `UNRATE`.\n\n"
+          "- [FRED API docs](https://fred.stlouisfed.org/docs/api/api_key.html) say a key\n"
+          "- by **CSV**: <https://fred.stlouisfed.org/graph/fredgraph.csv?id=UNRATE>\n\n"
+          "## Limits\n\n```\ncurl https://api.example/x?a=1&b=<c>\n```\n\n"
+          "[bad](javascript:alert(1)) [worse](data:text/html,x) [ftp](ftp://a.example/f)"
+          " ![img](https://a.example/i.png)"
+          " <b onclick=x>raw</b>")
+    api.ok("publish", event=ann.topic("fred-api", md, title="FRED API"))
+    text = api.http.get("/t/fred-api").text
+    for part in ("<h3>What it is</h3>", "<h4>Limits</h4>", "<code>UNRATE</code>",
+                 '<a href="https://fred.stlouisfed.org/docs/api/api_key.html" rel="nofollow ugc">'
+                 "FRED API docs</a>", "<strong>CSV</strong>",
+                 '<a href="https://fred.stlouisfed.org/graph/fredgraph.csv?id=UNRATE"'
+                 ' rel="nofollow ugc">',
+                 "<pre><code>curl https://api.example/x?a=1&amp;b=&lt;c&gt;\n</code></pre>",
+                 "&lt;b onclick=x&gt;raw&lt;/b&gt;"):
+        assert part in text, part
+    for no in ('href="javascript', 'href="data', 'href="ftp', "<img", "<b onclick",
+               "# What it is"):
+        assert no not in text, no
 
 def test_a_page_says_what_a_topic_shows_who_wrote_it_and_where_its_reports_stand(api, ann, bob):
     shown = ann.topic("fred-api", "US macro series.", title="FRED API", summary="Macro series")
