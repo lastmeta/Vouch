@@ -4,7 +4,7 @@
 # (RUNBOOK.md, "The front"), Vouch's data folder, /root/vouch/.env with its domain, Vouch's key
 # and the weight key, and .env.pds with Bluesky's PDS's secrets. The keys come first on stdin, the dev box key file's lines, which bash runs
 # as the assignments they are, so neither is ever in argv, git or a log; Vouch's signs the seeded
-# topics, so the server's are the dev box's (keys.NO_VOUCH, admin.NO_WEIGHT: neither is made where
+# topics, so the server's are the dev box's (keys.UNMADE: neither is made where
 # it signs). Run again, it changes only what is missing. From the repository root:
 #
 #     { grep -E '^VOUCH_KEY_(VOUCH|WEIGHT)=' ~/.config/agent-keys/keys.env; cat deploy/setup.sh; } | deploy/box.sh "bash -s <domain>"

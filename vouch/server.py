@@ -1031,8 +1031,8 @@ def settings(**how):
 if __name__ == "__main__":
     import uvicorn
 
-    if not (key := keys.secret("vouch", make=False)):  # one made here would sign as not Vouch
-        sys.exit(keys.NO_VOUCH)
+    if not (key := keys.secret("vouch")):  # never made here (keys.UNMADE)
+        sys.exit(keys.missing("vouch"))
     if not (held := db.hold(db.path())):  # held while it serves: a restore refuses meanwhile
         sys.exit(f"Vouch already serves {db.path()}")
     uvicorn.run(app(db.path(), key, check=nip05.check, rpcs=chain.rpcs), **settings())

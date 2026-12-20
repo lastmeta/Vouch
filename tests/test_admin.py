@@ -238,7 +238,7 @@ def test_vouch_serves_this_box_on_its_port_and_answers_says_so(tmp_path, monkeyp
            "HOME": str(tmp_path)}
     refused = subprocess.run([sys.executable, "-m", "vouch.server"], cwd=REPO, env=env,
                              capture_output=True, text=True, timeout=60)
-    assert (refused.returncode, refused.stderr) == (1, keys.NO_VOUCH + "\n")
+    assert (refused.returncode, refused.stderr) == (1, keys.missing("vouch") + "\n")
     assert not keyfile.exists() and not path.exists()
     served = subprocess.Popen([sys.executable, "-m", "vouch.server"], cwd=REPO,
                               env=env | {"VOUCH_KEY_VOUCH": "0x" + VOUCH.secret},

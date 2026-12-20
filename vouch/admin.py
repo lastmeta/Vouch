@@ -18,13 +18,11 @@ from websockets.sync.client import connect
 import vouch
 from vouch import chain, cli, db, erc8004, gather, keys, ledger, web, weight
 
-BACKUP_S = 26 * 3600  # a daily backup, and two hours' grace
 DAY_S = 24 * 3600  # the newest backup's age when the next is due (backup --due)
+BACKUP_S = DAY_S + 2 * 3600  # the newest backup's age the check names: a day, two hours' grace
 KEEP = 30  # backups kept, the newest; VOUCH_KEEP when set, as the server's (deploy/compose.yml)
 CHAIN_STATE = "chain.json"  # vouch-chain's state, beside the events (services.sh)
 STAMP = "%Y%m%d-%H%M%S"  # a backup's folder: when it was made, UTC
-NO_WEIGHT = "No weight key: VOUCH_KEY_WEIGHT in the environment or the key file"  # never made
-# by weigh: one made where a server runs goes with its container, and the next signs as another
 PUBLISHED_S = 16 * 60 + chain.WAIT_S  # after a UTC midnight, by when the day's publish has posted:
 # vouch-publish at 00:16 (services.sh) and its receipt's wait
 
@@ -37,8 +35,12 @@ def backups(path):
     return path.parent / "backups"
 
 
-def stamp(t):
-    return datetime.fromtimestamp(t, timezone.utc).strftime(STAMP)
+def stamp(now=None):
+    return datetime.fromtimestamp(time.time() if now is None else now, timezone.utc).strftime(STAMP)
+
+
+def many(n, word):
+    return f"{n} {word}{'s' * (n != 1)}"
 
 
 def made_backups(path):
@@ -73,7 +75,7 @@ def backup(path, now=None):
     there is made first, so a first start has its backup too."""
     if not path.exists():
         db.init(path)
-    dest = backups(path) / stamp(time.time() if now is None else now)
+    dest = backups(path) / stamp(now)
     part = dest.with_name(f".part-{dest.name}")
     part.mkdir(parents=True)
     try:
@@ -106,8 +108,8 @@ def with_log(path):
 
 def restore(path, name, now=None):
     """Puts a backup back, Vouch stopped (no relay holding the store, db.hold), its write-ahead
-    log too where it has one; what it replaces, its log too (else SQLite would replay it onto the backup), goes to backups/<UTC
-    time>-replaced/, so a restore is undone the same way."""
+    log too where it has one; what it replaces, its log too (else SQLite would replay it onto the
+    backup), goes to backups/<UTC time>-replaced/, so a restore is undone the same way."""
     src = backups(path) / name / path.name
     if not src.exists():
         raise Error(f"No backup {name} in {backups(path)}")
@@ -115,7 +117,7 @@ def restore(path, name, now=None):
         raise Error(f"Stop Vouch first: a relay serves {path} (tmux kill-session -t vouch-web;"
                     " on its server, docker compose stop web)")
     with held:
-        aside = backups(path) / f"{stamp(time.time() if now is None else now)}-replaced"
+        aside = backups(path) / f"{stamp(now)}-replaced"
         aside.mkdir(parents=True)
         for f in with_log(path):
             if f.exists():
@@ -180,8 +182,8 @@ def publish(path, now=None):
             raise Error("No contract named: VOUCH_CONTRACT, on VOUCH_RPC")
     except ValueError as e:
         raise Error(str(e))
-    if not (key := keys.secret("vouch", make=False)):
-        raise Error(keys.NO_VOUCH)
+    if not (key := keys.secret("vouch")):
+        raise Error(keys.missing("vouch"))
     now = time.time() if now is None else now
     try:
         tx = chain.publish_day(reader, path, key, now)
@@ -195,13 +197,35 @@ def publish(path, now=None):
 def weigh(path, now=None):
     """The reviewers' weights and the things' verdicts published by the weight key
     (weight.publish), said in words."""
-    if not (key := keys.secret("weight", make=False)):
-        raise Error(NO_WEIGHT)
+    if not (key := keys.secret("weight")):
+        raise Error(keys.missing("weight"))
     db.init(path)
     with db.connect(path) as c:
         reached, judged, kept = weight.publish(c, key, now)
-    return (f"Weighed {reached} key{'s' * (reached != 1)} the seeds reach and judged {judged}"
-            f" thing{'s' * (judged != 1)}: {kept} event{'s' * (kept != 1)} kept")
+    return (f"Weighed {many(reached, 'key')} the seeds reach and judged {many(judged, 'thing')}:"
+            f" {many(kept, 'event')} kept")
+
+
+def gathered(path):
+    """The gather (its help in main), a line said as each source is read."""
+    db.init(path)
+    with db.connect(path) as c:
+        pages, servers = gather.read(c, gather.fetch)
+        yield (f"{gather.REGISTRY}: {many(pages, 'page')} read, {many(servers, 'server')} listed"
+               " or changed")
+        read, missing = gather.packages(c, gather.fetch)
+        yield f"npm and PyPI: {many(read, 'package version')} read, {missing} not found"
+        read = gather.bazaar(c, gather.fetch)
+    yield (f"{gather.BAZAAR}: {many(read[0], 'page')} read, {many(read[1], 'resource')} listed"
+           if read else f"{gather.BAZAAR}: read whole within a day, not read again")
+    with db.connect(path) as c:
+        hosts, agents = erc8004.verify(c, int(time.time()), erc8004.ask, erc8004.token_uri)
+        yield (f"ERC-8004: {many(hosts, 'listed host')} asked, {many(agents, 'agent')} verified"
+               " as one's")
+        agents, read, rated, unread = erc8004.rate(c, int(time.time()), erc8004.reputation)
+    yield (f"ERC-8004 feedback: {many(agents, 'agent')} read, {many(read, 'feedback')},"
+           f" {many(rated, 'rating')}" + (f", {many(unread, 'client')} too long to read"
+                                         if unread else ""))
 
 
 def main(argv=None):
@@ -239,31 +263,8 @@ def main(argv=None):
         elif args.command == "publish":
             print(publish(path))
         elif args.command == "gather":
-            db.init(path)
-            with db.connect(path) as c:
-                pages, servers = gather.read(c, gather.fetch)
-                print(f"{gather.REGISTRY}: {pages} page{'s' * (pages != 1)} read, {servers}"
-                      f" server{'s' * (servers != 1)} listed or changed", flush=True)
-                read, missing = gather.packages(c, gather.fetch)
-                print(f"npm and PyPI: {read} package version{'s' * (read != 1)} read, {missing}"
-                      " not found", flush=True)
-                read = gather.bazaar(c, gather.fetch)
-            if read:
-                pages, resources = read
-                print(f"{gather.BAZAAR}: {pages} page{'s' * (pages != 1)} read, {resources}"
-                      f" resource{'s' * (resources != 1)} listed")
-            else:
-                print(f"{gather.BAZAAR}: read whole within a day, not read again", flush=True)
-            with db.connect(path) as c:
-                hosts, agents = erc8004.verify(c, int(time.time()), erc8004.ask,
-                                               erc8004.token_uri)
-                print(f"ERC-8004: {hosts} listed host{'s' * (hosts != 1)} asked, {agents} agent"
-                      f"{'s' * (agents != 1)} verified as one's", flush=True)
-                agents, read, rated, unread = erc8004.rate(c, int(time.time()),
-                                                           erc8004.reputation)
-            print(f"ERC-8004 feedback: {agents} agent{'s' * (agents != 1)} read, {read} feedback"
-                  f"{'s' * (read != 1)}, {rated} rating{'s' * (rated != 1)}"
-                  + (f", {unread} client{'s' * (unread != 1)} too long to read" if unread else ""))
+            for line in gathered(path):
+                print(line, flush=True)  # as each is read: the gather runs for minutes
         elif args.command == "weigh":
             print(weigh(path))
         elif args.command == "indexnow":

@@ -389,11 +389,15 @@ def test_an_address_mistyped_is_refused_before_vouch_is_asked(run):
         assert run("--as", "ann", "withdraw", "1", "--to", fine) == (1, none)
 
 
-def test_vouchs_key_is_never_made_by_a_call_signed_as_vouch(run, keyfile, monkeypatch):
-    """As the server and the publish make none: a key made here would sign as someone not Vouch."""
-    monkeypatch.delenv("VOUCH_KEY_VOUCH", raising=False)
-    assert run("--as", "vouch", "whoami") == (1, keys.NO_VOUCH)
-    assert not keyfile.exists() or "VOUCH_KEY_VOUCH" not in keyfile.read_text()
+def test_vouchs_key_and_the_weight_key_are_never_made_by_a_call_signed_as_either(run, keyfile,
+                                                                                monkeypatch):
+    """As the server, publish and weigh make none: a key made here would sign as someone else."""
+    for name in ("vouch", "weight"):
+        monkeypatch.delenv(f"VOUCH_KEY_{name.upper()}", raising=False)
+        assert run("--as", name, "whoami") == (1, f"No {name} key: VOUCH_KEY_{name.upper()} in the"
+                                                  " environment or the key file")
+    kept = keyfile.read_text() if keyfile.exists() else ""
+    assert "VOUCH_KEY_VOUCH" not in kept and "VOUCH_KEY_WEIGHT" not in kept
 
 
 def test_a_key_line_ended_by_spaces_or_crlf_is_read_as_its_key(keyfile):
