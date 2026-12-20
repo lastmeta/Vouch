@@ -716,6 +716,32 @@ def test_a_need_is_a_page_of_what_was_used_for_it_best_first_by_weighed_reviews(
         in api.http.get("/t/resend").text
 
 
+def test_a_need_page_shows_the_topic_named_the_need_under_its_reviewed_rows(api, ann, bob):
+    """human 12-20 11:58: the "best of 2026" lists put Brave and Perplexity at the top and the
+    need's page said nothing of them. A topic whose name is the need's says what was passed over
+    and why: its content shows under the reviewed rows, before the listed, linked to its page;
+    a need with no such topic shows none."""
+    api.ok("publish", event=(shown := ann.topic("binance-api", "words")))
+    for need in (CRYPTO, "send-email"):
+        api.ok("publish", event=reviewed(bob, shown, "1", need))
+    api.ok("publish", event=ann.topic(CRYPTO, f"Not reviewed: Brave (asks a card). {EVIL}",
+                                      title="Read crypto prices"))
+    with db.connect(api.path) as c:
+        gather.keep(c, "https://registry.example/1", json.dumps({"servers": [{"server": {
+            "name": "io.prices/prices", "title": "Crypto prices", "version": "1.0.0",
+            "description": "Read crypto prices of any coin.",
+            "remotes": [{"type": "streamable-http", "url": "https://prices.example/mcp"}]},
+            "_meta": {gather.OFFICIAL: {"status": "active", "updatedAt": "2026-12-01T00:00:00Z"}}}
+            ]}), int(time.time()))
+    text = api.http.get(f"/for/{CRYPTO}").text
+    note = text.index("Not reviewed: Brave (asks a card).")
+    assert text.index(f'<a href="{URL}/t/binance-api">') < note < text.index(
+        "Listed, not yet reviewed"), "under the reviewed rows, before the listed"
+    assert f'<a href="{URL}/t/{CRYPTO}">' in text[note:]
+    assert "<script>alert" not in text and "&lt;script&gt;" in text[note:]
+    assert "Not reviewed" not in api.http.get("/for/send-email").text
+
+
 def test_a_need_is_sent_to_its_normal_form_and_one_no_review_names_is_a_page_that_says_so(
         api, ann, bob):
     api.ok("publish", event=(shown := ann.topic("binance-api", "words")))

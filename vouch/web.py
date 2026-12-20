@@ -415,7 +415,9 @@ def read_need(c, need):
     unweighed key's has no say), then by the plain mean rating of each key's newest, then by its reviewers, then
     by its newest review; each its title, summary and reviews of the need, newest first, each
     with its reviewer's weight. Then the things listed that fit the need's words (kb.found) with
-    no review, none of an id shown above or one a topic above names, kb.FOUND at most."""
+    no review, none of an id shown above or one a topic above names, kb.FOUND at most. Its note:
+    the shown version of the topic named the need, what was passed over for it and why (human
+    12-20: the lists' Brave and Perplexity, of which the page said nothing), None where none is."""
     groups, weights, things, shown = {}, {}, [], set()
     for e, at in reviews_for(c, need):
         groups.setdefault(under(c, at), []).append(e)
@@ -450,15 +452,17 @@ def read_need(c, need):
     things.sort(key=lambda t: (-t["expected"], -t["mean"], -t["reviewers"], -t["newest"]))
     words = need_words(need, written(c, [need]))
     listed = [t for t in kb.found(c, words) if not t["reviews"] and t["id"] not in shown][:kb.FOUND]
-    return {"need": need, "words": words, "things": things, "listed": listed}
+    return {"need": need, "words": words, "things": things, "listed": listed,
+            "note": store.get(c, store.shown(c, need))}
 
 
 def need_html(base, found):
     """A need's page (read_need's answer) as HTML at base: each thing reviewed for it, a topic's
-    title linked to its page, its reviews folded as an answer's (answered), then the listed;
-    titled in the words a person searches by (human 12-19: "free crypto price API"; 12-20: "best
-    web search API for AI agents 2026"), the year the day's, as the lists it is found beside are."""
-    need, words = found["need"], found["words"]
+    title linked to its page, its reviews folded as an answer's (answered), then its note
+    linked to its topic, then the listed; titled in the words a person searches by (human 12-19:
+    "free crypto price API"; 12-20: "best web search API for AI agents 2026"), the year the
+    day's, as the lists it is found beside are."""
+    need, words, note = found["need"], found["words"], found["note"]
     items = "".join(
         "<li><b>" + (f'<a href="{esc(base + topic_path(t["topic"]))}">{esc(t["title"])}</a>'
                      if t["topic"] else esc(t["title"] or t["at"])) + "</b>"
@@ -473,6 +477,10 @@ def need_html(base, found):
             " what happened, best first by the reviews of reviewers whose weight their reviews"
             f" earned.</p>{honest(base)}"
             f'<ol class="ans">{items}</ol>'
+            + (f'{content(note["content"])}<p class="m">From its topic, <a href="'
+               f'{esc(base + topic_path(need))}">'
+               f'{esc(kb.listed(nostr.tag(note, "title") or need))}</a>.</p>'
+               if note and note["content"].strip() else "")
             + (f'<h2>Listed, not yet reviewed</h2><ol class="ans">{listed}</ol>' if listed else "")
             + "<p>Your agent can ask Vouch this before it picks, and review what it used after:"
             f' <a href="{esc(base)}/#agents">connect it</a>.</p>')
