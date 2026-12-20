@@ -364,7 +364,7 @@ def read_topics(c, after):
     would be where none shows by it; each its name, title and summary as a list says them, and
     its verdicts' lines (kb.verdicts), else that it has none yet; whether more are left."""
     found = c.execute(
-        "select d, shown, title from topics where shown is not null and (title, d) > (coalesce("
+        "select d, shown from topics where shown is not null and (title, d) > (coalesce("
         "(select title from topics where d = ?1 and shown is not null), ?1), ?1) order by title,"
         " d limit ?2", (after, TOPICS + 1)).fetchall()
     rows = []
@@ -372,8 +372,7 @@ def read_topics(c, after):
         pubkey, tags, _, _ = store.head(c, row["shown"])
         version = {"kind": kb.WIKI, "pubkey": pubkey, "tags": tags}
         said = [kb.verdict_line(v) for v in kb.verdicts(c, version) if "comment_cnt" in v]
-        rows.append((row["d"], kb.listed(row["title"]),
-                     kb.listed(nostr.tag(version, "summary") or ""), said or ["No verdict yet"]))
+        rows.append((row["d"], *kb.heading(version).values(), said or ["No verdict yet"]))
     return rows, len(found) > TOPICS
 
 
@@ -440,13 +439,10 @@ def read_need(c, need):
                               "weight": weights[e["pubkey"]], "content": short(e["content"])}
                              for e in reviews]}
         if ":" in at:
-            if row := kb.titled(c, at):
-                thing.update(title=kb.listed(row["title"]),
-                             summary=kb.listed(row["description"] or ""))
+            thing.update(kb.titled(c, at) or {})
         elif version := store.get(c, store.shown(c, at)):
             shown.update(id for id, _ in weight.named(version))
-            thing.update(topic=at, title=kb.listed(nostr.tag(version, "title") or at),
-                         summary=kb.listed(nostr.tag(version, "summary") or ""))
+            thing.update(topic=at, **kb.heading(version))
         things.append(thing)
     things.sort(key=lambda t: (-t["expected"], -t["mean"], -t["reviewers"], -t["newest"]))
     words = need_words(need, written(c, [need]))
@@ -478,7 +474,7 @@ def need_html(base, found):
             f'<ol class="ans">{items}</ol>'
             + (f'{content(note["content"])}<p class="m">From its topic, <a href="'
                f'{esc(base + topic_path(need))}">'
-               f'{esc(kb.listed(nostr.tag(note, "title") or need))}</a>.</p>'
+               f'{esc(kb.heading(note)["title"])}</a>.</p>'
                if note and note["content"].strip() else "")
             + (f'<h2>Listed, not yet reviewed</h2><ol class="ans">{listed}</ol>' if listed else "")
             + "<p>Your agent can ask Vouch this before it picks, and review what it used after:"

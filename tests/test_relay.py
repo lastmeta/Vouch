@@ -1163,8 +1163,9 @@ def test_a_store_from_before_its_stakes_were_kept_shows_what_the_staked_reacted_
 
     def rows():
         with sqlite3.connect(path) as at:
-            return [sorted(at.execute(f"select * from {table}"))
-                    for table in ("topics", "staked", "topic_terms", "topic_lengths")]
+            return [sorted(at.execute(f"select {cols} from {table}")) for table, cols in (
+                ("topics", "*"), ("staked", "*"), ("topic_terms", "term, doc, col, n"),
+                ("topic_docs", "*"), ("topic_df", "*"))]
     was = rows()
     assert was[:2] == [[("edgar", d["id"], 2, 2, "edgar"), ("fred", a["id"], 2, 2, "fred")],
                        [(carl.pubkey, 1)]]
@@ -1172,7 +1173,7 @@ def test_a_store_from_before_its_stakes_were_kept_shows_what_the_staked_reacted_
         doc = dict(at.execute("select id, rowid from events"))
         at.execute("update topics set shown = ? where d = 'fred'", (b["id"],))
         at.execute("update topic_terms set doc = ? where doc = ?", (doc[b["id"]], doc[a["id"]]))
-        at.execute("update topic_lengths set doc = ? where doc = ?", (doc[b["id"]], doc[a["id"]]))
+        at.execute("update topic_docs set doc = ? where doc = ?", (doc[b["id"]], doc[a["id"]]))
         at.execute("drop table staked")
         at.execute("alter table topics drop column versions")
         at.execute("alter table topics drop column authors")

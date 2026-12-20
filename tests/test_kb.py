@@ -902,18 +902,22 @@ def test_the_topics_index_holds_what_each_topic_shows_and_moves_with_it(c, ann, 
     """OVERVIEW.md, "What the relay takes" (Counts): the topics' index holds the version each
     topic shows alone, right as an event that changes it is kept (a version, a reaction, a
     deletion request): a row for each different word of it with its count a column, its words
-    a column and the totals, each what counting every occurrence in FTS5's index of the same
-    texts (words) gives: a column left empty, another script's words, counts of 300 and 20,000.
-    A version no longer shown, superseded or hidden, has no row in it, nor has a note."""
+    a column, each word's count of versions and the totals, each what counting every occurrence
+    in FTS5's index of the same texts (words) gives: a column left empty, another script's words,
+    counts of 300 and 20,000. A version no longer shown, superseded or hidden, has no row in it,
+    nor has a note."""
     c.execute("create virtual table temp.counted using fts5vocab(main, words, instance)")
 
     def index():
         held = {}
-        for term, row, col, n in c.execute("select * from topic_terms"):
-            held.setdefault((term, row), dict.fromkeys(kb.FIELDS, 0))[kb.COLUMNS[col]] = n
-        rows = {row for _, row in held} | {row for (row,) in c.execute(
-            "select doc from topic_lengths")}
-        return held, kb.totals(c), {row: kb.length(c, row) for row in rows}
+        for term, row, col, n in c.execute("select term, doc, col, n from topic_terms"):
+            held.setdefault((term, row), dict.fromkeys(kb.FIELDS, 0))[list(kb.FIELDS)[col]] = n
+        df = dict(c.execute("select term, docs from topic_df"))
+        assert df == {t: sum(term == t for term, _ in held) for t, _ in held}
+        docs, *words = c.execute("select docs, title, content from topic_totals").fetchone()
+        return held, (docs, dict(zip(kb.FIELDS, words))), {
+            r["doc"]: {col: r[col] for col in kb.FIELDS} for r in c.execute(
+                "select * from topic_docs")}
 
     def counted(*shown):
         rows = [c.execute("select rowid from events where id = ?", (v["id"],)).fetchone()[0]
@@ -1026,6 +1030,10 @@ def test_an_ask_answers_from_the_store_as_its_first_read_found_it(tmp_path, ann)
         assert [t["version"] for t in kb.match(c, "daily macro rates")] == [new["id"]]
 
 
+INDEX = [("topic_terms", "term, doc, col, n"), ("topic_docs", "*"), ("topic_df", "*"),
+         ("topic_totals", "*")]  # the topics' index, but each row's impact, its order as it went in
+
+
 @pytest.mark.parametrize("before", ["every version", "fts5"])
 def test_a_store_from_before_the_topics_index_held_the_shown_alone_has_it_made_again(
         tmp_path, ann, bob, before):
@@ -1034,8 +1042,8 @@ def test_a_store_from_before_the_topics_index_held_the_shown_alone_has_it_made_a
     a superseded and a hidden one too, and one from before it was the relay's own tables
     (FTS5's then, topic_words, dropped)."""
     def index(c):
-        return [[tuple(r) for r in c.execute(f"select * from {table} order by 1, 2")]
-                for table in ("topic_terms", "topic_lengths", "topic_totals")]
+        return [[tuple(r) for r in c.execute(f"select {cols} from {table} order by 1, 2")]
+                for table, cols in INDEX]
 
     path = tmp_path / "events.db"
     db.init(path)
@@ -1046,14 +1054,14 @@ def test_a_store_from_before_the_topics_index_held_the_shown_alone_has_it_made_a
              bob.topic("sec-edgar", "company filings, daily", at=T + 2), hidden,
              bob.sign(5, "", [["e", hidden["id"]]], T + 4), bob.sign(1, "a note of daily rates"))
         was = index(c)
-        assert was[2] == [(2, 8, 6)]
+        assert was[3] == [(2, 8, 6)]
         if before == "every version":
             store.index(c, old["id"])
             store.index(c, hidden["id"])
-            assert index(c)[2] == [(4, 14, 11)]
+            assert index(c)[3] == [(4, 14, 11)]
         else:
             c.executescript(
-                "delete from topic_terms; delete from topic_lengths;"
+                "delete from topic_terms; delete from topic_docs; delete from topic_df;"
                 " update topic_totals set docs = 0, title = 0, content = 0;"
                 " create virtual table topic_words using fts5 (title, content, content='',"
                 " tokenize='porter unicode61')")
@@ -1110,8 +1118,8 @@ def test_a_store_from_before_a_tie_went_to_who_wrote_first_shows_it_as_it_is_ope
     them, and each topic's row and the topics' index again, what a store that kept the same
     events holds."""
     def rows(c):
-        return [[tuple(r) for r in c.execute(f"select * from {table} order by 1, 2")]
-                for table in ("topics", "topic_terms", "topic_lengths", "topic_totals")]
+        return [[tuple(r) for r in c.execute(f"select {cols} from {table} order by 1, 2")]
+                for table, cols in [("topics", "*"), *INDEX]]
 
     path = tmp_path / "events.db"
     db.init(path)

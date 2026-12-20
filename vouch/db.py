@@ -90,22 +90,27 @@ create virtual table if not exists words using fts5 (
 -- the topics' index (kb.match), of the version each topic shows alone, as a search engine holds a
 -- page's current one, so what the knowledge base shows weighs an ask's match, not the conversation
 -- nor a version superseded or hidden; a version goes in and out as its topic's row changes
--- (store.show). Each different word of a version, stemmed as words holds it, and how many times a
--- column holds it, as a search engine's postings keep a term's frequency in each document
--- (Lucene's .doc), where FTS5 keeps each place a word stands
-create table if not exists topic_terms (
-    term text not null,
-    doc integer not null,               -- the version's rowid in events
-    col integer not null,               -- 0 its title (its d, title and summary), 1 its content
-    n integer not null,
-    primary key (term, doc, col)
-) without rowid;
-create index if not exists topic_terms_doc on topic_terms (doc);  -- a version's rows, to take out
-create table if not exists topic_lengths (  -- the words in each column of each version indexed
-    doc integer primary key,
+-- (store.show). Kept as the listings' is (postings.py), each different word of a version, stemmed
+-- as words holds it, and how many times a column holds it, as a search engine's postings keep a
+-- term's frequency in each document (Lucene's .doc), where FTS5 keeps each place a word stands
+create table if not exists topic_docs (  -- each version indexed, the words in each column
+    doc integer primary key,            -- the version's rowid in events
     title integer not null,
     content integer not null
 );
+create table if not exists topic_terms (
+    term text not null,
+    doc integer not null,
+    col integer not null,               -- 0 its title (its d, title and summary), 1 its content
+    n integer not null,
+    impact real not null,
+    primary key (doc, col, term)
+) without rowid;
+create index if not exists topic_terms_impact on topic_terms (term, impact desc);
+create table if not exists topic_df (  -- each term, the versions holding it
+    term text primary key,
+    docs integer not null
+) without rowid;
 create table if not exists topic_totals (   -- one row: the versions indexed and all their words
     docs integer not null,
     title integer not null,
@@ -462,7 +467,10 @@ def init(path: Path):
         store.upgrade(c)
         had = {name for (name,) in c.execute(
             "select name from sqlite_master where name in ('nip05', 'hidden', 'trades', 'used',"
-            " 'proved', 'review_docs')")}
+            " 'proved', 'review_docs', 'topic_docs')")}
+        if "topic_docs" not in had:  # the topics' index from before postings.py kept it, its
+            for gone in ("topic_terms", "topic_lengths", "topic_totals"):  # made again (reshow)
+                c.execute(f"drop table if exists {gone}")
         c.executescript(SCHEMA)
         for gone in ("vectors", "unweighed"):  # the match by meaning, gone
             c.execute(f"drop table if exists {gone}")

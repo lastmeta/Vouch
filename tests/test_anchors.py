@@ -194,7 +194,7 @@ def test_the_reviews_index_and_the_listings_are_one_implementation_the_listings_
     gather.read(c, Source(page([remote("dev.a/x", "Weather forecast by city.", "Weather")])), now=NOW)
     assert tuple(c.execute("select docs from listing_totals").fetchone()) == (1,)
     from vouch import postings
-    assert kb.fits is postings.fits and kb.bm25f is postings.bm25f and anchors.postings is postings
+    assert kb.postings is anchors.postings is postings
 
 
 def test_a_review_scoring_under_the_relevant_share_of_the_best_is_not_named(c, by, ann):

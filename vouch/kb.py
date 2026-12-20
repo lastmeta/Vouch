@@ -1,7 +1,6 @@
 """The knowledge base (OVERVIEW.md): topics as NIP-54 articles, kind 30818, one version each
 identity writes; the version shown; an ask matched against the shown versions, by words alone,
 and answered by Vouch's own key; a topic's, a thread's and a thing's views."""
-import json
 import math
 import time
 
@@ -20,9 +19,7 @@ RERANK = 100  # things of each index an answer orders by their expected rating b
 # words rank low costs an ask no read of its card
 LISTED = 192  # characters of a title or a summary a list says: what NIP-54's client, wikistr,
 # lists of a summary (ArticleListItem.svelte)
-COVER, HALF = postings.COVER, postings.HALF  # what an index's document holds of an ask's words
-K1, B = postings.K1, postings.B  # BM25's, one for the topics' index and the others
-FIELDS, COLUMNS = postings.FIELDS, postings.COLUMNS  # BM25F's columns as every index numbers them
+HALF, FIELDS = postings.HALF, postings.FIELDS  # of an ask's words; BM25F's columns
 MISSING = 10  # of the ask's words a topic lacks, those a card names, the first; missed counts all
 FOUND = 5  # listings an answer names at most, beside its topics, one a namespace (found)
 WHOLE = FOUND  # things holding every word of an ask, as many as a block of listings, above which
@@ -85,12 +82,17 @@ def listed(text):
     return text if len(text) <= LISTED else text[:LISTED] + "..."
 
 
+def heading(v):
+    """A topic's version's title (store.title) and summary as a list says them (listed): a
+    card's, a list line's, a page's."""
+    return {"title": listed(store.title(v)), "summary": listed(nostr.tag(v, "summary") or "")}
+
+
 def card(v, score=None):
     """A version as an answer or a list names it: its topic, title, summary and naddr link."""
     d = nostr.tag(v, "d") or ""
-    return {"topic": d, "title": listed(nostr.tag(v, "title") or d),
-            "summary": listed(nostr.tag(v, "summary") or ""),
-            "naddr": nostr.naddr(WIKI, v["pubkey"], d), "version": v["id"], "author": v["pubkey"],
+    return {"topic": d, **heading(v), "naddr": nostr.naddr(WIKI, v["pubkey"], d),
+            "version": v["id"], "author": v["pubkey"],
             **({} if score is None else {"score": score})}
 
 
@@ -99,9 +101,7 @@ def line(e):
     date; a topic's version its topic, title and summary, another event its content, each as a
     list says it (listed), and a review its rating (used.rated). thread, or a version's topic,
     reads it whole."""
-    d = nostr.tag(e, "d") or ""
-    said = ({"topic": d, "title": listed(nostr.tag(e, "title") or d),
-             "summary": listed(nostr.tag(e, "summary") or "")} if e["kind"] == WIKI
+    said = ({"topic": nostr.tag(e, "d") or "", **heading(e)} if e["kind"] == WIKI
             else {"content": listed(e["content"])})
     return {"id": e["id"], "kind": e["kind"], "author": e["pubkey"],
             "created_at": e["created_at"], **said,
@@ -152,11 +152,10 @@ def by(c, pubkey, site):
 def match(c, text):
     """The topics that answer an ask, at most RERANK, each its card with what weighs it
     (behind). By words alone, no model: the versions the topics show, each holding at least
-    COVER of the ask's words and HALF of them or one in what it says it is, scored by BM25F over
-    the topics' index, which holds those versions alone (db.py: a row for each that holds a
-    word, with its count; its length and the totals), with Lucene's IDF, which stays above zero
-    where FTS5's own bm25 sets a word in over half the topics to nearly nothing, so a small
-    knowledge base of related topics ranked by noise. Those
+    what fits the ask (postings.fits), scored by BM25F over the topics' index, which holds those
+    versions alone, read whole (postings.read: a row a topic and word), with Lucene's IDF, which
+    stays above zero where FTS5's own bm25 sets a word in over half the topics to nearly nothing,
+    so a small knowledge base of related topics ranked by noise. Those
     scoring at least RELEVANT of the best's are named, each card with the ask's words
     (store.words) whose stems its version lacks, as Google's results say "Missing:", so a miss
     reads as one: how many (missed), and the first MISSING of them in the ask's order
@@ -165,31 +164,26 @@ def match(c, text):
     merged score, a tie in the topics' own order, the order answering keeps among a tie of their
     verdicts: by their own index's alone, a word rare among the topics that every listing holds
     put a topic off the need first (production, 12-17)."""
-    if not (stem := store.stemmed(c, asked := store.words(text))):
+    asked, stem, said = stems(c, text)
+    if not said:
         return []
-    said = list(dict.fromkeys(stem.values()))
-    tf = {}  # a shown version's row -> term -> column -> count
-    for term, row, col, n in c.execute(
-            f"select term, doc, col, n from topic_terms where term in ({','.join('?' * len(said))})"
-            " order by term, doc, col", said):
-        tf.setdefault(row, {}).setdefault(term, {})[COLUMNS[col]] = n
-    if not tf:
-        return []
-    docs, total = totals(c)
-    mean = {col: total[col] / docs or 1 for col in FIELDS}
-    df = {t: sum(t in terms for terms in tf.values()) for t in said}
-    scored = [(bm25f(terms, length(c, row), docs, mean, df), row)
-              for row, terms in tf.items() if fits(terms, said)]
-    ranked = sorted(scored, key=lambda s: (-s[0], s[1]))  # a tie to the version kept first
-    best = ranked[0][0] if ranked else 0
-    named = [(s, row) for s, row in ranked[:RERANK] if s >= RELEVANT * best]
+    tf, held, docs, mean, df = postings.read(c, "topic", said, -1)
+    lengths = {r["doc"]: {col: r[col] for col in FIELDS} for r in c.execute(
+        "select doc, title, content from topic_docs where doc in (select value from json_each(?))",
+        (held,))}
+    ranked = postings.rank(tf, lengths, said, docs, mean, df)  # a tie to the version kept first
+    named = [(s, row) for s, row in ranked[:RERANK] if s >= RELEVANT * ranked[0][0]]
     every, all_df = merged(c, said)
     return sorted(({**judged(c, store.at(c, row), s), **lacking(asked, stem, tf[row]),
-                    "merged": bm25f(tf[row], length(c, row), every, mean, all_df)}
+                    "merged": postings.bm25f(tf[row], lengths[row], every, mean, all_df)}
                    for s, row in named), key=lambda t: -t["merged"])  # a tie as named
 
 
-fits, bm25f = postings.fits, postings.bm25f  # as every index scores (postings.py)
+def stems(c, text):
+    """(asked, stem, said) of an ask's text: its words (store.words), each one's stem
+    (store.stemmed), and its stems, each once, in the ask's order."""
+    stem = store.stemmed(c, asked := store.words(text))
+    return asked, stem, list(dict.fromkeys(stem.values()))
 
 
 def merged(c, said):
@@ -203,20 +197,17 @@ def merged(c, said):
     article, a listing's a line), its merged score, by which an answer's blocks are merged
     (runs) and its topics within theirs (match)."""
     terms = ",".join("?" * len(said))
-    df = dict.fromkeys(said, 0)
-    for sql in (f"select term, count(distinct doc) from topic_terms where term in ({terms})"
-                " group by term", *(f"select term, docs from {p}_df where term in ({terms})"
-                                    for p in ("listing", "review"))):
-        for t, n in c.execute(sql, said):
+    docs, df = 0, dict.fromkeys(said, 0)
+    for p in ("topic", "listing", "review"):
+        docs += c.execute(f"select docs from {p}_totals").fetchone()[0]
+        for t, n in c.execute(f"select term, docs from {p}_df where term in ({terms})", said):
             df[t] += n
-    docs = totals(c)[0] + sum(c.execute(f"select docs from {p}_totals").fetchone()[0]
-                              for p in ("listing", "review"))
     return docs, df
 
 
 def found(c, text):
     """The listed things that answer an ask, beside its topics (gather.py): those whose listings'
-    words match as a topic's do (fits, scored by bm25f over the listings' index, db.py), each
+    words match as a topic's do (postings.rank over the listings' index, db.py), each
     holding an id to review it by, at least RELEVANT of the best's score, the best of each
     namespace alone, as a search engine collapses a site's results (a bulk filler's thousands of
     near-same listings fill none), RERANK at most; each its source, name, title and description
@@ -227,9 +218,9 @@ def found(c, text):
     What is scored is read by champion lists (postings.read): each of the ask's words its share
     of CANDIDATES of its rows, best impact first, all of a rarer word's, then those listings' rows
     of the ask's words, so an ask reads as many rows whatever the registry's size."""
-    if not (stem := store.stemmed(c, asked := store.words(text))):
+    asked, stem, said = stems(c, text)
+    if not said:
         return []
-    said = list(dict.fromkeys(stem.values()))
     tf, held, docs, mean, df = postings.read(c, "listing", said, max(1, CANDIDATES // len(said)))
     listings = {r["doc"]: r for r in c.execute(
         "select doc, d.title as words_title, d.content as words_content, d.source, d.name,"
@@ -260,15 +251,15 @@ def found(c, text):
              **(lacks := lacking(asked, stem, tf[r["doc"]])),
              **({"maker": m[0]} if (m := makers.get(r["doc"])) and not lacks["missed"]
                 and own.get(m[1]) in said else {}),
-             "merged": bm25f(tf[r["doc"]], {col: r[f"words_{col}"] for col in FIELDS}, every,
-                             mean, all_df)}
+             "merged": postings.bm25f(tf[r["doc"]], {col: r[f"words_{col}"] for col in FIELDS},
+                                      every, mean, all_df)}
             for r in named]
 
 
 def by_reviews(c, text, topics=(), listed=()):
     """The things that answer an ask by their reviews' words, beside its topics and its listed
     things (found), where a thing's own words and its topic's miss: the reviews' index's
-    documents (anchors.py, db.py) that fit the ask (fits), scored by bm25f as the listings are
+    documents (anchors.py, db.py) that fit the ask, scored as the listings are
     (postings.read, by champion lists: each word its share of CANDIDATES rows, best impact first,
     so an ask reads as many rows whatever the number of reviews), the best review of each root
     alone, as found keeps the best of each namespace, at least RELEVANT of the best's score,
@@ -279,9 +270,9 @@ def by_reviews(c, text, topics=(), listed=()):
     id or topic name to review it by (id, topic), its verdicts as published, as an answer says
     them (verdicts, told), and the review found: its id, rating, its reviewer's weight (rank)
     and its words as a list says them (listed)."""
-    if not (stem := store.stemmed(c, asked := store.words(text))):
+    asked, stem, said = stems(c, text)
+    if not said:
         return []
-    said = list(dict.fromkeys(stem.values()))
     tf, held, docs, mean, df = postings.read(c, "review", said, max(1, CANDIDATES // len(said)))
     reviews = {r["doc"]: r for r in c.execute(
         "select doc, id, root, title, content from review_docs where doc in (select value from"
@@ -298,7 +289,7 @@ def by_reviews(c, text, topics=(), listed=()):
     best, roots, out = None, set(), []
     for score, d in ranked:
         at = (r := reviews[d])["root"]
-        if (at.split(":", 2)[2] if at.startswith(f"{WIKI}:") else at) in named or at in roots:
+        if (topic_of(at) or at) in named or at in roots:
             continue
         best = best or score
         if len(out) == RERANK or score < RELEVANT * best:
@@ -307,8 +298,8 @@ def by_reviews(c, text, topics=(), listed=()):
         out.append(r)
     every, all_df = merged(c, said) if out else (0, {})
     return [{**thing_by(c, r), **lacking(asked, stem, tf[r["doc"]]),
-             "merged": bm25f(tf[r["doc"]], {col: r[col] for col in FIELDS}, every, mean,
-                             all_df)} for r in out]
+             "merged": postings.bm25f(tf[r["doc"]], {col: r[col] for col in FIELDS}, every,
+                                      mean, all_df)} for r in out]
 
 
 def lacking(asked, stem, terms):
@@ -335,7 +326,7 @@ def answering(c, text):
     reviewed for DNS led a GPU job's ask over the GPU host reviewed for one; cut by words
     before it was reranked, the relay its index found sixth, rated 1, was left out for its
     first, rated 0 (production, 12-19)."""
-    said = set(store.stemmed(c, asked).values()) if (asked := store.words(text)) else set()
+    said = set(stems(c, text)[2])
 
     def best(b):
         return sorted(({**t, "expected": expected(fitting(c, said, t))} for t in b),
@@ -378,7 +369,7 @@ def ranked(t):
     expected rating (expected; 1/2 on a card without one), then whether its maker is the name
     asked (found's maker: asked "tavily", Tavily's own listing came third by words, under an
     unofficial one, 12-20), then its merged score (merged)."""
-    return t.get("expected", PRIOR[0] / PRIOR[1]), "maker" in t, t.get("merged", 0)
+    return t.get("expected", expected(())), "maker" in t, t.get("merged", 0)
 
 
 def runs(*blocks):
@@ -433,24 +424,28 @@ def thing_by(c, r):
     e = store.get(c, r["id"])
     review = {"id": e["id"], "rating": used.rated(e), "weight": anchors.rank(c, e["pubkey"]),
               "content": listed(e["content"])}
-    at = r["root"]
-    if at.startswith(f"{WIKI}:"):
-        d = at.split(":", 2)[2]
+    if d := topic_of(at := r["root"]):
         shown = store.get(c, store.shown(c, d))
-        return {"kind": "topic", "topic": d, "title": listed(nostr.tag(shown, "title") or d)
-                if shown else d, "verdicts": [told(c, v) for v in verdicts(c, shown)] if shown
-                else [], "review": review}
-    title = titled(c, at)
-    return {"kind": "thing", "id": at, "title": title and listed(title["title"]),
+        return {"kind": "topic", "topic": d, "title": heading(shown)["title"] if shown else d,
+                "verdicts": [told(c, v) for v in verdicts(c, shown)] if shown else [],
+                "review": review}
+    return {"kind": "thing", "id": at, "title": (titled(c, at) or {}).get("title"),
             "verdicts": [told(c, v)] if (v := weight.shown(c, weight.THING, at)) else [],
             "review": review}
 
 
+def topic_of(at):
+    """The topic a review's root names by its address (NIP-22's A, 30818:<pubkey>:<d>), None
+    where the root is a thing's id (its I)."""
+    return at.split(":", 2)[2] if at.startswith(f"{WIKI}:") else None
+
+
 def titled(c, at):
-    """The title and description of a thing by its NIP-73 id, as the first listing naming it
-    with a title says them; None where none does."""
-    return c.execute("select s.title, s.description from listed l join listings s using (source,"
-                     " name) where l.id = ? and s.title is not null limit 1", (at,)).fetchone()
+    """A thing's title and summary by its NIP-73 id, as a topic's are said (heading): the first
+    listing naming it with a title, its title and description; None where none does."""
+    row = c.execute("select s.title, s.description from listed l join listings s using (source,"
+                    " name) where l.id = ? and s.title is not null limit 1", (at,)).fetchone()
+    return row and {"title": listed(row["title"]), "summary": listed(row["description"] or "")}
 
 
 def reviewed(c, source, name):
@@ -459,19 +454,6 @@ def reviewed(c, source, name):
         "select count(distinct e.id) from tags t join events e on e.id = t.event where t.name ="
         " 'I' and t.value in (select id from listed where source = ? and name = ?) and"
         f" +e.kind = {COMMENT} and e.hidden_by is null", (source, name)).fetchone()[0]
-
-
-def length(c, row):
-    """The words in each column of a version, by its row, as the topics' index keeps them."""
-    return dict(c.execute("select title, content from topic_lengths where doc = ?",
-                          (row,)).fetchone())
-
-
-def totals(c):
-    """(the versions the topics' index holds, one for each topic that shows one, the words in
-    each column of them all)."""
-    docs, *words = c.execute("select docs, title, content from topic_totals").fetchone()
-    return docs, dict(zip(FIELDS, words))
 
 
 def answer_text(topics, listed=(), reviewed=()):
@@ -693,9 +675,7 @@ def topic(c, name, cursor="", most=math.inf):
     shares = store.backed(c, d)
     return {"topic": d, "shown": {**line, "event": now},
             "versions": [{"id": v["id"], "author": pubkey, "created_at": v["created_at"],
-                          "title": listed(nostr.tag(head, "title") or d),
-                          "summary": listed(nostr.tag(head, "summary") or ""),
-                          "current": bool(v["current"]),
+                          **heading(head), "current": bool(v["current"]),
                           "plus": ledger.as_vouch(v["plus"]), "shares": shares.get(v["id"], 0),
                           "fork": nostr.marked(head, "fork"),
                           "defer": nostr.marked(head, "defer"), **by(c, pubkey, site)}
