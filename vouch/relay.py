@@ -232,8 +232,9 @@ class Relay:
         self.lock = threading.Lock()  # one write at a time: a version's supersession is atomic
         self.ends = (None, None)  # the ledgers at the ends of the last day fixed, which each is
         # carried on from, and the day before (carried)
-        self.checks = Worker(self._check if check else None, nip05.unchecked)  # each domain a
-        # profile names asked, when the relay was given check
+        self.checks = Worker(self._check if check else None, lambda c: isinstance(
+            nip05.due(c, time.time()), tuple))  # each domain a profile names asked, when the
+        # relay was given check
         self.proofs = Worker(self._prove if rpcs is not None else None, lambda c: isinstance(
             used.due(c, time.time(), list(self.chains())), dict))  # each use report's payment
         # proved, when it was given rpcs

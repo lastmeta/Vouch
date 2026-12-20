@@ -12,7 +12,6 @@ reads it, its reads bounded as nip05's are."""
 import http.client
 import json
 import re
-import threading
 from urllib.parse import urlsplit
 
 from coincurve import PublicKey
@@ -255,22 +254,15 @@ def rpc(url, method, *params, timeout=TIMEOUT):
     try:
         asked = how(at.hostname, at.port, timeout=timeout)
         asked.connect()
-        late = threading.Timer(timeout, nip05.cut, (asked.sock,))
-        late.start()
-        try:
-            asked.request("POST", at.path or "/", json.dumps({
-                "jsonrpc": "2.0", "id": 1, "method": method, "params": list(params)}),
-                {"Content-Type": "application/json", "User-Agent": "Vouch (proof)"})
-            answer = asked.getresponse()
-            if answer.status != 200:
-                raise OSError(f"{method}: HTTP {answer.status}")
-            if len(body := answer.read(MOST + 1)) > MOST:
-                raise ValueError(f"{method}: an answer of over {MOST} bytes")
-        finally:
-            late.cancel()
-            asked.close()
+        status, body = nip05.answered(asked, timeout, MOST, "POST", at.path or "/", json.dumps({
+            "jsonrpc": "2.0", "id": 1, "method": method, "params": list(params)}),
+            {"Content-Type": "application/json", "User-Agent": "Vouch (proof)"})
     except http.client.HTTPException as e:
         raise OSError(f"{method}: {e}")
+    if status != 200:
+        raise OSError(f"{method}: HTTP {status}")
+    if body is None:
+        raise ValueError(f"{method}: an answer of over {MOST} bytes")
     out = json.loads(body)
     if not isinstance(out, dict):
         raise ValueError(f"{method}: not a JSON-RPC answer")

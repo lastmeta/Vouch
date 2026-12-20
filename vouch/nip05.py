@@ -85,11 +85,6 @@ def reclaim(c):
         claim(c, pubkey)
 
 
-def unchecked(c):
-    """Whether a domain named waits to be asked for the first time since."""
-    return bool(c.execute("select 1 from nip05 where checked is null limit 1").fetchone())
-
-
 def due(c, now):
     """(the identity due a check longest, its domain), those never checked first; or the
     seconds till one is, None when no domain is named."""
@@ -130,7 +125,7 @@ def domain(c, pubkey):
 class Pinned(http.client.HTTPSConnection):
     """https to a domain at an address already checked, so a second lookup of its name cannot
     send the request elsewhere (DNS rebinding); its certificate checked for the domain."""
-    def __init__(self, domain, address, port, context, timeout=TIMEOUT):
+    def __init__(self, domain, address, port, context, timeout):
         super().__init__(domain, port, timeout=timeout, context=context)
         self.address = address
 
@@ -172,23 +167,35 @@ def get(domain, path, port=PORT, context=None, outside=True, most=MOST,
                 asked.close()
         else:
             return None
-        sock = asked.sock  # what the answer reads, which the connection lets go of at its
-        # Connection: close
-        late = threading.Timer(TIMEOUT, cut, (sock,))
-        late.start()
-        try:
-            asked.request("GET", path, headers={"Accept": "application/json",
-                                                "User-Agent": agent})
-            answer = asked.getresponse()
-            if answer.status != 200 or len(body := answer.read(most + 1)) > most:
-                return None
-        finally:
-            late.cancel()
-            asked.close()
-            sock.close()
+        status, body = answered(asked, TIMEOUT, most, "GET", path, None, {
+            "Accept": "application/json", "User-Agent": agent})
     except (OSError, http.client.HTTPException, ValueError):
         return None
-    return body
+    return body if status == 200 else None
+
+
+def answered(asked, timeout, most, *request):
+    """(status, body) of a request (http.client's request's arguments) on a connection made,
+    answered whole within timeout, its connection cut then however it trickles; body None past
+    most bytes. The connection is closed after."""
+    late = threading.Timer(timeout, cut, (asked.sock,))  # the answer reads it even once the
+    # connection lets go of it, at its Connection: close
+    late.start()
+    try:
+        asked.request(*request)
+        got = asked.getresponse()
+        return got.status, None if len(body := got.read(most + 1)) > most else body
+    finally:
+        late.cancel()
+        asked.close()
+
+
+def cut(sock):
+    """A connection ended where its answer is late: a read waiting on it returns at once."""
+    try:
+        sock.shutdown(socket.SHUT_RDWR)
+    except OSError:
+        pass
 
 
 def json_object(text):
@@ -201,21 +208,8 @@ def json_object(text):
     return said if isinstance(said, dict) else None
 
 
-def names(domain, **how):
-    """What a domain's /.well-known/nostr.json says of its root, _, as NIP-05's client asks it
-    (get, how its own): its names object; None for any other answer or none."""
-    return (json_object(get(domain, "/.well-known/nostr.json?name=_", **how)) or {}).get("names")
-
-
-def cut(sock):
-    """A connection ended where its answer is late: a read waiting on it returns at once."""
-    try:
-        sock.shutdown(socket.SHUT_RDWR)
-    except OSError:
-        pass
-
-
 def check(domain, pubkey, **how):
-    """Whether a domain's root identifier is the identity's key (names, how its own)."""
-    found = names(domain, **how)
-    return isinstance(found, dict) and found.get("_") == pubkey
+    """Whether a domain's /.well-known/nostr.json names the identity's key as its root, _, as
+    NIP-05's client asks it (get, how its own)."""
+    names = (json_object(get(domain, "/.well-known/nostr.json?name=_", **how)) or {}).get("names")
+    return isinstance(names, dict) and names.get("_") == pubkey
