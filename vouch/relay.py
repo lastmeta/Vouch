@@ -244,7 +244,7 @@ class Relay:
 
     def onchain(self):
         """The ledger's params and chain: the contract's, read up to date, or test VOUCH's."""
-        return self.chain.read(self.path) if self.chain else (ledger.PARAMS, None)
+        return ledger.PARAMS, self.chain.read(self.path) if self.chain else None
 
     def carried(self, on, c=None):
         """What each ledger the relay computes goes on from (ledger.compute's since): the

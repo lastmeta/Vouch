@@ -201,18 +201,18 @@ def test_deposits_are_read_from_the_start_block_in_windows_and_kept_so_a_read_ta
     monkeypatch.setattr(chain, "rpc", spy)
 
     reader = chain.Reader(url, contract, start, confirmations=1, window=3, fresh_s=0)
-    assert [d.identity for d in reader.read(path)[1].deposits] == [ann.pubkey]
+    assert [d.identity for d in reader.read(path).deposits] == [ann.pubkey]
     assert ranges == [(start, start + 2), (start + 3, start + 5)]
     rpc(url, "anvil_mine", hex(1))
-    assert [d.identity for d in reader.read(path)[1].deposits] == [ann.pubkey, bob.pubkey]
+    assert [d.identity for d in reader.read(path).deposits] == [ann.pubkey, bob.pubkey]
     assert ranges[2:] == [(start + 6, start + 6)]
 
     restarted = chain.Reader(url, contract, start, confirmations=1, window=3, fresh_s=60)
-    _, on = restarted.read(path)  # from the store: no block read twice
-    assert ranges[3:] == [] and on == reader.read(path)[1]
+    on = restarted.read(path)  # from the store: no block read twice
+    assert ranges[3:] == [] and on == reader.read(path)
     put(url, depositor, contract, carl, 3)
     rpc(url, "anvil_mine", hex(1))
-    assert restarted.read(path)[1] == on and ranges[3:] == []  # within fresh_s: none read
+    assert restarted.read(path) == on and ranges[3:] == []  # within fresh_s: none read
 
 
 def test_the_relay_reading_a_contract_refuses_a_grant_and_takes_a_withdraw_within_a_deposit(
@@ -266,8 +266,7 @@ def test_the_ledger_on_the_chain_credits_deposits_publishes_its_root_and_pays_cl
     for who, n, t in ((ann, 120, T + 2000), (bob, 5, T + 2001)):
         at(url, t)
         put(url, depositor, contract, who, n * UNIT)
-    params, on = chain.Reader(url, contract, confirmations=0).read(store(tmp_path))
-    assert params == ledger.PARAMS
+    on = chain.Reader(url, contract, confirmations=0).read(store(tmp_path))
     assert (on.id, on.contract) == (31337, contract.lower()) and on.deposits == (
         ledger.Deposit(ann.pubkey, 120 * UNIT, T + 2000),
         ledger.Deposit(bob.pubkey, 5 * UNIT, T + 2001))
@@ -279,7 +278,7 @@ def test_the_ledger_on_the_chain_credits_deposits_publishes_its_root_and_pays_cl
               ann.sign(WITHDRAW, "", ledger.withdrawing(on.id, address(ann), 10 * UNIT), D1 + 70),
               bob.sign(WITHDRAW, "", ledger.withdrawing(on.id, address(bob), 100 * UNIT),
                        D1 + ledger.PAID_S)]  # bob's, of his pay: once he is paid
-    led = ledger.state(stored(events, [(ask, v)]), VOUCH.pubkey, D1 + 3600, params, on)
+    led = ledger.state(stored(events, [(ask, v)]), VOUCH.pubkey, D1 + 3600, chain=on)
     assert not led.refused and (led.minted, led.burned) == (5 * UNIT, 10 * UNIT)  # top-up, fee
     at(url, D1 + 7200)
     assert chain.publish(url, contract, key(VOUCH), led)
@@ -305,7 +304,7 @@ def test_a_buy_with_an_identity_is_read_as_a_deposit_for_it(anvil, tmp_path, ann
     contract = deploy(url, buyer, publisher=address(VOUCH))
     start = head(url)
     buy(url, buyer, contract, 25, bytes.fromhex(ann.pubkey))  # $25 buys 500 VOUCH, to ann's bank
-    _, on = chain.Reader(url, contract, start, confirmations=0).read(store(tmp_path))
+    on = chain.Reader(url, contract, start, confirmations=0).read(store(tmp_path))
     assert [(d.identity, d.n) for d in on.deposits] == [(ann.pubkey, 500 * UNIT)]
     assert balance(url, contract, address(buyer)) == 0
     assert balance(url, contract, contract) == 500 * UNIT
@@ -339,7 +338,7 @@ def test_buys_and_sales_are_read_in_the_deposits_windows_and_kept_a_store_before
 
     def made(block):
         return int(rpc(url, "eth_getBlockByNumber", hex(block), False)["timestamp"], 16)
-    _, on = chain.Reader(url, contract, start, confirmations=0, window=3, fresh_s=0).read(path)
+    on = chain.Reader(url, contract, start, confirmations=0, window=3, fresh_s=0).read(path)
     assert ranges == [(start, start + 2), (start + 3, start + 5), (start + 6, start + 7)]
     who = address(buyer).lower()
     assert [row[1:6] for row in kept()] == [(1, who, ann.pubkey, 25 * 10**6, 500 * UNIT),
@@ -352,7 +351,7 @@ def test_buys_and_sales_are_read_in_the_deposits_windows_and_kept_a_store_before
     with db.connect(path) as c:  # a store from before trades were kept
         c.execute("drop table trades")
     db.init(path)
-    _, again = chain.Reader(url, contract, start, confirmations=0, window=3, fresh_s=0).read(path)
+    again = chain.Reader(url, contract, start, confirmations=0, window=3, fresh_s=0).read(path)
     assert ranges[3:] == ranges[:3] and kept() == trades and again == on
     with db.connect(path) as c:
         assert c.execute("select count(*) from deposits").fetchone()[0] == 1
@@ -372,11 +371,11 @@ def test_two_readers_of_one_store_each_read_every_deposit_once(anvil, tmp_path, 
     start = head(url)
     put(url, depositor, contract, ann, 1)
     relays = chain.Reader(url, contract, start, confirmations=0, fresh_s=0)
-    assert [d.identity for d in relays.read(path)[1].deposits] == [ann.pubkey]
+    assert [d.identity for d in relays.read(path).deposits] == [ann.pubkey]
     put(url, depositor, contract, bob, 2)
     publishers = chain.Reader(url, contract, start, confirmations=0, fresh_s=0)
-    assert [d.identity for d in publishers.read(path)[1].deposits] == [ann.pubkey, bob.pubkey]
-    assert relays.read(path)[1] == publishers.read(path)[1]  # bob's block read again, no clash
+    assert [d.identity for d in publishers.read(path).deposits] == [ann.pubkey, bob.pubkey]
+    assert relays.read(path) == publishers.read(path)  # bob's block read again, no clash
     with db.connect(path) as c:
         assert c.execute("select count(*) from deposits").fetchone()[0] == 2
         assert c.execute("select block from chain_read").fetchone()[0] == head(url)
@@ -413,7 +412,7 @@ def test_a_reader_whose_first_store_read_failed_reads_it_again_on_the_next(tmp_p
     reader = chain.Reader("http://unused", contract, fresh_s=0)
     with pytest.raises(sqlite3.OperationalError):
         reader.read(path)
-    assert reader.read(path)[1] == ledger.Chain(chain.LOCAL, contract, ())
+    assert reader.read(path) == ledger.Chain(chain.LOCAL, contract, ())
     assert reader.read_to == 3
 
 def reply(who, ask, text, t):
@@ -463,9 +462,9 @@ def test_a_days_publish_posts_the_ledger_at_the_end_of_the_last_day_15_minutes_g
     at(url, end + 1)  # a block past E: every deposit up to E read
     chain.rpc(url, "anvil_mine", hex(1))
     assert chain.publish_day(reader, path, key(VOUCH), now)
-    params, on = reader.read(path)
+    on = reader.read(path)
     with db.connect(path) as c:
-        led = ledger.state(c, VOUCH.pubkey, end, params, on)
+        led = ledger.state(c, VOUCH.pubkey, end, chain=on)
     assert not led.refused and dict(led.owed) == {address(bob).lower(): 100 * UNIT,
                                                   address(ann).lower(): 10 * UNIT}
     assert (led.minted, led.burned) == (5 * UNIT, 10 * UNIT)
@@ -474,7 +473,7 @@ def test_a_days_publish_posts_the_ledger_at_the_end_of_the_last_day_15_minutes_g
     with db.connect(path) as c:  # a day on, bob's withdraw after E not yet published
         assert store_.accept(c, bob.sign(WITHDRAW, "", ledger.withdrawing(
             31337, address(bob), 5 * UNIT), end + 100))[0]
-        before, later = (ledger.state(c, VOUCH.pubkey, until, params, on)
+        before, later = (ledger.state(c, VOUCH.pubkey, until, chain=on)
                          for until in (end - DAY, end + DAY))
     assert later.owed != led.owed != before.owed
     for held in ((led, before), (later, led)):  # found from the root
@@ -493,9 +492,9 @@ def test_an_owed_call_answers_from_the_ledgers_the_relay_holds_and_computes_none
     at(url, end + 1)
     chain.rpc(url, "anvil_mine", hex(1))
     reader = chain.Reader(url, contract, start, confirmations=0, fresh_s=0)
-    params, on = reader.read(path)
+    on = reader.read(path)
     with db.connect(path) as c:
-        before, last = (ledger.state(c, VOUCH.pubkey, until, params, on)
+        before, last = (ledger.state(c, VOUCH.pubkey, until, chain=on)
                         for until in (end - DAY, end))
     vouch = Served(path, reader)
     computed, compute = [], ledger.compute
@@ -565,10 +564,10 @@ def test_the_check_names_a_root_on_chain_that_is_not_the_last_days_ledger(histor
     at(url, end + 1)
     chain.rpc(url, "anvil_mine", hex(1))
     reader = chain.Reader(url, contract, start, confirmations=0, fresh_s=0)
-    params, on = reader.read(path)
+    on = reader.read(path)
     with db.connect(path) as c:  # the ledger at the end of the day before E's
         assert chain.publish(url, contract, key(VOUCH), ledger.state(c, VOUCH.pubkey, end - DAY,
-                                                                     params, on))
+                                                                     chain=on))
     vouch = Served(path, reader)
     monkeypatch.setenv("VOUCH_PORT", str(vouch.port))
     try:

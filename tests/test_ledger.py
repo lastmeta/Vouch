@@ -694,7 +694,7 @@ def test_the_relay_carries_each_ledger_on_from_the_last_day_fixed(
         path, on, mine, had = tmp_path / f"{chain and chain.id}.db", [chain], list(money), [None]
         c = stored(kept, served, path)
         c.commit(), c.close()
-        reader = chain and types.SimpleNamespace(read=lambda path: (PARAMS, on[0]))
+        reader = chain and types.SimpleNamespace(read=lambda path: on[0])
         del read[:]
         r = relay.Relay(path, VOUCH.secret, reader)
         assert counted() == due(every=True) == after(-1)  # the start's one ledger

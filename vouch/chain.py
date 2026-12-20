@@ -1,9 +1,8 @@
 """Vouch.sol on its chain (ECONOMICS.md, "VOUCH") over Ethereum's JSON-RPC: what the ledger reads of
-it (its supply, first day and Deposited logs, and its Bought and Sold for prime's page, kept in
-the store as read), the root of what each
-address is owed in all, the ledger's totals and root published by Vouch's key each day, and the
-ledger a root is of found again, for a claim's proof. eth-abi encodes and eth-account signs, as
-Satori's publisher builds its calldata by hand, so no web3."""
+it (its Deposited logs, and its Bought and Sold for prime's page, kept in the store as read), the
+root of what each address is owed in all, the ledger's totals and root published by Vouch's key
+each day, and the ledger a root is of found again, for a claim's proof. eth-abi encodes and
+eth-account signs, as Satori's publisher builds its calldata by hand, so no web3."""
 import json
 import os
 import sqlite3
@@ -48,11 +47,10 @@ def rpc(url, method, *params):
     return out["result"]
 
 
-def rpcs(env=None):
+def rpcs():
     """Each chain's RPC by its id, as a use report's transaction is proved on it (used.py):
     RPC's, overridden by the environment's VOUCH_RPC_<chain id>."""
-    env = os.environ if env is None else env
-    return {**RPC, **{int(k[len("VOUCH_RPC_"):]): v.strip() for k, v in env.items()
+    return {**RPC, **{int(k[len("VOUCH_RPC_"):]): v.strip() for k, v in os.environ.items()
                       if k.startswith("VOUCH_RPC_") and k[len("VOUCH_RPC_"):].isdigit()
                       and v.strip()}}
 
@@ -116,13 +114,13 @@ def emitted(url, tx, topic):
 
 
 class Reader:
-    """Vouch.sol as the ledger takes it, read as its chain grows: PARAMS, its chain's id and
-    address, read once, and every deposit so far.
+    """Vouch.sol as the ledger takes it, read as its chain grows: its chain's id, read once, and
+    every deposit so far.
     Its Deposited logs, and its Bought and Sold, which prime's page lists, are read from start, the
-    block it was deployed in, to CONFIRMATIONS behind the head (none on LOCAL), LOG_WINDOW blocks a
-    call, each window kept in the store (deposits, trades, chain_read), so a read, a restart's
-    too, takes new blocks only; a read within fresh_s of the last takes none. A read that fails leaves what was read: a deposit not read yet only refuses a
-    spend till it is."""
+    block it was deployed in, to depth(its chain) behind the head, LOG_WINDOW blocks a call, each
+    window kept in the store (deposits, trades, chain_read), so a read, a restart's too, takes new
+    blocks only; a read within fresh_s of the last takes none. A read that fails leaves what was
+    read: a deposit not read yet only refuses a spend till it is."""
 
     def __init__(self, url, contract, start=0, confirmations=None, window=LOG_WINDOW,
                  fresh_s=FRESH_S):
@@ -134,14 +132,12 @@ class Reader:
         self.lock = threading.Lock()
 
     def read(self, path):
-        """(params, ledger.Chain) for the ledger, the deposits of the store at path brought up to
-        date first."""
+        """The ledger.Chain, the deposits of the store at path brought up to date first."""
         with self.lock:
             if self.id is None:  # kept once the store is read, so a read that fails is again
                 id = int(rpc(self.url, "eth_chainId"), 16)
                 if self.confirmations is None:
-                    self.confirmations = 0 if id == LOCAL else CONFIRMATIONS
-                self.params = ledger.PARAMS
+                    self.confirmations = depth(id)
                 self._kept(path)
                 self.id = id
             if time.monotonic() - self.read_at >= self.fresh_s:
@@ -152,7 +148,7 @@ class Reader:
                     # what was read stands
                     print(f"vouch.chain: reading {self.contract}'s deposits: {e}", file=sys.stderr,
                           flush=True)
-            return self.params, ledger.Chain(self.id, self.contract, self.deposits)
+            return ledger.Chain(self.id, self.contract, self.deposits)
 
     def _kept(self, path):
         """The block the store says is read to, then its deposits to that block alone: one
@@ -276,12 +272,12 @@ def publish_day(reader, path, key, now=None):
     holds it already. Refused while the chain is read to before that end: a deposit not yet read
     would leave the ledger short, and a total the contract then holds might have to fall."""
     until = ledger.day_end(time.time() if now is None else now)
-    params, on = reader.read(path)
+    on = reader.read(path)
     if (reached := reader.reached()) <= until:
         raise RuntimeError(f"{reader.contract}'s deposits are read to {reached}, not past the"
                            f" ledger's end {until}: not published")
     with db.connect(path) as c:
-        led = ledger.state(c, nostr.pubkey(key), until, params, on)
+        led = ledger.state(c, nostr.pubkey(key), until, chain=on)
     return publish(reader.url, reader.contract, key, led)
 
 
