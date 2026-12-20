@@ -293,7 +293,7 @@ def test_a_weighed_keys_erc8004_rating_counts_in_a_things_verdict_where_it_has_n
                       topic=None)[0]
     assert store.accept(c, own)[0]  # ann's review counts in place of her rating there
     assert weight.verdicts(c, t)[weight.THING] == {
-        MCP: [["d", MCP], ["k", "web"], ["rank", "85"], ["comment_cnt", "1"]]}
+        MCP: [["d", MCP], ["k", "web"], ["rank", "85"], ["comment_cnt", "1"], ["e", own["id"]]]}
 
 
 def test_a_things_page_a_topics_read_and_an_asks_answer_say_its_erc8004_ratings(

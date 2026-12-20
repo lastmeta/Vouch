@@ -133,15 +133,16 @@ its own assertion.
   (`used.addresses`, `weight.chained`; any other address weighs nothing), the ratings averaged by
   those keys' weight, as NIP-85's assertion of a NIP-73 id
   by the same key in the same run (kind `30385`, `d` the id, `k` its kind, `rank` 0 to 100,
-  `comment_cnt` its comments in view): no `rank` till a weighed key rates it, and one whose
+  `comment_cnt` its comments in view, an `e` naming each review the rank averages, so one written
+  again is a verdict changed): no `rank` till a weighed key rates it, and one whose
   comments are all hidden said to have none. A review on a topic's version counts for each thing
   its address's current version names by `i` (`topic write --thing`), a payee's address naming
   none; a topic naming none has its own verdict by its address, NIP-85's assertion of an
-  addressable event (kind `30384`, `d` the address, `rank`, `comment_cnt`). Read by a `REQ` for
+  addressable event (kind `30384`, `d` the address, `rank`, `comment_cnt`, `e`). Read by a `REQ` for
   kinds `30385` and `30384` by that key, and said as published by a thing's page (`verdict`), a
   topic's read and page and an ask's answer (`verdicts`: each thing's its shown version names,
-  else its own; Asking), with the reviews its rank rests on, each weighed key's newest rated one
-  dated by then, those keys' reviews alone read whole, and each weighed key's ERC-8004 rating it
+  else its own; Asking), with the reviews its rank rests on, those its `e` tags name, and each
+  weighed key's ERC-8004 rating it
   averages (`weight.shown`); and with a thing's ERC-8004 ratings, said even where no verdict is
   published: how many, by how many addresses, how many of those a weighed key's, and their plain
   mean (`weight.chain_ratings`), so the farmed mean stands beside what Vouch weighs.

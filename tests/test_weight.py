@@ -56,8 +56,8 @@ def test_a_key_weighs_what_seeded_keys_running_its_reviews_again_held(c, ann, bo
 def test_a_things_verdict_is_its_ratings_averaged_by_their_reviewers_weight(c, ann, bob, carl,
                                                                             dave):
     """A thing's verdict, NIP-85's assertion of a NIP-73 id: k its kind, rank 0 to 100, each
-    key's newest rated review of it (one run again too) averaged by that key's weight, and
-    comment_cnt the comments on it in view. A key no seed reaches weighs nothing, so a thing
+    key's newest rated review of it (one run again too) averaged by that key's weight, an e tag
+    naming each, and comment_cnt the comments on it in view. A key no seed reaches weighs nothing, so a thing
     only such keys rated has no rank yet; a hidden comment counts for nothing."""
     left, right, now = {"id": "pkg:npm/left-pad"}, {"id": "pkg:npm/right-pad"}, int(time.time())
     first = review(bob, left, "0.9", at=now - 100)
@@ -77,7 +77,8 @@ def test_a_things_verdict_is_its_ratings_averaged_by_their_reviewers_weight(c, a
     rank = round(100 * (0.8 * a + 0.2 * b) / (a + b))
     assert 20 < rank < 80
     assert weight.verdicts(c, t) == {weight.THING: {
-        left["id"]: [["d", left["id"]], ["k", "pkg"], ["rank", str(rank)], ["comment_cnt", "5"]],
+        left["id"]: [["d", left["id"]], ["k", "pkg"], ["rank", str(rank)], ["comment_cnt", "5"],
+                     *(["e", i] for i in sorted([events[2]["id"], events[3]["id"]]))],
         right["id"]: [["d", right["id"]], ["k", "pkg"], ["comment_cnt", "1"]]}, weight.TOPIC: {}}
 
 
@@ -104,14 +105,16 @@ def test_a_review_on_a_topic_counts_for_the_thing_it_names_else_for_the_topic_by
     t = weight.weights(c)
     a, b = t[ann.pubkey], t[bob.pubkey]
     rank = str(round(100 * (0.8 * a + 0.9 * b) / (a + b)))
+    held = [["e", i] for i in sorted([first["id"], events[4]["id"]])]
     at = nostr.address(fred)
     assert weight.verdicts(c, t) == {
-        weight.THING: {left: [["d", left], ["k", "pkg"], ["rank", rank], ["comment_cnt", "3"]]},
-        weight.TOPIC: {at: [["d", at], ["rank", "100"], ["comment_cnt", "2"]]}}
+        weight.THING: {left: [["d", left], ["k", "pkg"], ["rank", rank], ["comment_cnt", "3"], *held]},
+        weight.TOPIC: {at: [["d", at], ["rank", "100"], ["comment_cnt", "2"],
+                            ["e", events[-1]["id"]]]}}
     again = ann.topic("left-pad", "Pads a string.", at=now + 5)  # names the thing no more
     assert store.accept(c, again)[0]
     assert weight.verdicts(c, t)[weight.TOPIC][nostr.address(pad)] == [
-        ["d", nostr.address(pad)], ["rank", rank], ["comment_cnt", "2"]]
+        ["d", nostr.address(pad)], ["rank", rank], ["comment_cnt", "2"], *held]
 
 
 def test_the_weights_and_verdicts_are_published_as_nip85_assertions_each_kept_only_when_changed(
@@ -138,7 +141,7 @@ def test_the_weights_and_verdicts_are_published_as_nip85_assertions_each_kept_on
     assert weight.publish(c, by.secret, now + 10) == (2, 1, 4)
     assert published(30382) == {k: [["d", k], ["rank", str(r)]] for k, r in ranks.items()}
     assert published(30385) == weight.verdicts(c, t)[weight.THING]
-    assert len(published(30385)[left["id"]]) == 4
+    assert len(published(30385)[left["id"]]) == 6  # two reviews, an e tag each
     said = store.current(c, 0, by.pubkey)
     assert json.loads(said["content"]) == weight.PROFILE
     assert all(k in said["content"] for k in ("30382", "30384", "30385"))
@@ -168,13 +171,13 @@ def test_the_weights_and_verdicts_are_published_as_nip85_assertions_each_kept_on
     assert json.loads(store.current(c, 0, by.pubkey)["content"])["about"] == "computed otherwise"
 
 
-def test_a_verdict_is_kept_again_when_a_review_it_rests_on_is_newer_than_it(c, ann, bob,
-                                                                           monkeypatch):
+def test_a_review_written_again_with_the_same_rating_is_a_verdict_changed(c, ann, bob,
+                                                                         monkeypatch):
     """vouch 12-20: Vouch's web search reviews written again, their result first, the old taken
-    back (NIP-09), left each verdict's rank and comment count as they were, so weigh kept none
-    again, and each, dated before the review it now rests on, said "0 weighed reviews" and lost
-    its lead on its need. A verdict is kept again when a review its rank averages is newer than
-    it, its tags the same: what it rests on changed."""
+    back (NIP-09), left each verdict's rank and comment count as they were; a verdict said only
+    those, so weigh kept none again and each still rested on a review now hidden, "0 weighed
+    reviews". A verdict names the reviews it averages (its e tags), so one written again changes
+    it, and a reader reads them there."""
     left, now, by = "pkg:npm/left-pad", int(time.time()) - 100, Who("weight")
     monkeypatch.setattr(weight, "KEY", by.pubkey)
     first = review(bob, {"id": left}, "0.9", at=now)
@@ -189,11 +192,12 @@ def test_a_verdict_is_kept_again_when_a_review_it_rests_on_is_newer_than_it(c, a
     for e in (again, ann.sign(5, "", [["e", mine["id"]], ["k", "1111"]], now + 12)):
         assert store.accept(c, e)[0], e
     assert weight.publish(c, by.secret, now + 20)[2] == 1
-    assert weight.published(c, by.pubkey, weight.THING)[left] == said
+    now_said = weight.published(c, by.pubkey, weight.THING)[left]
+    assert now_said[:4] == said[:4] and ["e", again["id"]] in now_said  # rank and count the same
     verdict = kb.thing(c, left)["verdict"]
     assert (verdict["created_at"], [r["review"] for r in verdict["rests_on"]]) == (
         now + 20, [again["id"], first["id"]])
-    assert weight.publish(c, by.secret, now + 30)[2] == 0  # nothing newer: none kept
+    assert weight.publish(c, by.secret, now + 30)[2] == 0  # nothing changed: none kept
 
 
 def test_a_things_page_and_a_topics_read_say_its_verdict_as_published_and_the_reviews_it_rests_on(
@@ -266,10 +270,10 @@ def test_a_things_page_and_a_topics_read_say_its_verdict_as_published_and_the_re
 
 def test_a_ranked_verdict_reads_whole_its_weighed_keys_reviews_alone(c, ann, bob, carl, dave,
                                                                      monkeypatch):
-    """What a ranked verdict rests on is read of the reviews by keys the weight key ranks above
-    0 alone: a free key's review of the thing, or of a topic naming it, costs it a seek of who
-    wrote it, never a read of its words, however many such keys wrote however much. A weighed
-    key's hidden review rests on nothing, its newest in view does."""
+    """What a ranked verdict rests on is read of the reviews its e tags name alone, those by keys
+    the weight key ranks above 0: a free key's review of the thing, or of a topic naming it, is
+    never read, however many such keys wrote however much. A weighed key's hidden review rests on
+    nothing, its newest in view does."""
     left, now, by = "pkg:npm/left-pad", int(time.time()) - 100, Who("weight")
     monkeypatch.setattr(weight, "KEY", by.pubkey)
     pad = ann.topic("left-pad", "Pads a string.", at=now - 10, more=[["i", left], ["k", "pkg"]])
