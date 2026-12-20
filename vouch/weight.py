@@ -132,15 +132,16 @@ def about(c, e, topics):
     return topics[at]
 
 
-def verdicts(c, t):
+def verdicts(c, t, newest=None):
     """{kind: {d: its tags}} of each thing commented on in view, or rated in ERC-8004 by a key t
     weighs, its verdict as NIP-85's assertion (THING by its NIP-73 id, k its kind; a topic naming
     none, TOPIC by its address; about): rank, 0 to 100, its ratings averaged by their keys' weight
     t, each key's newest rated review of it, one run again too, where a key t weighs rated it, or
     where it has none there its address's newest ERC-8004 rating of it (chained), and
     comment_cnt its comments. One whose d is longer than an address's holds (nostr.NAMED) has
-    none."""
-    said, kinds, rated, topics, by_chain = {}, {}, {}, {}, {}
+    none. newest, a dict where given, gets {(kind, d): the date of the newest review its rank
+    averages} (publish)."""
+    said, kinds, rated, topics, by_chain, dated = {}, {}, {}, {}, {}, {}
     for e in map(store.event, c.execute(
             "select * from events where id in (select event from tags where name in ('I', 'A'))"
             " and +kind = ? and hidden_by is null order by created_at, id", (store.COMMENT,))):
@@ -151,6 +152,7 @@ def verdicts(c, t):
             kinds[kind, at] = k or kinds.get((kind, at))
             if (r := used.rated(e)) is not None:
                 rated.setdefault((kind, at), {})[e["pubkey"]] = float(r)
+                dated.setdefault((kind, at), {})[e["pubkey"]] = e["created_at"]
     keys = {a: k for k, v in t.items() if v for a in used.addresses(k)}
     for at, address, *_, r in chained(c, keys):
         if len(at.encode()) <= nostr.NAMED and keys[address] not in rated.get((THING, at), {}):
@@ -164,16 +166,23 @@ def verdicts(c, t):
         w = {k: (t[k], r) for k, r in rated.get((kind, at), {}).items() if t.get(k)}
         rank = round(100 * sum(a * r for a, r in w.values()) / sum(a for a, _ in w.values())) \
             if w else None
+        if newest is not None and (when := [dated[kind, at][k] for k in w
+                                            if k in dated.get((kind, at), {})]):
+            newest[kind, at] = max(when)
         out[kind][at] = [["d", at], *([["k", kinds[kind, at]]] if kinds[kind, at] else []),
                          *([["rank", str(rank)]] if w else []), ["comment_cnt", str(n)]]
     return out
 
 
-def published(c, by, kind):
-    """{d: its tags} of each current assertion of kind by the service key by, as written."""
-    return {r["d"]: json.loads(r["tags"]) for r in c.execute(
-        "select d, tags from events indexed by events_current where kind = ? and pubkey = ? and"
-        " d is not null and superseded_by is null and hidden_by is null", (kind, by))}
+def published(c, by, kind, dated=None):
+    """{d: its tags} of each current assertion of kind by the service key by, as written; dated,
+    a dict where given, gets {d: its date}."""
+    rows = c.execute(
+        "select d, tags, created_at from events indexed by events_current where kind = ? and pubkey = ? and"
+        " d is not null and superseded_by is null and hidden_by is null", (kind, by)).fetchall()
+    if dated is not None:
+        dated.update((r["d"], r["created_at"]) for r in rows)
+    return {r["d"]: json.loads(r["tags"]) for r in rows}
 
 
 def publish(c, secret, now=None):
@@ -181,19 +190,22 @@ def publish(c, secret, now=None):
     (secret), as NIP-85's assertion of a user, and each it ranked before that none reaches now
     ranked 0, as it weighs nothing; each thing or topic commented on its verdict (verdicts), and
     each judged before with no comment in view now said to have none; each kept only when it
-    changed, as NIP-85 asks, with the key's profile (PROFILE) when its words did; all at now,
-    committed together."""
+    changed, as NIP-85 asks, or a review it rests on (shown) is newer than it, its rank and count
+    the same (a review written again, the old taken back); with the key's profile (PROFILE) when
+    its words did; all at now, committed together."""
     now = int(time.time()) if now is None else now
     by, t = nostr.pubkey(secret), weights(c)
-    ranked, judged = ranks(t), verdicts(c, t)
+    newest = {}
+    ranked, judged = ranks(t), verdicts(c, t, newest)
     made = []
     for kind, said, gone in (
             (USER, {k: [["d", k], ["rank", str(r)]] for k, r in ranked.items()}, ["rank", "0"]),
             *((k, v, ["comment_cnt", "0"]) for k, v in judged.items())):
-        was = published(c, by, kind)
+        was = published(c, by, kind, dated := {})
         none = {d: [*(x for x in tags if x[0] in ("d", "k")), gone] for d, tags in was.items()}
         made += [nostr.sign(secret, kind, "", tags, now)
-                 for d, tags in sorted({**none, **said}.items()) if was.get(d) != tags]
+                 for d, tags in sorted({**none, **said}.items())
+                 if was.get(d) != tags or newest.get((kind, d), 0) > dated[d]]
     profile = json.dumps(PROFILE, ensure_ascii=False)
     if not (current := store.current(c, 0, by)) or current["content"] != profile:
         made.insert(0, nostr.sign(secret, 0, profile, [], now))

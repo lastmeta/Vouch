@@ -168,6 +168,34 @@ def test_the_weights_and_verdicts_are_published_as_nip85_assertions_each_kept_on
     assert json.loads(store.current(c, 0, by.pubkey)["content"])["about"] == "computed otherwise"
 
 
+def test_a_verdict_is_kept_again_when_a_review_it_rests_on_is_newer_than_it(c, ann, bob,
+                                                                           monkeypatch):
+    """vouch 12-20: Vouch's web search reviews written again, their result first, the old taken
+    back (NIP-09), left each verdict's rank and comment count as they were, so weigh kept none
+    again, and each, dated before the review it now rests on, said "0 weighed reviews" and lost
+    its lead on its need. A verdict is kept again when a review its rank averages is newer than
+    it, its tags the same: what it rests on changed."""
+    left, now, by = "pkg:npm/left-pad", int(time.time()) - 100, Who("weight")
+    monkeypatch.setattr(weight, "KEY", by.pubkey)
+    first = review(bob, {"id": left}, "0.9", at=now)
+    mine = review(ann, {"id": left}, "0.7", at=now + 2)
+    for e in (ann.sign(0, json.dumps({"nip05": "_@ann.dev"}), [], now), first,
+              review(ann, {"id": left}, "0.8", first, now + 1), mine):
+        assert store.accept(c, e)[0], e
+    nip05.keep(c, ann.pubkey, "ann.dev", True, now)
+    weight.publish(c, by.secret, now + 10)
+    said = weight.published(c, by.pubkey, weight.THING)[left]
+    again = review(ann, {"id": left}, "0.7", at=now + 11)  # the same rating, its words first
+    for e in (again, ann.sign(5, "", [["e", mine["id"]], ["k", "1111"]], now + 12)):
+        assert store.accept(c, e)[0], e
+    assert weight.publish(c, by.secret, now + 20)[2] == 1
+    assert weight.published(c, by.pubkey, weight.THING)[left] == said
+    verdict = kb.thing(c, left)["verdict"]
+    assert (verdict["created_at"], [r["review"] for r in verdict["rests_on"]]) == (
+        now + 20, [again["id"], first["id"]])
+    assert weight.publish(c, by.secret, now + 30)[2] == 0  # nothing newer: none kept
+
+
 def test_a_things_page_and_a_topics_read_say_its_verdict_as_published_and_the_reviews_it_rests_on(
         c, ann, bob, carl, dave, monkeypatch):
     """A thing's page (kb.thing) says its verdict as the weight key (weight.KEY, its pubkey alone)
