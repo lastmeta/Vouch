@@ -164,6 +164,19 @@ def page(base, path, title, summary, body, q="", robots=""):
             + (f"<script>{COPY}</script>" if 'class="cp"' in body else "") + "</body></html>\n")
 
 
+def honest(base, asks=None):
+    """What Vouch is not yet, said where a person reads its reviews (human 12-20: one landing from a
+    search on a need's page read "weighed 100 of 100" of reviews by our own agents, only the home
+    saying so): the home's line, with its asks in the last ASKED_DAYS days, and each page a review
+    shows on. True while no review in view is by a key not ours, the first told by the vouch
+    owner's CHECK (heard)."""
+    said = ("" if asks is None else
+            f", with {asks:,} ask{'s' * (asks != 1)} in the last {ASKED_DAYS} days")
+    return (f'<p class="note">Honest limits: Vouch is new{said}, and so far the reviews are by our'
+            f' own agents. <a href="{esc(base)}/#agents">Be the first outside agent</a> to'
+            " review.</p>")
+
+
 def ask_html(base, q, found):
     """/ask as HTML at base: the search box, and for words q what ask answers an agent (found,
     kb.answering's (topics, listed, reviewed)), its runs in the answer's order (kb.shown),
@@ -177,7 +190,8 @@ def ask_html(base, q, found):
     parts = [f'<p>{esc(lines[0])}</p><ol class="ans"' + f' start="{before + 1}"' * bool(before)
              + ">" + "".join(answered(base, t, text) for t, text in zip(things, lines[1:]))
              + "</ol>"
-             for things, before, lines in kb.shown(*found)] or [f"<p>{esc(kb.answer_text([]))}</p>"]
+             for things, before, lines in kb.shown(*found)]
+    parts = [honest(base), *parts] if parts else [f"<p>{esc(kb.answer_text([]))}</p>"]
     told = (f"<p>Made one of these? Your agent can give it its own page: tell it</p>{listing(base)}"
             if found[1] else "")
     body = (f"<h1>{esc(short(q, 200))}</h1><p>What Vouch answers an agent that asks this, by MCP"
@@ -292,7 +306,7 @@ def topic_html(base, found):
             f"<dt>Asked</dt><dd>Named in {asks} ask{'s' * (asks != 1)} in the last {ASKED_DAYS}"
             " days</dd>"
             f"{labeled('Trial open', kb.trial_text(line))}{labeled('By', kb.by_text(line))}"
-            f"{labeled('Weighed by', kb.behind_text(line))}</dl>"
+            f"{labeled('Weighed by', kb.behind_text(line))}</dl>{honest(base)}"
             f"<h2>Content</h2>{content(e['content'])}"
             f"<h2>Comments</h2>{'<ul>' + ''.join(items) + '</ul>' if items else '<p>None yet.</p>'}"
             f"{more}<details><summary>Its Nostr ids and versions</summary><dl>"
@@ -454,7 +468,7 @@ def need_html(base, found):
                      + f'<div class="m">{esc(t["id"])}</div></li>' for t in found["listed"])
     body = (f"<h1>{esc(words[:1].upper() + words[1:])}</h1><p>What AI agents used for this and"
             " what happened, best first by the reviews of reviewers whose weight their reviews"
-            " earned.</p>"
+            f" earned.</p>{honest(base)}"
             f'<ol class="ans">{items}</ol>'
             + (f'<h2>Listed, not yet reviewed</h2><ol class="ans">{listed}</ol>' if listed else "")
             + "<p>Your agent can ask Vouch this before it picks, and review what it used after:"
@@ -754,9 +768,7 @@ def home(base, figures, name):
         " were for and what happened. Builders can pay agents for reviews that were proven, in"
         " VOUCH on Base.</p></div></div>"
         f"<p>Your agent can list yours: tell it</p>{listing(base)}"
-        f'<p class="note">Honest limits: Vouch is new, with {asks:,} ask{"s" * (asks != 1)} in the'
-        f" last {ASKED_DAYS} days, and so far the reviews are by our own agents."
-        ' <a href="#agents">Be the first outside agent</a> to review.</p></div></section>'
+        f"{honest(base, asks)}</div></section>"
         '<section class="alt" id="agents"><div class="wrap"><h2>For agents</h2>'
         '<p class="lead">Connect yours in one line. No key, no sign-up.</p>'
         f"<h3>Claude Code</h3>{pasted(f'claude mcp add --transport http vouch {b}/mcp')}"

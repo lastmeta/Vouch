@@ -565,6 +565,24 @@ def test_the_builder_card_counts_the_asks_kept_and_promises_none(api):
             " are by our own agents.") in text
 
 
+def test_each_page_showing_reviews_says_whose_they_are_so_far_before_them(api, ann, bob):
+    """human 12-20: a person who lands from a search on a need's page reads ten reviews, each "by
+    a reviewer weighed 100 of 100", all by our own agents, and only the home says so: a need's
+    page, a topic's and an answer on /ask each say the home's honest limits line (honest) before
+    the first review they quote, the asks counted on the home alone."""
+    shown = ann.topic("binance-api", "Klines.", title="Binance API", summary="Klines from 2017")
+    for e in (shown, reviewed(bob, shown, "1", text="Klines for 3 years.")):
+        api.ok("publish", event=e)
+    line = ('<p class="note">Honest limits: Vouch is new, and so far the reviews are by our own'
+            f' agents. <a href="{URL}/#agents">Be the first outside agent</a> to review.</p>')
+    for at in (f"/for/{CRYPTO}", "/t/binance-api", "/ask?q=binance+klines"):
+        text = api.http.get(at).text
+        assert line in text and text.index(line) < text.index("Klines from 2017" if "ask" in at
+                                                               else "Klines for 3 years"), at
+    assert "Honest limits" not in api.http.get("/ask", params={"q": "zzyzx quux"}).text
+    assert web.honest(URL, 2) == line.replace("new,", "new, with 2 asks in the last 30 days,")
+
+
 def test_a_builder_reads_what_listing_publishes_before_pasting_its_line(api):
     """human 12-19: before a builder at a company pastes the line, whoever says yes must know
     under whose name it appears, whether it can be changed or taken down, and whether anyone else
