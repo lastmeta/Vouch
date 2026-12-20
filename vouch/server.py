@@ -690,6 +690,9 @@ def app(path, secret, reader=None, check=None, rpcs=None):
 
     cost = {}  # web.context_cost of what /mcp serves, the home's
 
+    def base_of(request):
+        return str(request.base_url).rstrip("/")
+
     @mcp.custom_route("/", methods=["GET"])
     async def nip11(request):
         accept = request.headers.get("accept", "")
@@ -698,7 +701,7 @@ def app(path, secret, reader=None, check=None, rpcs=None):
                 "access-control-allow-origin": "*", "access-control-allow-headers": "*",
                 "access-control-allow-methods": "GET", "vary": "Accept"})
         if "text/html" in accept:  # a browser: a person's page, the text at /llms.txt
-            figures, base = await relay.read(web.read_figures), str(request.base_url).rstrip("/")
+            figures, base = await relay.read(web.read_figures), base_of(request)
             if not cost:  # read once: its tools never change while it runs
                 cost.update(web.context_cost(await mcp.list_tools(), mcp.instructions))
             return Response(web.home(base, figures, card(base)["name"], cost),
@@ -706,8 +709,8 @@ def app(path, secret, reader=None, check=None, rpcs=None):
         return agent_text(request)
 
     def agent_text(request):
-        return PlainTextResponse(door(str(request.base_url).rstrip("/"), relay.chain,
-                                      served_calls), headers={"vary": "Accept"})
+        return PlainTextResponse(door(base_of(request), relay.chain, served_calls),
+                                 headers={"vary": "Accept"})
 
     @mcp.custom_route("/llms.txt", methods=["GET"])
     async def llms(request):
@@ -715,51 +718,41 @@ def app(path, secret, reader=None, check=None, rpcs=None):
 
     @mcp.custom_route("/.well-known/ai-catalog.json", methods=["GET", "OPTIONS"])
     async def ai_catalog(request):
-        return document(request, catalog(str(request.base_url).rstrip("/")),
-                        "application/ai-catalog+json")
+        return document(request, catalog(base_of(request)), "application/ai-catalog+json")
 
     @mcp.custom_route("/mcp/server-card", methods=["GET", "OPTIONS"])
     async def server_card(request):
-        return document(request, card(str(request.base_url).rstrip("/")),
-                        "application/mcp-server-card+json")
+        return document(request, card(base_of(request)), "application/mcp-server-card+json")
 
     @mcp.custom_route("/.well-known/nostr.json", methods=["GET", "OPTIONS"])
     async def nostr_json(request):
-        return document(request, root(str(request.base_url).rstrip("/"), relay.pubkey),
-                        "application/json")
-
-    def base_of(request):
-        return str(request.base_url).rstrip("/")
+        return document(request, root(base_of(request), relay.pubkey), "application/json")
 
     def shown(body, media, status=200, **headers):
         return Response(body, status, web.headers() | headers, media)
 
-    @mcp.custom_route("/t/{name:path}", methods=["GET"])
-    async def topic_page(request):
-        base, name = base_of(request), request.path_params["name"]
-        if not (d := kb.normalize(name)) or len(d.encode()) > nostr.NAMED:
-            return shown(web.missing(base, name[:nostr.NAMED]), "text/html", 404)
-        if d != name:
-            return Response(status_code=301, headers={"location": base + web.topic_path(d)})
-        if (found := await relay.read(web.read_topic, d)) is None:
-            return shown(web.missing(base, d), "text/html", 404)
-        return shown(web.topic_html(base, found), "text/html")
+    def named(path, read, html, none):
+        """The page of a name at path(name): a topic's, a need's (used.need); another spelling
+        of it sent to its own, one too long or kept by none none's page, 404."""
+        async def page(request):
+            base, name = base_of(request), request.path_params["name"]
+            if not (d := kb.normalize(name)) or len(d.encode()) > nostr.NAMED:
+                return shown(none(base, name[:nostr.NAMED]), "text/html", 404)
+            if d != name:
+                return Response(status_code=301, headers={"location": base + path(d)})
+            if (found := await relay.read(read, d)) is None:
+                return shown(none(base, d), "text/html", 404)
+            return shown(html(base, found), "text/html")
+        return page
+    mcp.custom_route("/t/{name:path}", methods=["GET"])(
+        named(web.topic_path, web.read_topic, web.topic_html, web.missing))
+    mcp.custom_route("/for/{name:path}", methods=["GET"])(
+        named(web.need_path, web.read_need, web.need_html, web.unreviewed))
 
     @mcp.custom_route("/for", methods=["GET"])
     async def needs_page(request):
         return shown(web.needs_html(base_of(request), await relay.read(web.read_needs)),
                      "text/html")
-
-    @mcp.custom_route("/for/{name:path}", methods=["GET"])
-    async def need_page(request):  # a need as reviews name it (used.need), sent as /t/ is
-        base, name = base_of(request), request.path_params["name"]
-        if not (need := kb.normalize(name)) or len(need.encode()) > nostr.NAMED:
-            return shown(web.unreviewed(base, name[:nostr.NAMED]), "text/html", 404)
-        if need != name:
-            return Response(status_code=301, headers={"location": base + web.need_path(need)})
-        if (found := await relay.read(web.read_need, need)) is None:
-            return shown(web.unreviewed(base, need), "text/html", 404)
-        return shown(web.need_html(base, found), "text/html")
 
     @mcp.custom_route("/ask", methods=["GET"])
     async def ask_page(request):  # a person's ask, answered as ask answers an agent, kept not
@@ -773,8 +766,7 @@ def app(path, secret, reader=None, check=None, rpcs=None):
     @mcp.custom_route("/topics", methods=["GET"])
     async def topics_page(request):
         rows, more = await relay.read(web.read_topics, request.query_params.get("after", ""))
-        base = base_of(request)
-        return shown(web.topics_html(base, rows, more), "text/html")
+        return shown(web.topics_html(base_of(request), rows, more), "text/html")
 
     @mcp.custom_route("/sitemap.xml", methods=["GET"])
     async def sitemap_xml(request):
@@ -1040,7 +1032,6 @@ def settings(**how):
 if __name__ == "__main__":
     import uvicorn
 
-    from vouch import nip05
     if not (key := keys.secret("vouch", make=False)):  # one made here would sign as not Vouch
         sys.exit(keys.NO_VOUCH)
     if not (held := db.hold(db.path())):  # held while it serves: a restore refuses meanwhile
