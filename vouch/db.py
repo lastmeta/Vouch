@@ -90,33 +90,12 @@ create virtual table if not exists words using fts5 (
 -- the topics' index (kb.match), of the version each topic shows alone, as a search engine holds a
 -- page's current one, so what the knowledge base shows weighs an ask's match, not the conversation
 -- nor a version superseded or hidden; a version goes in and out as its topic's row changes
--- (store.show). Kept as the listings' is (postings.py), each different word of a version, stemmed
--- as words holds it, and how many times a column holds it, as a search engine's postings keep a
--- term's frequency in each document (Lucene's .doc), where FTS5 keeps each place a word stands
+-- (store.show)
 create table if not exists topic_docs (  -- each version indexed, the words in each column
     doc integer primary key,            -- the version's rowid in events
-    title integer not null,
+    title integer not null,             -- its d, title and summary
     content integer not null
 );
-create table if not exists topic_terms (
-    term text not null,
-    doc integer not null,
-    col integer not null,               -- 0 its title (its d, title and summary), 1 its content
-    n integer not null,
-    impact real not null,
-    primary key (doc, col, term)
-) without rowid;
-create index if not exists topic_terms_impact on topic_terms (term, impact desc);
-create table if not exists topic_df (  -- each term, the versions holding it
-    term text primary key,
-    docs integer not null
-) without rowid;
-create table if not exists topic_totals (   -- one row: the versions indexed and all their words
-    docs integer not null,
-    title integer not null,
-    content integer not null
-);
-insert into topic_totals select 0, 0, 0 where not exists (select 1 from topic_totals);
 create table if not exists topics (     -- each topic with a version kept, and the version it
     d text primary key,                 -- shows (kb.shown), null when none: set again as an
     shown text references events(id),   -- event that can change it is kept (store.show)
@@ -314,29 +293,10 @@ create table if not exists listing_docs (  -- each listing indexed, the words in
     doc integer primary key,
     source text not null,
     name text not null,
-    title integer not null,
-    content integer not null,
+    title integer not null,             -- its name in its namespace, its title
+    content integer not null,           -- its description
     unique (source, name)
 );
-create table if not exists listing_terms (
-    term text not null,
-    doc integer not null,
-    col integer not null,               -- 0 its title (its name in its namespace, its title), 1
-    n integer not null,                 -- its description
-    impact real not null,               -- the row's share of a match's score as it went in: its
-    primary key (doc, col, term)        -- term's rows are read best first (kb.found)
-) without rowid;
-create index if not exists listing_terms_impact on listing_terms (term, impact desc);
-create table if not exists listing_df (  -- each term, the listings holding it (Lucene's docFreq)
-    term text primary key,
-    docs integer not null
-) without rowid;
-create table if not exists listing_totals (  -- one row: the listings indexed and all their words
-    docs integer not null,
-    title integer not null,
-    content integer not null
-);
-insert into listing_totals select 0, 0, 0 where not exists (select 1 from listing_totals);
 -- the reviews' index (kb.reviewed), a review's words as anchor text for what it is on: one document
 -- a comment in view by a key the weight key ranks above 0 that is rooted on a thing (NIP-22's I)
 -- or a topic's version (A), kept as the listings' is (postings.py) and by anchors.py
@@ -348,25 +308,6 @@ create table if not exists review_docs (  -- each review indexed, the words in e
     content integer not null            -- its words
 );
 create index if not exists review_docs_root on review_docs (root);
-create table if not exists review_terms (
-    term text not null,
-    doc integer not null,
-    col integer not null,               -- 0 its need, 1 its words
-    n integer not null,
-    impact real not null,
-    primary key (doc, col, term)
-) without rowid;
-create index if not exists review_terms_impact on review_terms (term, impact desc);
-create table if not exists review_df (  -- each term, the reviews holding it
-    term text primary key,
-    docs integer not null
-) without rowid;
-create table if not exists review_totals (  -- one row: the reviews indexed and all their words
-    docs integer not null,
-    title integer not null,
-    content integer not null
-);
-insert into review_totals select 0, 0, 0 where not exists (select 1 from review_totals);
 create table if not exists registered (  -- each listed https host asked for its ERC-8004
     host text primary key,                 -- registration (erc8004.verify)
     checked integer not null,              -- when last asked
@@ -398,7 +339,30 @@ create table if not exists gather_read (  -- each source's next read: the regist
     source text primary key,              -- since this as its API writes a time, the Bazaar's a
     since text not null                   -- day on from this, when its last whole read began
 );
-"""
+""" + "".join("""
+-- the rest of each index an ask reads (postings.py) beside its {0}_docs, kept as a search
+-- engine's postings are: each different word of a document, stemmed as words holds it, and how
+-- many times a column holds it (Lucene's .doc), where FTS5 keeps each place a word stands
+create table if not exists {0}_terms (
+    term text not null,
+    doc integer not null,
+    col integer not null,               -- its column, as postings.COLUMNS numbers them
+    n integer not null,
+    impact real not null,               -- the row's share of a match's score as it went in: its
+    primary key (doc, col, term)        -- term's rows are read best first (postings.read)
+) without rowid;
+create index if not exists {0}_terms_impact on {0}_terms (term, impact desc);
+create table if not exists {0}_df (     -- each term, the documents holding it (Lucene's docFreq)
+    term text primary key,
+    docs integer not null
+) without rowid;
+create table if not exists {0}_totals ( -- one row: the documents indexed and all their words
+    docs integer not null,
+    title integer not null,
+    content integer not null
+);
+insert into {0}_totals select 0, 0, 0 where not exists (select 1 from {0}_totals);
+""".format(index) for index in ("topic", "listing", "review"))
 
 
 def path():
@@ -453,15 +417,9 @@ ADDED = (("used", "asset text"), ("used", "amount text not null default '0'"),
 
 def init(path: Path):
     """The schema, and SQLite's write-ahead log, so a reader (the CHECK, prime's page, a backup)
-    never blocks the relay's writes nor they it; the mode is kept in the file. A store from
-    before has each column it lacks added (ADDED) and what its rows now say filled first
-    (store.upgrade), and the topics' rows and their index, and the index of their sentences,
-    are made of the versions kept where they do not hold them (store.reshow, store.resentence), and the listings' index of the listings
-    (gather.reindex), the reviews' index of the reviews by ranked keys (anchors.reindex), the
-    versions listings name their packages at of the pages they are read from where they were not kept (gather.relist), and the domains profiles name of the
-    profiles, and the dates addresses are hidden to of the deletion requests, and the use
-    reports' rows of the comments, where none were kept, and the order they were proved in (nip05.reclaim,
-    store.rehide, used.reuse, used.reprove)."""
+    never blocks the relay's writes nor they it; the mode is kept in the file. A store from before
+    is brought up to date: each column it lacks added (ADDED, store.upgrade), each table it lacks
+    made, and what that table holds made of what it kept (each step below)."""
     path.parent.mkdir(parents=True, exist_ok=True)
     with connect(path) as c:
         c.execute("pragma journal_mode = wal")
@@ -472,15 +430,13 @@ def init(path: Path):
                 c.execute(f"alter table {table} add column {column}")
                 added.add(f"{table}.{name}")
         store.upgrade(c)
-        had = {name for (name,) in c.execute(
-            "select name from sqlite_master where name in ('nip05', 'hidden', 'trades', 'used',"
-            " 'proved', 'review_docs', 'topic_docs')")}
-        if "topic_docs" not in had:  # the topics' index from before postings.py kept it, its
-            for gone in ("topic_terms", "topic_lengths", "topic_totals"):  # made again (reshow)
-                c.execute(f"drop table if exists {gone}")
+        had = {name for (name,) in c.execute("select name from sqlite_master")}
+        gone = ["vectors", "unweighed"]  # the match by meaning
+        if "topic_docs" not in had:  # the topics' index from before postings.py kept it: made
+            gone += ["topic_terms", "topic_lengths", "topic_totals"]  # again (reshow)
+        for table in gone:
+            c.execute(f"drop table if exists {table}")
         c.executescript(SCHEMA)
-        for gone in ("vectors", "unweighed"):  # the match by meaning, gone
-            c.execute(f"drop table if exists {gone}")
         store.reshow(c)
         store.resentence(c)
         if "listed.version" in added:  # the versions its packages are named at, of the pages kept
