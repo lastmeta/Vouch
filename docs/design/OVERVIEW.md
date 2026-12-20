@@ -357,6 +357,17 @@ rows, one past them dropped, so no client fills the store by the names it sends,
 nothing of a writer's bucket. No call reads them: they leave the box in its backups, for the vouch
 owner's check and prime's page.
 
+### Visits
+
+A day's counts say how many came, not who came and left: a person who opens the home from a search
+and goes is one `GET /` among many. So each page a GET answers 200 with HTML is kept as it came
+(`counted.visit`, the table `visits`), as Lit keeps its visits: its second, its path with its
+query, its Referer and its User-Agent, each cut, and whether it came from our own address, machines'
+too, so who came, from where, on what and where they left is read for any week by any rule later;
+never the address. They are written with the tally (`relay.TALLY`), 10,000 a day at most
+(`relay.VISITED`), while the relay's growth bucket holds more than its reserve. No call reads them:
+they leave the box in its backups, for the vouch owner's `scripts/visits`.
+
 ## The pages
 
 Each topic is a web page, for an agent that fetches a URL and for the search engines that find
@@ -525,6 +536,7 @@ bounds (`limitation`) and a refusal says why by NIP-01's prefix.
 | A free key | its `+` weighs nothing, its version takes no topic from the one shown, and its review costs a verdict's reader a seek of who wrote it, never its words | | | Wikipedia's pending changes |
 | A free ask kept | text 2,048 characters, a row an address's event, kept while the relay's growth bucket holds more than its reserve; the same text the same day a count | `asked.TEXT`, `relay.WRITES`, `relay.RESERVE` | answered, not kept | |
 | A call counted | its client's name 200 characters, its method's or tool's 64, 1,000 rows a day, written a minute apart, a row new to the store kept while the relay's growth bucket holds more than its reserve; the same row the same day a count | `counted.LONG`, `counted.SHORT`, `relay.TALLIED`, `relay.TALLY`, `relay.RESERVE` | answered, not counted | |
+| A visit kept | a page a GET answered 200 with HTML: its path and query 2,100 characters, its Referer 500, its client's name 200; 10,000 a day, written with the calls counted, kept while the relay's growth bucket holds more than its reserve | `counted.PATH`, `counted.CAME`, `counted.LONG`, `relay.VISITED`, `relay.RESERVE` | answered, not kept | |
 | A web page | one call, as `topic`'s: a topic's page its content, 20 comments of at most 2,000 characters; `/topics` 50 topics; `/sitemap.xml` 50,000 URLs | `web.COMMENTS`, `web.SAID`, `web.TOPICS`, `web.SITEMAP` | the next page, linked | sitemaps.org |
 | A proof asked | one report's transaction at a time, on a thread of its own, as it is kept: the RPC the environment names for its chain, 5 s each read, 256 KB, 5 tries a minute apart; at most 16 addresses of a version and 8 versions of a topic read | `used.TIMEOUT`, `used.MOST`, `used.TRIES`, `used.RETRY`, `used.ADDRESSES`, `used.BUILDERS` | not proven, or not yet asked | NIP-73's ids; the next row's way |
 | A trial | 16 open on a topic, and 16 more of the topic's builders' own, holding at least 1 VOUCH and at most 1,000 refunds, a money event of at most 4 KB; a proof reads a topic's open trials | `ledger.Params` | `invalid:` | |

@@ -10,6 +10,8 @@ OURS = "vouch/"  # how Vouch's own clients name themselves, vouch/<what> (cli.AG
 # our own address (Relay.ours) counts as vouch/ours <the client it names>
 LONG = 200  # characters of a client's name kept
 SHORT = 64  # of an MCP method or tool's name, and of the host a reader came from
+PATH = 2100  # characters of a visit's path and query kept: an /ask's 2,048 and its own
+CAME = 500  # of its Referer
 CLIENT = "io.modelcontextprotocol/clientInfo"  # where MCP's 2026-07-28 has each request name its
 # client, as its older initialize did once (clientInfo)
 
@@ -56,6 +58,16 @@ def calls(method, path, status, body, agent, came, ours=False):
     if path.startswith("/t/"):
         path = "/t/"
     return [(f"{method} {path[:SHORT]}", agent, came)]
+
+
+def visit(method, path, query, status, kind, agent, came, ours):
+    """A page opened (a GET answered 200 with HTML) as a visit keeps it (path, referrer, agent,
+    ours), each cut, a header not sent None; None for any other call. kind: its answer's
+    Content-Type; ours: whether it came from our own address."""
+    if method != "GET" or status != 200 or not kind.startswith("text/html"):
+        return None
+    return ((path + f"?{query}" * bool(query))[:PATH], came[:CAME] or None, agent[:LONG] or None,
+            int(ours))
 
 
 def keep(c, day, what, agent, came, n, room=lambda: True):

@@ -870,7 +870,7 @@ class Counted:
                     self.relay.count(counted.calls("WS", scope["path"], 101, b"", agent, came,
                                                    ours))
             return await self.app(scope, receive, accepted)
-        body, status = [], 500
+        body, status, kind = [], 500, ""
         mcp = scope["path"] == "/mcp"
 
         async def read():
@@ -880,13 +880,18 @@ class Counted:
             return message
 
         async def sent(message):
-            nonlocal status
+            nonlocal status, kind
             if message["type"] == "http.response.start":
                 status = message["status"]
+                kind = dict(message.get("headers") or ()).get(b"content-type", b"").decode(
+                    "latin-1")
             await send(message)
         await self.app(scope, read, sent)
         self.relay.count(counted.calls(scope["method"], scope["path"], status, b"".join(body),
                                        agent, came, ours))
+        self.relay.visit(counted.visit(scope["method"], scope["path"],
+                                       scope.get("query_string", b"").decode("latin-1"), status,
+                                       kind, agent, came, ours))
 
 
 PIECE = 64 * 1024  # bytes of an answer's body handed to uvicorn at once, whose send waits while

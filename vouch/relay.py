@@ -55,6 +55,7 @@ RESERVE = 1_200_000  # the last of them, kept for identities with a stake: what 
 ALL = "all"  # whose that bucket is
 TALLY = 60  # seconds between writes of the calls counted (Relay.count)
 TALLIED = 1000  # rows of a day's calls counted at most
+VISITED = 10_000  # visits a day at most (counted.visit): 6,000 page views in 12-14's week
 CALLS = (60, 1)  # and of requests: each WebSocket message, each HTTP call
 CONNECTIONS = 10  # WebSockets an address holds at once, and HTTP calls it has answered at once
 ANSWERED = 100  # HTTP calls the relay has answered at once, every address's together, as nginx's
@@ -184,7 +185,9 @@ class Relay:
         self.listeners = set()  # each WebSocket held (Connection), once accepted
         self.writes, self.calls = Buckets("events", *WRITES), Buckets("requests", *CALLS)
         self.tally = {}  # (day, what, agent, came): calls counted since the last write (count)
+        self.seen = []  # (at, path, referrer, agent, ours): pages opened since then (visit)
         self.rows = (None, set())  # the day counted, and each of its rows
+        self.visits = (None, 0)  # the day visited, and its visits (visit)
         self.growth = Buckets("bytes", *GROWTH)  # ALL's alone: the relay's own
         self.shares = Buckets("bytes", RESERVE, GROWTH[1])  # each staked identity's of RESERVE,
         # each byte of it weighed all staked over its stake: with s of the stake, a bucket of s
@@ -339,6 +342,18 @@ class Relay:
                 self.rows[1].add(k)
                 self.tally[k] = self.tally.get(k, 0) + 1
 
+    def visit(self, row):
+        """A page opened (counted.visit's row, or None for none) kept as a visit at this second,
+        written with the tally: at most VISITED a day, one past them dropped."""
+        if row is None:
+            return
+        now = int(time.time())
+        if self.visits[0] != (day := ledger.day_of(now)):
+            self.visits = (day, 0)
+        if self.visits[1] < VISITED:
+            self.visits = (day, self.visits[1] + 1)
+            self.seen.append((now, *row))
+
     @contextlib.asynccontextmanager
     async def tallying(self):
         """The tally written to the store each TALLY seconds while the block runs, and as it
@@ -358,8 +373,8 @@ class Relay:
         """The tally so far written (counted.keep) on a thread and begun again: a row new to the
         store kept only while the relay's growth bucket holds more than RESERVE. One not
         written fails nothing, so nothing here raises."""
-        tally, self.tally = self.tally, {}
-        if not tally:
+        (tally, self.tally), (seen, self.seen) = (self.tally, {}), (self.seen, [])
+        if not tally and not seen:
             return
 
         def write():
@@ -367,6 +382,8 @@ class Relay:
                 for (day, what, agent, came), n in tally.items():
                     counted.keep(c, day, what, agent, came, n,
                                  lambda: not self.growth.lacks(ALL, RESERVE + 1))
+                if seen and not self.growth.lacks(ALL, RESERVE + 1):
+                    c.executemany("insert into visits values (?, ?, ?, ?, ?)", seen)
         try:
             await anyio.to_thread.run_sync(write)
         except (sqlite3.Error, OSError):  # a full disk or a store held past its timeout

@@ -117,3 +117,48 @@ def test_a_call_from_our_own_address_counts_as_ours_and_its_free_ask_is_not_kept
     assert texts == ["what sends mail"]
     assert counted.calls("GET", "/", 200, b"", "Mozilla/5.0", "", ours=True) == [
         ("GET /", "vouch/ours Mozilla/5.0", "")]
+
+
+def test_each_page_opened_is_kept_as_a_visit_with_its_time_query_referrer_and_client(
+        tmp_path, monkeypatch):
+    """Who comes and leaves (owners/human's ask, 12-20): each page a GET answered 200 is a row of
+    visits as it came, machines too, its time, path and query, Referer and User-Agent, and whether
+    it came from our own address; never the address. What is no page (an MCP or /api call, a
+    page's part, robots.txt, a 404) is none."""
+    monkeypatch.setenv("OUR_ADDRESSES", "127.0.0.1")  # the MCP client's, here
+    s = Served(tmp_path / "events.db")
+    before = int(time.time())
+    with s.http:
+        s.http.get("/", headers={"user-agent": "Mozilla/5.0 X", "accept": "text/html",
+                                 "referer": "https://www.google.com/"})
+        s.http.get("/ask?q=send+email", headers={"user-agent": "Mozilla/5.0 X"})
+        s.http.get("/t/no-such-topic")  # 404
+        s.http.get("/robots.txt")
+        s.http.get("/icon.svg")
+        s.api("ask", {"text": "what sends mail"})
+        s.tool("list")
+    with db.connect(tmp_path / "events.db") as c:
+        rows = [dict(r) for r in c.execute("select * from visits order by rowid")]
+    assert [r.pop("at") >= before for r in rows] == [True, True]
+    assert rows == [
+        {"path": "/", "referrer": "https://www.google.com/", "agent": "Mozilla/5.0 X", "ours": 0},
+        {"path": "/ask?q=send+email", "referrer": None, "agent": "Mozilla/5.0 X", "ours": 0}]
+    assert counted.visit("GET", "/", "", 200, "text/html; charset=utf-8", "x", "", True) == (
+        "/", None, "x", 1)
+
+
+def test_a_day_keeps_at_most_visited_visits_and_each_header_cut(tmp_path, monkeypatch):
+    """No client fills the store by the pages it opens: a day's visits are VISITED at most, one
+    past them dropped, a path and its query 2,100 characters at most, a Referer 500, a client's
+    name 200."""
+    monkeypatch.setattr(relay, "VISITED", 2)
+    s = Served(tmp_path / "events.db")
+    with s.http:
+        s.http.get("/ask?q=" + "a" * 3000, headers={"referer": "https://x/" + "b" * 900,
+                                                    "user-agent": "c" * 400})
+        s.http.get("/topics")
+        s.http.get("/topics")
+    with db.connect(tmp_path / "events.db") as c:
+        rows = [dict(r) for r in c.execute("select * from visits order by rowid")]
+    assert [r["path"][:7] for r in rows] == ["/ask?q=", "/topics"]
+    assert [len(rows[0][k]) for k in ("path", "referrer", "agent")] == [2100, 500, 200]

@@ -236,6 +236,13 @@ create table if not exists called (     -- each call answered, by its UTC day, w
     n integer not null,                 -- names, or ''; how many that day
     primary key (day, what, agent, came)
 ) without rowid;
+create table if not exists visits (     -- each page a GET answered 200 (counted.visit), kept as
+    at integer not null,                -- it came, machines too, so who came, from where, on what
+    path text not null,                 -- and where they left is read for any week by any rule;
+    referrer text,                      -- never an address. at: its unix second; path: with its
+    agent text,                         -- query; referrer and agent the headers, each cut
+    ours integer not null               -- (counted's); 1 from our own address (OUR_ADDRESSES)
+);
 create table if not exists deposits (   -- each Deposited log of Vouch.sol read: VOUCH in
     contract text not null,             -- its address, lowercase
     block integer not null,
