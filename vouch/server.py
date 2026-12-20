@@ -862,11 +862,13 @@ class Counted:
         headers = {k: v.decode("latin-1") for k, v in scope["headers"]
                    if k in (b"user-agent", b"referer")}
         agent, came = headers.get(b"user-agent", ""), headers.get(b"referer", "")
+        ours = bool(scope.get("client")) and address(scope["client"][0]) in self.relay.ours
         if scope["type"] == "websocket":
             async def accepted(message):
                 await send(message)
                 if message["type"] == "websocket.accept":
-                    self.relay.count(counted.calls("WS", scope["path"], 101, b"", agent, came))
+                    self.relay.count(counted.calls("WS", scope["path"], 101, b"", agent, came,
+                                                   ours))
             return await self.app(scope, receive, accepted)
         body, status = [], 500
         mcp = scope["path"] == "/mcp"
@@ -884,7 +886,7 @@ class Counted:
             await send(message)
         await self.app(scope, read, sent)
         self.relay.count(counted.calls(scope["method"], scope["path"], status, b"".join(body),
-                                       agent, came))
+                                       agent, came, ours))
 
 
 PIECE = 64 * 1024  # bytes of an answer's body handed to uvicorn at once, whose send waits while

@@ -6,22 +6,27 @@ import json
 from urllib.parse import urlsplit
 
 OURS = "vouch/"  # how Vouch's own clients name themselves, vouch/<what> (cli.AGENT,
-# deploy/check-live.sh, the vouch owner's scripts), so a client not ours is any other
+# deploy/check-live.sh, the vouch owner's scripts), so a client not ours is any other; a call from
+# our own address (Relay.ours) counts as vouch/ours <the client it names>
 LONG = 200  # characters of a client's name kept
 SHORT = 64  # of an MCP method or tool's name, and of the host a reader came from
 CLIENT = "io.modelcontextprotocol/clientInfo"  # where MCP's 2026-07-28 has each request name its
 # client, as its older initialize did once (clientInfo)
 
 
-def calls(method, path, status, body, agent, came):
+def calls(method, path, status, body, agent, came, ours=False):
     """Each (what, agent, came) an answered call counts: none for one refused or not found (HTTP
     400 or more), so a scanner's probes count nothing. A POST to /mcp counts each JSON-RPC
     request in its body, `mcp <method>` or a tool's call `mcp <tool>`, notifications aside, its
     agent the client it names (clientInfo) where it names one; /api's `api <call>`; any other
     `<method> <path>`, a topic's page /t/, then came, the host of the page that sent its reader,
-    when one is named. agent: the call's User-Agent."""
+    when one is named. agent: the call's User-Agent. ours: whether it came from our own address,
+    so its client counts as ours."""
     if status >= 400:
         return []
+    if ours:
+        return [(what, f"{OURS}ours {who}"[:LONG], at)
+                for what, who, at in calls(method, path, status, body, agent, came)]
     agent = agent[:LONG]
     try:
         came = (urlsplit(came).hostname or "")[:SHORT] if came else ""

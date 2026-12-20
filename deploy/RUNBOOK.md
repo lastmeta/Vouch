@@ -131,7 +131,10 @@ backup it made before it, the newest (`vouch.admin restore`), roll back:
 
 `/root/vouch/.env` (mode 600), made by setup.sh: `VOUCH_KEY_VOUCH`, Vouch's key, the dev box's,
 which signs its answers and the seeded topics; without it the relay refuses to start
-(`keys.NO_VOUCH`). Edit it on the box; a ship keeps all but TAG. A change takes effect at `docker
+(`keys.NO_VOUCH`). `OUR_ADDRESSES`, the address the box sees from the dev box (`deploy/box.sh 'echo
+${SSH_CLIENT%% *}'`; more, comma-separated): a call from it counts as ours and its free ask is not
+kept (OVERVIEW.md, "Calls counted"), where the dev box's agents walk and ask Vouch; the vouch
+owner's daily check says when the box sees another. Edit it on the box; a ship keeps all but TAG. A change takes effect at `docker
 compose up -d web`. `/root/vouch/.env.pds` (mode 600), made by setup.sh as Bluesky's installer makes
 it: the PDS's JWT secret, its admin password (`createInviteCode` and the admin's calls) and its PLC
 rotation key. Without it compose refuses every service: a ship is refused at its backup and what ran

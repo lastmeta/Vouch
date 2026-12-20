@@ -94,3 +94,26 @@ def test_the_clis_calls_count_by_the_name_vouchs_own_clients_take(vouch, keyfile
         agents = {r["what"]: r["agent"] for r in c.execute("select * from called")}
     assert agents == {"api ask": cli.AGENT, "WS /": cli.AGENT}
     assert cli.AGENT.startswith(counted.OURS)
+
+
+def test_a_call_from_our_own_address_counts_as_ours_and_its_free_ask_is_not_kept(tmp_path,
+                                                                                 monkeypatch):
+    """This box's agents walk Vouch in a browser and ask it from its address (OUR_ADDRESSES,
+    deploy/RUNBOOK.md), which counts no client's name for ours: each call from it counts as one
+    of ours (counted.OURS), its client's name after it, and its free ask is answered but not
+    kept, so the counts and the asks kept are of agents not ours. The address is still not kept."""
+    monkeypatch.setenv("OUR_ADDRESSES", "198.51.100.7, 127.0.0.1")  # the MCP client's, here
+    s = Served(tmp_path / "events.db")
+    with s.http:
+        assert "topics" in s.ok("ask", text="what sends email for an agent")
+        s.http.get("/", headers={"user-agent": "Mozilla/5.0 X"})  # TestClient's: not ours
+        s.api("ask", {"text": "what sends mail"})
+    with db.connect(tmp_path / "events.db") as c:
+        rows = {(r["what"], r["agent"]): r["n"] for r in c.execute("select * from called")}
+        texts = [r["text"] for r in c.execute("select text from asked")]
+    assert rows[("mcp ask", f"{counted.OURS}ours mcp/0.1.0")] == 1
+    assert rows[("GET /", "Mozilla/5.0 X")] == 1
+    assert rows[("api ask", "testclient")] == 1
+    assert texts == ["what sends mail"]
+    assert counted.calls("GET", "/", 200, b"", "Mozilla/5.0", "", ours=True) == [
+        ("GET /", "vouch/ours Mozilla/5.0", "")]

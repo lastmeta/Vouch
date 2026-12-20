@@ -53,7 +53,8 @@ services:
 
   web:
     <<: *web
-    env_file: .env  # Vouch's key, VOUCH_KEY_VOUCH: without it the relay refuses to start
+    env_file: .env  # Vouch's key, VOUCH_KEY_VOUCH: without it the relay refuses to start;
+    # OUR_ADDRESSES (RUNBOOK.md, "Secrets")
     environment:
       <<: *chain
       VOUCH_HOST: 0.0.0.0  # no port published: the front reaches it as vouch-web

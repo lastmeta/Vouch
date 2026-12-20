@@ -334,7 +334,8 @@ than the day. A row new to the relay takes one of its address's events (the buck
 relay takes") and is kept only while the relay's growth bucket holds more than its reserve, a free
 key's; a count more takes nothing but the call. An ask not kept is answered all the same, and one
 with `keep` false is never kept: our own checks' asks (`deploy/check-live.sh`), or an agent's that
-would leave nothing. The `asked` call reads them: the asks kept since a day (UTC, `YYYY-MM-DD`)
+would leave nothing. Nor is one from our own address (`OUR_ADDRESSES`, `deploy/RUNBOOK.md`), where
+the dev box's agents ask. The `asked` call reads them: the asks kept since a day (UTC, `YYYY-MM-DD`)
 that named no topic, or with `topic` that named it, oldest first a page at a time. A free ask costs nothing to fake, so no rank,
 share or payment reads the counts: they say what some address asked, nothing of who or how many.
 
@@ -347,8 +348,10 @@ and leaves is in none of them. So each call answered is counted (`vouch/counted.
 clientInfo where it names one, else its User-Agent, 200 characters), the host of the page that
 sent a page's reader (its Referer's), and a count; never an address nor a time finer than the day.
 A call refused or not found (HTTP 400 or more) counts nothing. Vouch's own clients name themselves
-`vouch/<what>` (`counted.OURS`: the CLI, the check from outside), so a reader of the counts tells
-their calls from any other's with no address kept. The relay tallies them and writes the tally once
+`vouch/<what>` (`counted.OURS`: the CLI, the check from outside), and a call from our own address
+(`OUR_ADDRESSES`), a browser's walk from the dev box or another of its agents', counts as `vouch/ours
+<the client it names>`, so a reader of the counts tells our calls from any other's with no address
+kept. The relay tallies them and writes the tally once
 a minute (`relay.TALLY`) and as it stops, so a call waits on no write. A day holds at most 1,000
 rows, one past them dropped, so no client fills the store by the names it sends, and a count takes
 nothing of a writer's bucket. No call reads them: they leave the box in its backups, for the vouch

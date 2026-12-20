@@ -17,6 +17,7 @@ import functools
 import ipaddress
 import json
 import math
+import os
 import sqlite3
 import threading
 import time
@@ -176,6 +177,10 @@ class Relay:
         self.check = check  # whether a domain's root identifier is a key (nip05.check), when
         # the relay asks domains (checks)
         self.pubkey = nostr.pubkey(secret)
+        self.ours = {address(a.strip()) for a in os.environ.get("OUR_ADDRESSES", "").split(",")
+                     if a.strip()}  # our own addresses (deploy/RUNBOOK.md), where this box's
+        # agents walk and ask Vouch: a call from one counts as ours (counted.calls), its free ask
+        # is not kept (keep)
         self.listeners = set()  # each WebSocket held (Connection), once accepted
         self.writes, self.calls = Buckets("events", *WRITES), Buckets("requests", *CALLS)
         self.tally = {}  # (day, what, agent, came): calls counted since the last write (count)
@@ -304,7 +309,9 @@ class Relay:
     async def keep(self, text, topics):
         """An ask by text alone kept as the relay's own record (asked.keep), without who asked,
         on a thread: whether it was. One that cannot be kept is answered all the same, so
-        nothing here raises."""
+        nothing here raises; one from our own address (ours) is not kept."""
+        if client.get() in self.ours:
+            return False
         try:
             return bool(await anyio.to_thread.run_sync(
                 self._keep, client.get(), text, [t["topic"] for t in topics], time.time()))
