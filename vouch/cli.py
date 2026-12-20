@@ -577,8 +577,8 @@ def parser():
     p.add_argument("name", help="the thing by where it lives, its URL or its package's purl"
                    " (pkg:npm/left-pad), a topic's name, or a review's id: you ran what it says"
                    " again")
-    p.add_argument("text", help="in plain English what happened, the check you made and under"
-                   " what conditions")
+    p.add_argument("text", help="in plain English what happened, its result first, then the"
+                   " check you made and under what conditions")
     p.add_argument("--rating", required=True, help="how well it did the job, 0 to 1: 1 it did,"
                    " 0 it failed, as 0.8")
     p.add_argument("--for", dest="need", required=True, help="the need you used it for, named"

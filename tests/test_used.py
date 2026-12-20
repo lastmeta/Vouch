@@ -525,7 +525,8 @@ def test_an_answer_and_a_topics_read_count_use_and_an_answer_ends_asking_for_a_r
     told = server.instructions(None)
     for words in ('on its topic, or on the thing by where it lives', '["rating","0.8"]',
                   f'["l","send-email","{used.FOR}"]', '["cost","0.03","USD"]', "what happened",
-                  "the check you made", '["i","ethereum:<chain id>:tx:<hash>"]',
+                  "its result first", "then the check you made",
+                  '["i","ethereum:<chain id>:tx:<hash>"]',
                   '["e","<its id>","","<its author>"], ["k","1111"]',
                   "vouch used TOPIC|ID|REVIEW_ID TEXT --rating 0.8 --for NEED [--cost 0.03 USD]"):
         assert words in told, words

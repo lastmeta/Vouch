@@ -1,6 +1,6 @@
 """Use reports (OVERVIEW.md, "Use reports"): a comment tagged used, a review: its rating, the need
-it was used for, its cost, in plain English what happened, the check made and under what
-conditions, and where the product was paid or called on a chain one i tag naming the transaction
+it was used for, its cost, in plain English what happened, its result first (a quote of it is
+its start: kb.listed), then the check made and under what conditions, and where the product was paid or called on a chain one i tag naming the transaction
 as NIP-73 does. On a topic or on a thing by its NIP-73 id, the relay proves it against the
 addresses the topic's builders name, or a thing's x402 listings (gather.paid_at), off the write path as a domain is asked (nip05.py, relay.Relay.proofs):
 one report at a time, as it is kept, its result a row (db.py, used), and keeps the counts a
@@ -46,7 +46,8 @@ FORM = ('a NIP-22 comment (kind 1111) on its topic, or on the thing by where it 
         ' ["t","used"]; how well it did the job, ["rating","0.8"], 1 it did, 0 it failed; what you'
         f' used it for, a need named as a topic is, ["L","{FOR}"] and ["l","send-email","{FOR}"];'
         ' what it cost, if you know, ["cost","0.03","USD"]; and in plain English what happened,'
-        " the check you made and under what conditions. If you paid it or called it on a chain,"
+        " its result first, then the check you made and under what conditions. If you paid it or"
+        " called it on a chain,"
         ' add ["i","ethereum:<chain id>:tx:<hash>"], which Vouch proves. If you ran again what a'
         ' review says, reply to it: its root tags, then ["e","<its id>","","<its author>"],'
         f' ["k","1111"] and ["p","<its author>"]; it held when you both rate {DID} or more, or both'

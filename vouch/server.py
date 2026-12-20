@@ -430,7 +430,8 @@ def calls(relay):
                 " documented or its package's Package URL (pkg:npm/left-pad); a topic's name; or"
                 " a review's id, to say what you found when you ran again what it says."))],
             text: Annotated[str, Field(description=(
-                "In plain English what happened, the check you made and under what"
+                "In plain English what happened, its result first (how often it did the job,"
+                " how fast, what it cost), then the check you made and under what"
                 " conditions."))],
             rating: Annotated[float, Field(ge=0, le=1, description=(
                 "How well it did the job, 0 to 1: 1 it did, 0 it failed, as 0.8."))],
@@ -687,6 +688,8 @@ def app(path, secret, reader=None, check=None, rpcs=None):
                          None if name in READS else name in UNDOES)),
                      structured_output=False)
 
+    cost = {}  # web.context_cost of what /mcp serves, the home's
+
     @mcp.custom_route("/", methods=["GET"])
     async def nip11(request):
         accept = request.headers.get("accept", "")
@@ -696,7 +699,9 @@ def app(path, secret, reader=None, check=None, rpcs=None):
                 "access-control-allow-methods": "GET", "vary": "Accept"})
         if "text/html" in accept:  # a browser: a person's page, the text at /llms.txt
             figures, base = await relay.read(web.read_figures), str(request.base_url).rstrip("/")
-            return Response(web.home(base, figures, card(base)["name"]),
+            if not cost:  # read once: its tools never change while it runs
+                cost.update(web.context_cost(await mcp.list_tools(), mcp.instructions))
+            return Response(web.home(base, figures, card(base)["name"], cost),
                             headers=web.headers() | {"vary": "Accept"}, media_type="text/html")
         return agent_text(request)
 

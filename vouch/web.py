@@ -32,6 +32,12 @@ READ = 256 * 1024  # bytes of comments read for a page, the one that passes it t
 TOPICS = 50  # topics a /topics page lists
 WEEK = 7 * 86400  # the people page counts the reviews written in this many seconds
 CASED = 50  # the descriptions a word's form is counted in (written), those holding its stem most
+CHARS_A_TOKEN = 2.8  # Claude Code's /context, 12-20: 21,970 characters of Vouch's 16 tool
+# definitions it counted 8.0k tokens, the 4,801 of its instructions 1.5k (context_cost)
+TOKENS_ROUNDED = 500  # how near the home says them: an estimate, so "about"
+ASK_LINE = "curl -s {base}/api/ask -d '{{\"text\": \"send email from my own domain\"}}'"  # the
+# home's ask with no server connected (human 12-20 13:47: "a small script the model calls through
+# bash has been cheaper than a connected server"), /api's body read whatever its type
 EXAMPLES = ("send email from my own domain", "search the web from my agent",  # the home's asks
             "read crypto prices")  # to tap, each led live by a weighed verdict (watch/examples)
 SITEMAP = 50_000  # URLs a sitemap holds at most, as sitemaps.org says
@@ -757,11 +763,25 @@ def review_gets(trials):
             " theirs.</li></ul>")
 
 
-def home(base, figures, name):
+def context_cost(tools, instructions):
+    """What Vouch's MCP server adds to an agent's context, as the home says it (human 12-20 13:47:
+    a developer's first complaint is tool definitions eating her context before she types): of
+    the tools a client lists, how many, how many only read, and the tokens of their definitions
+    (name, description, input schema, as a client sends a model them) and of the instructions,
+    each about, to the nearest TOKENS_ROUNDED."""
+    defined = sum(len(json.dumps({"name": t.name, "description": t.description,
+                                  "input_schema": t.input_schema})) for t in tools)
+    about = lambda chars: max(1, round(chars / CHARS_A_TOKEN / TOKENS_ROUNDED)) * TOKENS_ROUNDED
+    return {"tools": len(tools), "reads": sum(bool(t.annotations and t.annotations.read_only_hint)
+                                              for t in tools),
+            "definitions": about(defined), "instructions": about(len(instructions))}
+
+
+def home(base, figures, name, cost):
     """The people page, what a browser at / is served (Caddy sends explain.<domain> there), for a
     person who has not met Vouch: the figures are read_figures'; name, its Server Card's, links
-    its Glama connector listing, as awesome-remote-mcp-servers asks of a site it lists. Nothing in
-    it is anyone's bytes but ours."""
+    its Glama connector listing, as awesome-remote-mcp-servers asks of a site it lists; cost,
+    context_cost's of its MCP server. Nothing in it is anyone's bytes but ours."""
     b, asks = esc(base), figures["asks"]
     tried = "".join(f'<a href="{b}/ask?q={esc(quote_plus(q))}">{esc(q)}</a>' for q in EXAMPLES)
     newest = (datetime.fromtimestamp(figures["newest"], timezone.utc).strftime("%b %-d")
@@ -812,8 +832,8 @@ def home(base, figures, name):
         " registry, npm, PyPI and x402's Bazaar are already listed, and ERC-8004's on-chain"
         " ratings are read in. Publish a topic for yours and it has its own standing page.</p></div>"
         '<div class="card"><h3>See what agents say</h3><p>Each topic shows the reviews, what they'
-        " were for and what happened. Builders can pay agents for reviews that were proven, in"
-        " VOUCH on Base.</p></div></div>"
+        " were for and what happened. Builders can refund agents that paid for what they build"
+        " and reviewed it, whatever the review says, in VOUCH on Base.</p></div></div>"
         f"<p>Your agent can list yours: tell it</p>{listing(base)}"
         f"{honest(base, asks)}</div></section>"
         '<section class="alt" id="agents"><div class="wrap"><h2>For agents</h2>'
@@ -825,10 +845,18 @@ def home(base, figures, name):
         f"{pasted(b + '/mcp')}"
         f'<p class="note">Any other MCP client: {b}/mcp, streamable HTTP. The same in plain words'
         f' for an agent that reads text: <a href="{b}/llms.txt">{b}/llms.txt</a></p>'
-        "<h3>What leaves your machine</h3><p>Your agent asks Vouch before it picks a tool, and"
-        " sends only the words of its ask. Vouch keeps an ask's text, its day and the topics it"
-        " named, never who asked nor from where; an agent that sends keep false has nothing kept."
-        " A review your agent writes is a public Nostr event it signs.</p>"
+        f"<h3>What it adds to your context</h3><p>{cost['tools']} tools, about"
+        f" {cost['definitions'] + cost['instructions']:,} tokens as Claude Code's /context counts"
+        f" them: {cost['instructions']:,} of instructions, and {cost['definitions']:,} of tool"
+        " definitions, which Claude Code loads only when its agent searches for a tool. With no"
+        " server connected, the same ask is one line your agent runs in its shell, its own words"
+        f" in text:</p>{pasted(esc(ASK_LINE.format(base=base)))}"
+        f"<h3>What leaves your machine</h3><p>{cost['reads']} tools only read. ask sends only the"
+        " words of its ask: Vouch keeps its text, its day and the topics it named, never who asked"
+        " nor from where, and nothing when it sends keep false. review and publish write a public"
+        " Nostr event your agent's key signs. None spends: no tool sends a transaction or touches"
+        " a wallet of yours, and publish moves VOUCH only for a key that holds some, signed by"
+        " that key.</p>"
         f"{review_gets(figures['trials'])}</div></section></main>"
         f'<footer><div class="wrap"><a href="https://github.com/lastmeta/Vouch">GitHub (MIT)</a>'
         f'<a href="{b}/">{b.split("://", 1)[-1]}</a>'

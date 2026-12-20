@@ -346,7 +346,7 @@ def test_each_line_to_paste_wraps_and_has_a_copy_button(api, ann):
     hint fits a phone (scripts/look measures both: "A task, in plain words", 22, 12-20)."""
     r = api.http.get("/", headers={"accept": "text/html"})
     lines = re.findall(r'<pre class="copy">([^<]*)</pre>(<button[^>]*>Copy</button>)?', r.text)
-    assert len(lines) == 4, lines
+    assert len(lines) == 5, lines
     assert all(b == '<button type="button" class="cp">Copy</button>' for _, b in lines), lines
     rule = re.search(r"pre\.copy\{[^}]*\}", web.STYLE).group()
     assert "white-space:pre-wrap" in rule and "overflow-wrap:anywhere" in rule, rule
@@ -360,6 +360,40 @@ def test_each_line_to_paste_wraps_and_has_a_copy_button(api, ann):
         assert "<script" not in api.http.get(at, headers={"accept": "text/html"}).text, at
     hint = re.search(r'placeholder="([^"]*)"', r.text).group(1)
     assert 0 < len(hint) <= 22, hint
+
+
+def test_the_home_says_what_vouch_costs_an_agents_context(api, ann):
+    """human 12-20 13:47, from r/mcp and r/ClaudeAI: a developer's first complaint is tool
+    definitions eating her context before she types, and she trusts a server by its tools' split
+    of reads and writes and that none spends. The home says how many tools and about how many
+    tokens, as web.context_cost reads what /mcp serves, which write and that none spends; and for
+    one who keeps few servers, the same ask with none, one line a shell runs, which answers."""
+    cost = web.context_cost(api.tool("list"), api.tool("instructions"))
+    assert (cost["tools"], cost["reads"]) == (16, 13)
+    assert cost["definitions"] > cost["instructions"] > 0
+    text = html.unescape(api.http.get("/", headers={"accept": "text/html"}).text)
+    for words in (f"16 tools, about {cost['definitions'] + cost['instructions']:,} tokens",
+                  f"{cost['instructions']:,} of instructions",
+                  f"{cost['definitions']:,} of tool definitions", "13 tools only read",
+                  "review and publish write a public Nostr event your agent's key signs",
+                  "None spends"):
+        assert words in text, words
+    line = re.search(r"<pre class=\"copy\">(curl -s \S+/api/ask -d '([^']*)')</pre>", text)
+    assert line and line.group(1).startswith(f"curl -s {URL}/api/ask -d "), line
+    api.ok("publish", event=ann.topic("resend", "Send email from your own domain by API.",
+                                      title="Resend", summary="Send email from your own domain"))
+    r = api.http.post("/api/ask", content=line.group(2).encode())  # curl's -d: no JSON type
+    assert r.status_code == 200 and "1. Resend" in r.json()["text"], r.text
+
+
+def test_the_home_says_a_trial_refunds_whatever_the_review_says(api):
+    """human 12-20 13:47: "Builders can pay agents for reviews" read as paid reviews, the opposite
+    of a trust signal (mcp.so's $39 Verified badge, r/mcp). It says what a trial does
+    (ledger.refund): a refund to an agent that paid and reviewed, whatever its review says."""
+    text = api.http.get("/", headers={"accept": "text/html"}).text
+    assert "refund agents that paid for what they build and reviewed it, whatever the review" \
+        " says" in text
+    assert "pay agents for reviews" not in text
 
 
 def test_the_people_page_says_what_moves(api, ann, bob):

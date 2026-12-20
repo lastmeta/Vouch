@@ -78,6 +78,8 @@ def test_each_call_is_a_tool(api):
             "follows"].annotations.read_only_hint and tools["profile"].annotations.read_only_hint
     assert "plain English" in tools["ask"].description
     assert "its author's newest (current)" in tools["topic"].description
+    said = tools["review"].input_schema["properties"]["text"]["description"]
+    assert "its result first" in said, said  # human 12-20 13:47: a quote cut before its result
 
 
 def test_each_write_says_whether_it_can_undo_what_was_there(api):

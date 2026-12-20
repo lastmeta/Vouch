@@ -100,8 +100,8 @@ its own assertion.
   its `A` tag, its root scope, names the address of a version of it (`30818:<pubkey>:<d>`), and
   it is a comment on the topic, whichever version that shows.
 - **A use report**, a review, is a comment tagged `["t","used"]` by one who used what a topic
-  names, or a thing: in plain English what happened, the check it made and under what
-  conditions, and beside its words its fields, each one at most (`used.problem`): how well it
+  names, or a thing: in plain English what happened, its result first, since a quote of it is
+  its start (`kb.listed`), then the check it made and under what conditions, and beside its words its fields, each one at most (`used.problem`): how well it
   did the job, `["rating","0.8"]`, a decimal from 0 to 1, 1 it did, 0 it failed (schema.org's
   reviewRating, as the review kinds proposed to the NIPs tag it); the need it was used for, a
   NIP-32 label in Vouch's namespace, `["L","dev.vouchindex.for"]` and
