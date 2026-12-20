@@ -31,10 +31,13 @@
 	handle @pds {
 		reverse_proxy vouch-pds:3000
 	}
+	# the people page's path till 12-19, where search engines still send readers
+	redir /explain / permanent
 	reverse_proxy vouch-web:8790
 }
 
-# the people page's first home: each path of it sent to the root, where a browser gets that page
+# the people page's first home: each path of it sent to the root, where a browser gets that page,
+# as /explain is (above)
 explain.{$VOUCH_DOMAIN} {
 	redir https://{$VOUCH_DOMAIN}/ permanent
 }

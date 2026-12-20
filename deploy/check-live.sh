@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Checks Vouch live from outside (RUNBOOK.md, "After every ship"): deploy/check-live.sh [tag] [-q].
 # Its NIP-11 document answers over HTTPS on its domain with a valid certificate, http and www send
-# there, a REQ over wss is answered to its EOSE, /api/ask answers an ask by text (keep false:
+# there, as /explain does to the home, a REQ over wss is answered to its EOSE, /api/ask answers an ask by text (keep false:
 # not kept, so no builder reads it in asked), /mcp lists its tools, /topics and /robots.txt answer as pages, Bluesky's PDS
 # answers /xrpc/_health, web runs the tag's image
 # (when one is given), its disk is under 80% full, and Vouch's own health check in web
@@ -31,6 +31,7 @@ grep -q '"name":"Vouch"' <<<"$r" && say ok "$url answers its NIP-11 document ove
   || say no "$url/: ${r:-no answer} (certificate or server)"
 r=$(code "http://$host/"); case $r in 30?\ https://$host/) say ok "http sends to https";; *) say no "http://$host/: $r";; esac
 r=$(code "https://www.$host/"); case $r in 30?\ https://$host/) say ok "www sends to $host";; *) say no "https://www.$host/: $r";; esac
+r=$(code "$url/explain"); case $r in 301\ https://$host/) say ok "/explain sends to the home";; *) say no "$url/explain: $r";; esac
 r=$(python3 - "$host" 2>&1 <<'PY'
 import json, os, socket, ssl, sys
 from websockets.sync.client import connect
