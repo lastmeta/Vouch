@@ -386,7 +386,7 @@ def test_a_bounty_is_awarded_by_its_asker_to_replies_and_versions_that_answered(
              " marked award")
     assert [led.refused.get(e["id"]) for e in events[7:]] == [
         None, None, "a bounty is awarded by whoever put it", wrong, wrong,
-        "an award is a positive amount, at most the 3 VOUCH left"]
+        "an award is at most the 3 VOUCH left"]
     assert led.earned == {bob.pubkey: 4_200_000, carl.pubkey: 3_150_000}
     assert led.balance[ann.pubkey] == 0 and led.bounties[b["id"]].left == 3 * UNIT
     late = award(ann, b, r1, UNIT, T + 7 * DAY + 40)

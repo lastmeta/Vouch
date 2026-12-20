@@ -133,7 +133,7 @@ def proceeds(supply, n, price, tax):
     """What selling n of supply shares returns: their curve price, shares supply-n+1 to supply,
     less the exit tax (rounded up), which stays in the curve."""
     gross = cost(supply - n, n, price)
-    return gross - -(-gross * tax.numerator // tax.denominator)
+    return gross - math.ceil(gross * tax)
 
 
 def day_of(t):
@@ -171,7 +171,7 @@ class Bounty:
     id: str
     by: str
     ask: str
-    at: int
+    ends: int  # bounty_days after it was put: awarded before, burned at the first day's end after
     left: int
 
 
@@ -357,11 +357,12 @@ class World:
             self._builders[d] = {pubkey for pubkey, _ in used.builders(self.c, d)}
         return self._builders[d]
 
-    def began(self, d):
-        """The date of a topic's oldest version, None when it has none: from the index of its
+    def began(self, d, t):
+        """Whether a topic had a version by time t: its oldest's date from the index of its
         versions, none read."""
-        return self.c.execute("select min(created_at) from events where kind = ? and d = ?",
-                              (kb.WIKI, d)).fetchone()[0]
+        first = self.c.execute("select min(created_at) from events where kind = ? and d = ?",
+                               (kb.WIKI, d)).fetchone()[0]
+        return first is not None and first <= t
 
     def dated(self, d, id):
         """The date of a topic's version by its id, None when the topic has no such version:
@@ -591,17 +592,21 @@ def refund(led, proof):
     """A proof paid: the oldest open trial of its topic that has a refund left, has not paid its
     identity and whose least payment it meets (the same asset, at least the amount) pays it its
     amount; one whose last refund is paid is done."""
-    open_ = led.trials.get(proof.topic, {})
-    for id, t in open_.items():
+    for t in led.trials.get(proof.topic, {}).values():
         if proof.identity not in t.paid and proof.asset == t.asset and proof.amount >= t.least:
             t.paid[proof.identity] = None
             t.left -= 1
             led.balance[proof.identity] += t.n
             if not t.left:
-                del open_[id]
+                done(led, t)
             break
-    if proof.topic in led.trials and not open_:
-        del led.trials[proof.topic]
+
+
+def done(led, trial):
+    """A trial no longer open, and its topic's open trials gone with the last of them."""
+    del led.trials[trial.topic][trial.id]
+    if not led.trials[trial.topic]:
+        del led.trials[trial.topic]
 
 
 def prune(led, start):
@@ -634,7 +639,7 @@ def expire(led, end):
     lost. No + moves it: a key costs nothing, so a reply's author's other key, its stake behind
     the reply's +, would take of every bounty left (ECONOMICS.md, Bounties)."""
     for b in list(led.bounties.values()):
-        if b.at + led.params.bounty_days * DAY < end:
+        if b.ends < end:
             del led.bounties[b.id]
             led.burned += b.left
 
@@ -644,14 +649,13 @@ def close(led, w, day, ended):
     version's holders, talkers and editors. The top-ups are minted once the day has ended, into
     the bank, and the split is paid PAID_S on (pay)."""
     p = led.params
-    awarded = sum(a.n for a in day.awards)
-    rate = p.top_up if awarded else 0
-    split = {"day": day.d, "date": date(day.d), "final": False, "awarded": awarded, "minted": 0,
+    split = {"day": day.d, "date": date(day.d), "final": False,
+             "awarded": sum(a.n for a in day.awards), "minted": 0,
              "burned": led.burned - day.burned_before,
              "topics": [], "replies": defaultdict(int), "paid": 0}
     topics = {}
     for a in day.awards:
-        top = math.floor(a.n * rate)
+        top = math.floor(a.n * p.top_up)
         split["minted"] += top
         if version := w.version(a.to):
             d = nostr.tag(version, "d") or ""
@@ -727,7 +731,7 @@ def short(what, n, have, of="the balance"):
 def apply(led, w, e, day):
     """A money event applied to the ledger at its time; why not, when it is refused."""
     p, who, t, kind = led.params, e["pubkey"], e["created_at"], e["kind"]
-    if kind in (GRANT, STAKE, UNSTAKE, BOUNTY, WITHDRAW, TRIAL):
+    if kind in (GRANT, STAKE, UNSTAKE, BOUNTY, AWARD, WITHDRAW, TRIAL):
         if (n := amount(nostr.tag(e, "amount"))) is None or n <= 0:
             return "amount is a positive number of VOUCH, at most 6 decimal places"
     if kind == GRANT:
@@ -755,7 +759,7 @@ def apply(led, w, e, day):
             return "a d tag names the topic, a shares tag how many, a whole number of at most" \
                    " 15 digits"
         supply = led.supply(d)
-        if (began := w.began(d)) is None or began > t:
+        if not w.began(d, t):
             return f"no topic {d!r} yet"
         if kind == BUY:
             price = cost(supply, n, p.share_price)
@@ -782,21 +786,20 @@ def apply(led, w, e, day):
             return "a bounty names an ask by its e tag"
         if ask["pubkey"] != who:
             return "a bounty is put on an ask by its asker"
-        fee = -(-n * p.fee.numerator // p.fee.denominator)
+        fee = math.ceil(n * p.fee)
         if why := short("a bounty and its fee", n + fee, led.balance[who]):
             return why
         led.balance[who] -= n + fee
         led.burned += fee
-        led.bounties[e["id"]] = Bounty(e["id"], who, ask["id"], t, n)
+        led.bounties[e["id"]] = Bounty(e["id"], who, ask["id"], t + p.bounty_days * DAY, n)
     elif kind == AWARD:
-        b, to, n = led.bounties.get(nostr.marked(e, "bounty")), nostr.marked(e, "award"), \
-            amount(nostr.tag(e, "amount"))
-        if not b or t >= b.at + p.bounty_days * DAY:
+        b, to = led.bounties.get(nostr.marked(e, "bounty")), nostr.marked(e, "award")
+        if not b or t >= b.ends:
             return "an award names an open bounty by an e tag marked bounty"
         if b.by != who:
             return "a bounty is awarded by whoever put it"
-        if n is None or n <= 0 or n > b.left:
-            return f"an award is a positive amount, at most the {decimal(b.left)} VOUCH left"
+        if n > b.left:
+            return f"an award is at most the {decimal(b.left)} VOUCH left"
         if w.replied(b.ask, to, t) in (None, who) and not (
                 to in w.named(b.ask) and (v := w.version(to)) and v["created_at"] <= t):
             return "an award goes to a reply to the ask, or a version its answer named, by an" \
@@ -813,26 +816,23 @@ def apply(led, w, e, day):
                 least[1]) or not (floor := nostr.whole(least[2], used.AMOUNT)):
             return "a trial names the least payment that earns a refund by a least tag: an asset" \
                    " and an amount above zero"
-        if (began := w.began(d)) is None or began > t:
+        if not w.began(d, t):
             return f"no topic {d!r} yet"
-        if n * reports < p.trial_least:
+        if (holds := n * reports) < p.trial_least:
             return f"a trial holds at least {decimal(p.trial_least)} VOUCH"
-        builder, builders = who in w.builders(d), w.builders(d)
+        builder = who in (builders := w.builders(d))
         if sum((t.by in builders) == builder for t in led.trials.get(d, {}).values()) >= p.trials:
             return f"a topic holds at most {p.trials} open trials" + (
                 " of its builders' own" if builder else " but its builders'")
-        if why := short(f"a trial of {reports} refunds", n * reports, led.balance[who]):
+        if why := short(f"a trial of {reports} refunds", holds, led.balance[who]):
             return why
-        led.balance[who] -= n * reports
+        led.balance[who] -= holds
         led.trials[d][e["id"]] = Trial(e["id"], who, d, n, reports, t, least[1], floor)
     elif kind == END:
-        d = nostr.tag(e, "d") or ""
-        trial = led.trials.get(d, {}).get(nostr.tag(e, "e"))
+        trial = led.trials.get(nostr.tag(e, "d"), {}).get(nostr.tag(e, "e"))
         if not trial or trial.by != who:
             return "an end names an open trial by its d and e tags, and is its funder's"
-        del led.trials[d][trial.id]
-        if not led.trials[d]:
-            del led.trials[d]
+        done(led, trial)
         if trial.left:
             led.returns.append((t + PAID_S, who, trial.n * trial.left))
     elif kind == WITHDRAW:

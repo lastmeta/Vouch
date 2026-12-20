@@ -64,7 +64,7 @@ create index if not exists events_shown on events (d, defers, plus desc, first)
 -- the reactions to an event, each identity's oldest first, and each one's vote (store.plus)
 create index if not exists events_reactions on events (
     target, pubkey, created_at, id, plus, hidden_by) where target is not null;
--- a thread's replies, the earliest first, and who wrote each (ledger.World.replies)
+-- a thread's replies, the earliest first, and who wrote each (ledger.World.replied)
 create index if not exists events_replies on events (
     root, created_at, id, pubkey) where root is not null;
 -- a topic's comments, the oldest first (kb.topic)
