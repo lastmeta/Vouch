@@ -4,7 +4,7 @@ and answered by Vouch's own key; a topic's, a thread's and a thing's views."""
 import math
 import time
 
-from vouch import anchors, gather, ledger, nip05, nostr, postings, store, used, weight
+from vouch import gather, ledger, nip05, nostr, postings, store, used, weight
 
 WIKI = store.WIKI  # NIP-54's article
 normalize = nostr.normalize  # a topic's d tag from its name
@@ -422,7 +422,7 @@ def cut(*blocks):
 def thing_by(c, r):
     """A review found by its root, as by_reviews says it."""
     e = store.get(c, r["id"])
-    review = {"id": e["id"], "rating": used.rated(e), "weight": anchors.rank(c, e["pubkey"]),
+    review = {"id": e["id"], "rating": used.rated(e), "weight": weight.rank(c, e["pubkey"]),
               "content": listed(e["content"])}
     if d := topic_of(at := r["root"]):
         shown = store.get(c, store.shown(c, d))

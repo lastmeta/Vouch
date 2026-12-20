@@ -117,10 +117,7 @@ def about(c, e, topics):
         return []
     if (at := nostr.tag(e, "A")) not in topics:
         kind, by, d = at.split(":", 2)
-        now = c.execute("select * from events indexed by events_current where kind = ? and"
-                        " pubkey = ? and d = ? and superseded_by is null and hidden_by is null",
-                        (int(kind), by, d)).fetchone()
-        things = named(store.event(now)) if now else []
+        things = named(now) if (now := store.current(c, int(kind), by, d)) else []
         topics[at] = [(THING, i, k) for i, k in things] or [(TOPIC, at, None)]
     return topics[at]
 
@@ -171,6 +168,22 @@ def published(c, by, kind):
     return {r["d"]: json.loads(r["tags"]) for r in c.execute(
         "select d, tags from events indexed by events_current where kind = ? and pubkey = ? and"
         " d is not null and superseded_by is null and hidden_by is null", (kind, by))}
+
+
+def asserted(tags):
+    """The rank a key's assertion (USER) gives it, as its tags say."""
+    return int(dict(tags).get("rank", 0))
+
+
+def rank(c, key):
+    """The rank the weight key (KEY) gives a key now (USER), 0 where it gives none: a reader's
+    weight of its reviews (shown, kb, web, anchors.py)."""
+    return asserted(e["tags"]) if (e := store.current(c, USER, KEY, key)) else 0
+
+
+def weighed(c):
+    """{key: rank} of each key the weight key (KEY) ranks above 0 now (USER)."""
+    return {k: r for k, tags in published(c, KEY, USER).items() if (r := asserted(tags))}
 
 
 def publish(c, secret, now=None):
@@ -227,10 +240,7 @@ def chain_ratings(c, at):
 def addressed(c):
     """{address: (key, rank)} of each Ethereum address of each key the weight key (KEY) ranks
     above 0 now (USER): a rating ERC-8004 keeps by that address is that key's (used.addresses)."""
-    return {a: (r["d"], rank) for r in c.execute(
-        "select d, tags from events indexed by events_current where kind = ? and pubkey = ? and"
-        " d is not null and superseded_by is null and hidden_by is null", (USER, KEY))
-        if (rank := int(dict(json.loads(r["tags"])).get("rank", 0))) for a in used.addresses(r["d"])}
+    return {a: (k, r) for k, r in weighed(c).items() for a in used.addresses(k)}
 
 
 def shown(c, kind, d):
@@ -250,12 +260,8 @@ def shown(c, kind, d):
         theirs = chained(c, keys, d)
         ratings["weighed"] = len({r[1] for r in theirs})
     said_too = {"erc8004": ratings} if ratings else {}
-    row = c.execute("select * from events indexed by events_current where kind = ? and pubkey = ?"
-                    " and d = ? and superseded_by is null and hidden_by is null",
-                    (kind, KEY, d)).fetchone()
-    if not row:
+    if not (e := store.current(c, kind, KEY, d)):
         return {"thing": d, "rests_on": [], **said_too} if said_too else None
-    e = store.event(row)
     said = {t[0]: t[1] for t in e["tags"] if len(t) > 1}
     out = {("thing" if kind == THING else "address"): d,
            **({"rank": int(said["rank"])} if "rank" in said else {}),
@@ -266,12 +272,8 @@ def shown(c, kind, d):
     reviews = list(map(store.event, c.execute(
         "select * from events where id in (select value from json_each(?)) and hidden_by is null"
         " order by created_at, id", (json.dumps([t[1] for t in nostr.tags(e, "e")]),))))
-    weighed = {r["d"]: int(dict(json.loads(r["tags"])).get("rank", 0)) for r in c.execute(
-        "select d, tags from events indexed by events_current where kind = ? and pubkey = ? and"
-        " d in (select value from json_each(?)) and superseded_by is null and hidden_by is null",
-        (USER, KEY, json.dumps([r["pubkey"] for r in reviews])))}
     rests = {r["pubkey"]: {"review": r["id"], "pubkey": r["pubkey"], "rating": used.rated(r),
-                           "weight": weighed.get(r["pubkey"], 0)} for r in reviews}
+                           "weight": rank(c, r["pubkey"])} for r in reviews}
     for _, address, chain_id, agent, n, r in theirs:  # a key's last, as verdicts takes it
         if (k := keys[address][0]) not in rests:
             rests[k] = {"agent": f"eip155:{chain_id}:{agent}", "address": address, "index": n,

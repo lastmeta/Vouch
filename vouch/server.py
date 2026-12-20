@@ -25,7 +25,7 @@ from starlette.requests import ClientDisconnect
 from starlette.responses import JSONResponse, PlainTextResponse, Response
 from starlette.routing import Route, WebSocketRoute
 
-from vouch import (asked as asks, anchors, chain, counted, db, kb, keys, ledger, nip05, nostr, port,
+from vouch import (asked as asks, chain, counted, db, kb, keys, ledger, nip05, nostr, port,
                    relay_url, store, used, web, weight)
 from vouch.relay import MAX_MESSAGE, MAX_SUBS, UNSENT, Relay, address, again, client
 
@@ -477,7 +477,7 @@ def calls(relay):
         except ValueError as e:
             raise Refused(f"invalid: {e}") from None
         await _publish(event)
-        weighs = await relay.read(anchors.rank, event["pubkey"])
+        weighs = await relay.read(weight.rank, event["pubkey"])
         return {"id": event["id"], **on, "identity": event["pubkey"],
                 "npub": nostr.npub(event["pubkey"]), "weight": weighs,
                 **({} if weighs else {"message": UNWEIGHED}),

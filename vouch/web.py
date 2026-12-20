@@ -22,7 +22,7 @@ from xml.sax.saxutils import escape as xml
 
 from markdown_it import MarkdownIt
 
-from vouch import anchors, kb, ledger, nostr, store, used, weight
+from vouch import kb, ledger, nostr, store, used, weight
 
 COMMENTS = 20  # a topic page's comments, the first page of them
 ASKED_DAYS = 30  # a topic page counts the asks that named it in this many UTC days, today's too,
@@ -411,7 +411,7 @@ def under(c, at):
 def read_need(c, need):
     """What a need's page shows (prime 12-06: "This is your best choice now"), None where no
     review in view names it: each thing its reviews are on (under), best first by the rating its
-    weighed reviews expect (kb.expected over each key's newest, its weight anchors.rank's: an
+    weighed reviews expect (kb.expected over each key's newest, each weighed by weight.rank: an
     unweighed key's has no say), then by the plain mean rating of each key's newest, then by its reviewers, then
     by its newest review; each its title, summary and reviews of the need, newest first, each
     with its reviewer's weight. Then the things listed that fit the need's words (kb.found) with
@@ -428,7 +428,7 @@ def read_need(c, need):
         newest = {}
         for e in reviews:
             newest.setdefault(e["pubkey"], e)
-            weights.setdefault(e["pubkey"], anchors.rank(c, e["pubkey"]))
+            weights.setdefault(e["pubkey"], weight.rank(c, e["pubkey"]))
         rated = [(float(r), weights[p]) for p, e in newest.items()
                  if (r := used.rated(e)) is not None]
         thing = {"at": at, "topic": None, "title": None, "summary": "",

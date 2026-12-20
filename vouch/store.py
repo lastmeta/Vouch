@@ -68,7 +68,7 @@ def accept(c, e, refuse=None):
         return False, "invalid: a topic's d tag is its name normalized as NIP-54 says", False
     if why := used.problem(e):  # a review's fields, summed as written
         return False, f"invalid: {why}", False
-    newer = before = None
+    newer = None
     if d is not None:  # a version: its address's current one is an index's entry (db.py)
         now = c.execute(
             "select id, created_at from events indexed by events_current where kind = ? and"
@@ -79,7 +79,6 @@ def accept(c, e, refuse=None):
         elif now:
             c.execute("update events set superseded_by = ?, first = null where id = ?",
                       (e["id"], now["id"]))
-            before = now["id"]
     hidden = None if e["kind"] == 5 else c.execute(  # its author's request, kept before it,
         # that hides it: one naming it by e, or the one its address's row says, by its date
         "select r.id from events r join tags t on t.event = r.id where r.kind = 5 and"
@@ -104,7 +103,7 @@ def accept(c, e, refuse=None):
     if e["kind"] == COMMENT and (on := topic or used.thing(e)) and used.parse(e) is not None:
         used.kept(c, e, on)  # a use report, on a topic or a thing
     if not hidden and newer is None:  # in view and current: the reviews' index (anchors.kept)
-        anchors.kept(c, e, before)
+        anchors.kept(c, e)
     if e["kind"] == 5:
         hide(c, e)
     elif e["kind"] == 0 and newer is None:  # its author's current profile: the domain it names
@@ -303,7 +302,7 @@ def hide(c, request):
         nip05.claim(c, request["pubkey"])
     comments = [id for kind, _, _, id in hidden if kind == COMMENT]
     used.hidden(c, comments)  # use reports
-    anchors.hidden(c, comments)  # out of the index
+    anchors.out(c, comments)  # out of the reviews' index
     topics = [d for kind, d, *_ in hidden if kind == WIKI]  # by its own versions of each
     for d in set(topics):
         c.execute(f"update events indexed by events_current set first = ({FIRST}) where kind = ?"
@@ -723,12 +722,13 @@ def notified(c, who, since, cursor, most):
               " null and created_at >= ?", [who, *them, since, who, since], cursor, most)
 
 
-def current(c, kind, who):
+def current(c, kind, who, d=""):
     """An identity's event of a replaceable kind (NIP-01), its profile (0) or its follow list
-    (FOLLOWS): its current one, None when it has none or that one is hidden."""
+    (FOLLOWS), or of an address, kind:who:d: its current one, None when it has none or that one
+    is hidden."""
     row = c.execute("select * from events indexed by events_current where kind = ? and"
-                    " pubkey = ? and d = '' and superseded_by is null and hidden_by is null",
-                    (kind, who)).fetchone()
+                    " pubkey = ? and d = ? and superseded_by is null and hidden_by is null",
+                    (kind, who, d)).fetchone()
     return row and event(row)
 
 

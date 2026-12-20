@@ -12,7 +12,7 @@ import pytest
 
 from conftest import Who
 from test_server import URL, Served
-from vouch import anchors, db, gather, nostr, used, web
+from vouch import db, gather, nostr, used, web, weight
 
 SM = "{http://www.sitemaps.org/schemas/sitemap/0.9}"
 EVIL = "<script>alert(1)</script><img src=x onerror=alert(2)>&amp; \"'"
@@ -693,7 +693,7 @@ def test_a_need_is_a_page_of_what_was_used_for_it_best_first_by_weighed_reviews(
     yet; a thing a topic names under that topic; a review for another need nowhere; then the
     things listed that fit the need's words, not yet reviewed. The topic's page links each need
     its reviews name, those on a thing it names too."""
-    monkeypatch.setattr(anchors, "rank", lambda c, pubkey: 50 if pubkey == carl.pubkey else 0)
+    monkeypatch.setattr(weight, "rank", lambda c, pubkey: 50 if pubkey == carl.pubkey else 0)
     stamp = "https://www.bitstamp.net/api/"
     topics = {d: ann.topic(d, "words", title=t, summary=s, more=m) for d, t, s, m in (
         ("binance-api", "Binance API", "Klines from 2017", [["i", "https://binance.example/mcp"]]),
