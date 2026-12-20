@@ -302,9 +302,13 @@ Vouch's relay answers each ask it receives:
    a verdict earned on another need orders nothing; each card has the rating they lead one to
    expect (`kb.expected`: Laplace's rule of succession, a uniform prior's posterior mean, their
    weighed rating taken as that share of successes in as many trials as their weights' effective
-   sample size, Kish's), each block goes best first by it, a tie in the order above, and only
-   then is cut to its 10 topics or 5 things (retrieve, rerank, cut to the page), each index
-   handing its best 100 by words (`kb.RERANK`, a reranking's depth): so one proven good that its
+   sample size, Kish's), each block goes best first by it, then a listing by its maker named in
+   the ask, holding every word of it, which says "By its maker" (`gather.maker`: the namespace
+   its source proves its publisher's, a GitHub login, a domain, an npm scope or the host serving
+   it, named by the first word of its registrable domain's own label, the public suffix list's),
+   a tie in the order above, and only then is cut to its 10 topics or 5 things (retrieve, rerank,
+   cut to the page), each index handing its best 100 by words (`kb.RERANK`, a reranking's depth):
+   so one proven good that its
    words rank sixth is named in place of one proven bad. The blocks are said as one list merged
    the same way (`kb.runs`: a k-way merge, each block's order kept), each run of one block under
    its line, so a block's tail goes below another's better head. So a thing no review of the need weighs is

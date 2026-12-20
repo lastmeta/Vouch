@@ -34,6 +34,8 @@ LISTINGS = 10  # listings a thing's page says at most, as an answer's topics: on
 TOLD = 2  # of each verdict an answer says, the reviews whose words it says, the most weighed
 PRIOR = 1, 2  # Laplace's rule of succession: one success in two trials more, so a thing none
 # weighed is expected to rate 1/2 (expected)
+PROVES = {gather.REGISTRY: "is its publisher's, as the MCP registry proved",  # a maker's
+          gather.NPM: "is its publisher's, as npm proved", gather.BAZAAR: "serves it"}  # (found)
 PAID = ("price", "calls", "payers")  # what a listing of a thing paid for by x402 says beside
 # (gather.bazaar), said where it is
 
@@ -219,7 +221,9 @@ def found(c, text):
     namespace alone, as a search engine collapses a site's results (a bulk filler's thousands of
     near-same listings fill none), RERANK at most; each its source, name, title and description
     as a list says them, its first id (gather.ids), how many reviews are on any of its ids and
-    the verdict of each of its ids, as published (weight.shown), as an answer says it (told).
+    the verdict of each of its ids, as published (weight.shown), as an answer says it (told);
+    and where its maker is named in the ask and it holds every word of it, its namespace (maker:
+    gather.maker), by which it leads its tie (ranked).
     What is scored is read by champion lists (postings.read): each of the ask's words its share
     of CANDIDATES of its rows, best impact first, all of a rarer word's, then those listings' rows
     of the ask's words, so an ask reads as many rows whatever the registry's size."""
@@ -243,6 +247,8 @@ def found(c, text):
             spaces.add(space)
             named.append(listings[d])
     every, all_df = merged(c, said) if named else (0, {})
+    makers = {r["doc"]: m for r in named if (m := gather.maker(r["source"], r["name"]))}
+    own = store.stemmed(c, list({w for _, w in makers.values()})) if makers else {}
     return [{"source": r["source"], "name": r["name"],
              "title": r["title"] and listed(r["title"]),
              "description": listed(r["description"] or ""), "id": r["id"],
@@ -251,7 +257,9 @@ def found(c, text):
                  told(c, v) for (id,) in c.execute(
                      "select id from listed where source = ? and name = ? order by n",
                      (r["source"], r["name"])) if (v := weight.shown(c, weight.THING, id))],
-             **lacking(asked, stem, tf[r["doc"]]),
+             **(lacks := lacking(asked, stem, tf[r["doc"]])),
+             **({"maker": m[0]} if (m := makers.get(r["doc"])) and not lacks["missed"]
+                and own.get(m[1]) in said else {}),
              "merged": bm25f(tf[r["doc"]], {col: r[f"words_{col}"] for col in FIELDS}, every,
                              mean, all_df)}
             for r in named]
@@ -314,15 +322,15 @@ def lacking(asked, stem, terms):
 
 def answering(c, text):
     """(topics, listed, reviewed): what answers an ask, as its answer names it: of what each index
-    finds (match, found, by_reviews: its best RERANK by words), what the answer fits (cut) and
-    holds whole (whole), each
-    card with the rating its thing is expected to have for the need the ask says (expected, of
-    its fitting reviews), each block best first by it, a tie in its own order, by words, and
-    only then cut to its first MOST topics, FOUND listings and FOUND things reviewed, the things
-    reviewed those whose roots the topics and listings named leave (by_reviews): so among the
-    things an ask fits, the one its weighed reviews of that need rate best leads (prime, 12-06:
-    "This is your best choice now"), and one rated 1 is named in place of one rated 0 whichever
-    its words rank higher (retrieve, rerank, then cut to the page). By words alone a relay its
+    finds (match, found, by_reviews: its best RERANK by words), what the answer fits (cut)
+    and holds whole (whole), each card with the rating its thing is expected to have for the
+    need the ask says (expected, of its fitting reviews), each block best first by it, then
+    by its maker asked (ranked), a tie in its own order, by words, and only then cut to its
+    first MOST topics, FOUND listings and FOUND things reviewed, the things reviewed those
+    whose roots the topics and listings named leave (by_reviews): so among the things an ask
+    fits, the one its weighed reviews of that need rate best leads (prime, 12-06: "This is
+    your best choice now"), and one rated 1 is named in place of one rated 0 whichever its
+    words rank higher (retrieve, rerank, then cut to the page). By words alone a relay its
     reviews said kept nothing led those that kept all, and by every verdict a registrar
     reviewed for DNS led a GPU job's ask over the GPU host reviewed for one; cut by words
     before it was reranked, the relay its index found sixth, rated 1, was left out for its
@@ -331,7 +339,7 @@ def answering(c, text):
 
     def best(b):
         return sorted(({**t, "expected": expected(fitting(c, said, t))} for t in b),
-                      key=lambda t: -t["expected"])
+                      key=lambda t: ranked(t)[:2], reverse=True)
     topics, listed = cut(match(c, text), found(c, text))
     topics, listed = best(topics)[:MOST], best(listed)[:FOUND]
     topics, listed, reviewed = whole(*cut(topics, listed, best(by_reviews(c, text, topics,
@@ -367,8 +375,10 @@ def expected(rests):
 
 def ranked(t):
     """What places a thing an answer names among the others (runs), the greater first: its
-    expected rating (expected; 1/2 on a card without one), then its merged score (merged)."""
-    return t.get("expected", PRIOR[0] / PRIOR[1]), t.get("merged", 0)
+    expected rating (expected; 1/2 on a card without one), then whether its maker is the name
+    asked (found's maker: asked "tavily", Tavily's own listing came third by words, under an
+    unofficial one, 12-20), then its merged score (merged)."""
+    return t.get("expected", PRIOR[0] / PRIOR[1]), "maker" in t, t.get("merged", 0)
 
 
 def runs(*blocks):
@@ -502,8 +512,9 @@ def listed_lines(listed):
     if listed:
         lines.append(f"{len(listed)} thing{'s' * (len(listed) > 1)} listed"
                      f" share{'s' * (len(listed) == 1)} your words, with no topic yet, best first"
-                     " by weighed reviews of your need, then by match, one a publisher: judge by"
-                     " what each says of itself. Its id reads it (thing) and reviews it (review).")
+                     " by weighed reviews of your need, then by its maker named, then by match, one"
+                     " a publisher: judge by what each says of itself. Its id reads it (thing) and"
+                     " reviews it (review).")
         for n, t in enumerate(listed, 1):
             reviews = (f"{t['reviews']} review{'s' * (t['reviews'] > 1)}" if t["reviews"]
                        else "Not yet reviewed")
@@ -515,7 +526,10 @@ def listed_lines(listed):
             paid = (f"\nPaid by x402, a call: {t['price']}" + (
                 f"; {counts} in 30 days, by Coinbase's count" if counts else "")
                 if "price" in t else "")
-            lines.append(f"\n{n}. {name}: {t['description']}{paid}\n{reviews}: its id {t['id']}"
+            made = (f"\nBy its maker: {t['maker']}, named in your ask, {PROVES[t['source']]}"
+                    if "maker" in t else "")
+            lines.append(f"\n{n}. {name}: {t['description']}{made}{paid}\n{reviews}: its id"
+                         f" {t['id']}"
                          + "".join(map(verdict_lines, t.get("verdicts", ()))))
     return lines
 

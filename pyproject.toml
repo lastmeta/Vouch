@@ -11,6 +11,7 @@ dependencies = [  # the CLI's: pip install git+https://github.com/lastmeta/Vouch
     "coincurve",
     "eth-account",
     "packageurl-python",
+    "publicsuffixlist",
     "websockets",
 ]
 

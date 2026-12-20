@@ -12,6 +12,7 @@ package version those name, and of each package reviewed that none names, each r
 more than the Bazaar's own stamps changed, its listing by its URL with its price and its calls and
 payers of 30 days, its ways to pay read when a review of it names a payment (paid_at). Run by
 `python -m vouch.admin gather`, never on an ask's path."""
+import functools
 import gzip
 import http.client
 import json
@@ -23,6 +24,7 @@ from urllib.error import HTTPError
 from urllib.parse import quote, urlencode, urlsplit
 
 from packageurl import PackageURL
+from publicsuffixlist import PublicSuffixList
 
 from vouch import nostr, postings, store
 
@@ -79,6 +81,33 @@ def space(name):
     if "://" in name:
         return urlsplit(name).hostname or "", name.partition("://")[2]
     return name.partition("/")[::2]
+
+
+@functools.cache
+def suffixes():
+    """The public suffix list (publicsuffixlist's copy), its private part too: where a domain
+    another holds is registered under (github.io, workers.dev, supabase.co), as a browser reads
+    who holds a site. Read once, when first asked."""
+    return PublicSuffixList()
+
+
+def maker(source, name):
+    """(its namespace, its maker's word) of a listing whose source proves who publishes under its
+    namespace (space), else None: the MCP registry's a GitHub login (io.github.<login>, by
+    GitHub's sign-in) or a reverse domain (by its DNS or a file it serves), npm's a scope (@tavily,
+    by its account), the Bazaar's the host serving it. Its maker's word, the first word of its
+    registrable domain's own label (suffixes: tavily-ai of tavily-ai.github.io, pomlabs of
+    pom-data-api.pomlabs.workers.dev) or of its scope: a maker's name leads its own (tavily-ai's
+    tavily, scaff-search's scaff). A package's name alone proves no one (lodash.merge)."""
+    at = space(name)[0]
+    if source == NPM:
+        held = at[1:] if at.startswith("@") and "/" in name else None
+    elif source in (REGISTRY, BAZAAR):
+        domain = at if source == BAZAAR else ".".join(reversed(at.split(".")))
+        held = (suffixes().privatesuffix(domain, accept_unknown=False) or "").partition(".")[0]
+    else:
+        held = None
+    return (at, words[0]) if held and (words := store.words(held)) else None
 
 
 def ids(server):

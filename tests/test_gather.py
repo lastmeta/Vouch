@@ -457,6 +457,46 @@ def test_a_thing_lacking_a_word_of_the_ask_goes_under_a_page_holding_them_all(c)
     assert kb.whole([rated], held[1:], [under]) == ([rated], held[1:], [under])
 
 
+def test_a_listing_asked_by_its_makers_name_leads_its_tie_and_says_so(c):
+    """Asked by a name, the maker's own listing leads those its weighed reviews tie it with, and
+    says so: production's "tavily" of 12-20 named pipeworx-io's "Tavily (Unofficial)" and
+    Seey215's before io.github.tavily-ai/tavily-mcp, as "brave search" named two before
+    io.github.brave's. Its maker's (gather.maker): the namespace its source proves its publisher
+    holds (the MCP registry a GitHub login or a reverse domain, npm a scope, the Bazaar the host
+    serving it) is named by the first word of its registrable domain's own label (the public
+    suffix list: a tenant of workers.dev or github.io is its own maker, not the platform), and
+    that word is one of the ask's, the listing holding every word of it (kb.found): a word past
+    the first (scaff-search's search) names no maker, nor does a listing lacking a word."""
+    assert gather.maker(gather.REGISTRY, "io.github.tavily-ai/tavily-mcp") == (
+        "io.github.tavily-ai", "tavily")
+    assert gather.maker(gather.REGISTRY, "com.namecheap.mcp/namecheap")[1] == "namecheap"
+    assert gather.maker(gather.REGISTRY, "dev.workers.pomlabs.pom-data-api/x")[1] == "pomlabs"
+    assert gather.maker(gather.NPM, "@tavily/core") == ("@tavily", "tavily")
+    assert gather.maker(gather.BAZAAR, "https://api.exa.ai/search") == ("api.exa.ai", "exa")
+    assert gather.maker(gather.BAZAAR, "https://ab12.supabase.co/functions/v1/q")[1] == "ab12"
+    assert gather.maker(gather.NPM, "lodash.merge") is None  # a package's name proves no one
+    assert gather.maker(gather.PYPI, "tavily-python") is None
+    filler = [remote(f"dev.filler{n}/agent", f"An API an agent calls, number {n}.")
+              for n in range(20)]
+    gather.read(c, Source(page([*filler, *(remote(name, said, title) for name, said, title in (
+        ("io.github.pipeworx-io/tavily", "Tavily web search and Tavily extract by Tavily's API.",
+         "Tavily (Unofficial)"),
+        ("io.github.seey215/tavily-mcp", "Tavily search as an MCP server.", "Tavily MCP Server"),
+        ("io.github.tavily-ai/tavily-mcp", "Search, extract and crawl the web for agents.", None),
+        ("io.github.scaff-search/web", "Search the web from an agent.", None)))])), now=T)
+    own = "io.github.tavily-ai/tavily-mcp"
+    assert names(kb.found(c, "tavily"))[-1] == own  # last by words alone
+    topics, listed, _ = kb.answering(c, "tavily")
+    assert names(listed)[0] == own and listed[0]["maker"] == "io.github.tavily-ai"
+    assert ["maker" in t for t in listed] == [True, False, False]
+    assert ("\nBy its maker: io.github.tavily-ai, named in your ask, is its publisher's, as the"
+            " MCP registry proved\n") in kb.answer_text(topics, listed)
+    assert all("maker" not in t for t in kb.found(c, "search the web"))
+    assert all("maker" not in t for t in kb.found(c, "tavily crawl pricing"))  # it lacks pricing
+    rated = {"expected": 0.6, "merged": 0}
+    assert kb.ranked(rated) > kb.ranked(listed[0]) > kb.ranked({**listed[1], "expected": 0.5})
+
+
 def test_an_asks_topics_go_best_first_by_the_three_indexes_as_one(c):
     """The topics an ask names (kb.match) go best first by their merged score, the score their
     block is placed by: a word one topic of two holds is rare in the topics' own index, so a topic
@@ -637,8 +677,8 @@ def test_an_ask_names_a_paid_listing_by_its_price_and_payers_one_a_host(c):
         "price": "50000 of USD Coin's smallest unit on eip155:8453", "calls": 12, "payers": 10}
     text = kb.answer_text([], kb.found(c, "weather for a city"))
     assert ("1 thing listed shares your words, with no topic yet, best first by weighed reviews"
-            " of your need, then by match, one a publisher: judge by what each says of"
-            " itself.") in text
+            " of your need, then by its maker named, then by match, one a publisher: judge by"
+            " what each says of itself.") in text
     assert ("\n1. Weather Now: Current weather for a city, as JSON.\nPaid by x402, a call: 50000"
             " of USD Coin's smallest unit on eip155:8453; 10 payers made 12 calls in 30 days, by"
             " Coinbase's count\nNot yet reviewed: its id"

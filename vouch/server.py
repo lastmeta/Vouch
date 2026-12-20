@@ -202,16 +202,18 @@ def calls(relay):
         things the MCP registry or x402's Bazaar lists that your words match, beside the topics,
         best first, one a publisher, each with its source, name, title, description, id (to read
         it by, thing, and review it by, used) and reviews, how many, and one paid for by x402 its
-        price, what a call costs, and calls and payers, Coinbase's count of 30 days; and
+        price, what a call costs, and calls and payers, Coinbase's count of 30 days, and one
+        whose maker your words name, holding them all, maker: the namespace its source proved
+        its publisher's (a GitHub login, a domain, an npm scope, the host serving it); and
         reviewed, the things whose
         weighed reviews share your words though no topic or listing here does, each its kind
         (topic or thing), topic or id (to read it by and review it by), title, and review, the
         one found: its id, rating, its reviewer's weight and its words. Each of the three goes best
         first by expected, the rating its weighed reviews of a need your words say (most of the
         need's words) lead one to expect, 0 to 1 (Laplace's rule of succession: 1/2 with none),
-        then by merged, its score on one scale for all three; the text says the three as one
-        list merged the same way, and none under half the best's merged is named. Each topic
-        and listed thing has verdicts, as
+        then by maker, then by merged, its score on one scale for all three; the text says the
+        three as one list merged the same way, and none under half the best's merged is named.
+        Each topic and listed thing has verdicts, as
         thing says a verdict (a topic's of each thing its version names, else its own; a listed
         thing's of each of its ids, and one with erc8004 alone where it has those ratings), the
         first 2 reviews of rests_on each with its words (content), as the
