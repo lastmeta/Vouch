@@ -60,8 +60,7 @@ def accept(c, e, refuse=None):
         return True, "duplicate: already have this event", False
     if refuse and (why := refuse(c, e)):
         return False, why, False
-    d = (nostr.tag(e, "d") or "") if nostr.addressable(e["kind"]) else \
-        "" if nostr.replaceable(e["kind"]) else None  # its address's, None when it is no version
+    d = d_of(e)
     if d is not None and len(d.encode()) > nostr.NAMED:  # no link could name it (kb.card)
         return False, (f"invalid: a d tag is at most {nostr.NAMED} bytes, what a naddr holds"
                        " (NIP-19)"), False
@@ -118,6 +117,13 @@ def accept(c, e, refuse=None):
                           (cur.lastrowid,))
         changed(c, [(e["kind"], d, target)], e["pubkey"])
     return True, "", True
+
+
+def d_of(e):
+    """An event's d as its address's row keeps it (db.py): its d tag's, "" with none, of an
+    addressable kind's, "" of a replaceable kind's, None when it is no version (NIP-01)."""
+    return (nostr.tag(e, "d") or "") if nostr.addressable(e["kind"]) else \
+        "" if nostr.replaceable(e["kind"]) else None
 
 
 def sentences(text):
@@ -207,21 +213,11 @@ def upgrade(c):
     keep for them. One whose
     identities with a stake are kept without its amount: dropped, for the relay's start to
     keep again (back). One whose versions' rows do not say the host their URLs are on: each
-    says it (sited). One whose proofs keep no payment (asset, amount) or whose uses count none
-    (paid): the columns added, a proof then a call alone (db.init counts them again); one whose open
-    trials name no least payment: dropped, as the stakes, for the relay's start to keep again."""
+    says it (sited). One whose open trials name no least payment: dropped, as the stakes, for
+    the relay's start to keep again."""
     c.execute("drop index if exists events_address")
     columns = [r["name"] for r in c.execute("pragma table_info(events)")]
     lacks = [column for column in DERIVED + KEPT + SITE if column.split()[0] not in columns]
-    for table, column, how in (("used", "asset", "text"), ("used", "amount", "text not null"
-                                                                    " default '0'"),
-                               ("proved", "asset", "text"), ("proved", "amount", "text not null"
-                                                                      " default '0'"),
-                               ("reporters", "paid", "integer not null default 0"),
-                               ("uses", "paid", "integer not null default 0")):
-        held = [r["name"] for r in c.execute(f"pragma table_info({table})")]
-        if held and column not in held:
-            c.execute(f"alter table {table} add column {column} {how}")
     for name, holds, drop in (("events_topic", "plus", "index"), ("topics", "title", "table"),
                               ("staked", "amount", "table"), ("trialled", "least", "table")):
         held = [r["name"] for r in c.execute(f"pragma {drop}_info({name})")]
@@ -306,8 +302,9 @@ def hide(c, request):
         dated(c, request, kind, pubkey, d)
     if any(kind == 0 for kind, *_ in hidden):  # its profile: the domain it named
         nip05.claim(c, request["pubkey"])
-    used.hidden(c, [id for kind, _, _, id in hidden if kind == COMMENT])  # use reports
-    anchors.hidden(c, [id for kind, _, _, id in hidden if kind == COMMENT])  # out of the index
+    comments = [id for kind, _, _, id in hidden if kind == COMMENT]
+    used.hidden(c, comments)  # use reports
+    anchors.hidden(c, comments)  # out of the index
     topics = [d for kind, d, *_ in hidden if kind == WIKI]  # by its own versions of each
     for d in set(topics):
         c.execute(f"update events indexed by events_current set first = ({FIRST}) where kind = ?"
@@ -472,13 +469,11 @@ def shown(c, d):
     return row and row["shown"]
 
 
-def counted(c, d, version):
-    """(versions, authors, plus) of a topic and a version of it, as their rows keep them: how
-    many versions the topic holds in view, by how many identities (count), and the version's
-    + (recount). Each row is there once a version is kept, whatever is kept or hidden since
-    a reader found the two."""
-    return tuple(c.execute("select t.versions, t.authors, e.plus from topics t, events e where"
-                           " t.d = ? and e.id = ?", (d, version)).fetchone())
+def counted(c, d):
+    """(versions, authors) of a topic, as its row keeps them (count): how many versions it holds
+    in view, by how many identities. The row is there once a version is kept, whatever is kept
+    or hidden since a reader found the topic."""
+    return tuple(c.execute("select versions, authors from topics where d = ?", (d,)).fetchone())
 
 
 def reshow(c):
@@ -671,12 +666,13 @@ def ids(c, f):
 
 
 def page(c, ids, most):
-    """(events, the ids left): the first of ids' events, in their order, read till they hold
-    most bytes of content and tags, the one that passes it the last: a filter's are read by its
-    ids as their reader takes them (relay.Connection.handle), never whole. The bytes are those
-    JSON writes them in, as their reader is sent them: the tags' as kept (accept), the
-    content's by SQLite's json_quote, which escapes what json.dumps does, ensure_ascii off,
-    each in as many bytes. One hidden since it was found is left out."""
+    """(events, taken): the first of ids' events, in their order, read till they hold most bytes
+    of content and tags, the one that passes it the last, and how many of ids that took: a
+    filter's are read by its ids as their reader takes them (relay.Connection.handle), never
+    whole, and an answer's as one body holds them (OVERVIEW.md, "What the relay takes"). The
+    bytes are those JSON writes them in, as their reader is sent them: the tags' as kept
+    (accept), the content's by SQLite's json_quote, which escapes what json.dumps does,
+    ensure_ascii off, each in as many bytes. One hidden since it was found is left out."""
     got, held, n = [], 0, 0
     for n, id in enumerate(ids, 1):
         if row := c.execute("select *, length(cast(json_quote(content) as blob)) +"
@@ -686,24 +682,16 @@ def page(c, ids, most):
             held += row["bytes"]
             if held >= most:
                 break
-    return got, ids[n:]
-
-
-def cut(c, ids, limit, most):
-    """(events, taken): the first of ids' events as an answer in one body holds them (OVERVIEW.md,
-    "What the relay takes"), at most limit of them and most bytes (page), and how many of ids
-    that took: fewer than ids holds when more are left for the answer after."""
-    events, left = page(c, ids[:limit], most)
-    return events, len(ids[:limit]) - len(left)
+    return got, n
 
 
 def query(c, f, skip=0, most=math.inf):
     """(events, next): the events a filter holds, whole and in its order (ids), past the first
-    skip of them, at most its limit and most bytes (cut), and how many to skip to read on, None
+    skip of them, at most its limit and most bytes (page), and how many to skip to read on, None
     when no more are left of the MAX_LIMIT it holds at most."""
     limit = f.get("limit", MAX_LIMIT)
     left = ids(c, {**f, "limit": skip + limit + 1})[skip:]
-    events, taken = cut(c, left, limit, most)
+    events, taken = page(c, left[:limit], most)
     return events, skip + taken if 0 < taken < len(left) else None
 
 
@@ -768,13 +756,13 @@ def followers(c, who, cursor):
 def on(c, rows, args, cursor, most, newest=False):
     """(events, last, more): the events rows holds (a from and its where, of args), oldest first
     or newest first, read on from the event cursor names as an answer in one body holds them
-    (cut): its events, the id of the last one read, cursor when none was, and whether more are
+    (page): its events, the id of the last one read, cursor when none was, and whether more are
     left."""
     than, order = ("<", " desc") if newest else (">", "")
     ids = [r["id"] for r in c.execute(
         f"select id from {rows} and (created_at, id) {than} (?, ?) order by created_at{order},"
         f" id{order} limit ?", (*args, *position(c, cursor, newest), MAX_LIMIT + 1))]
-    events, taken = cut(c, ids, MAX_LIMIT, most)
+    events, taken = page(c, ids[:MAX_LIMIT], most)
     return events, ids[taken - 1] if taken else cursor, taken < len(ids)
 
 
@@ -804,7 +792,5 @@ def match(said):
 
 def heard(e):
     """A new event's words as a live subscription's search is matched on them, any of the
-    search's, unstemmed."""
-    text = " ".join([e["content"]] + [t[1] for t in e["tags"]
-                                     if t[0] in ("d", "title", "summary") and len(t) > 1])
-    return set(words(text.replace("-", " ")))
+    search's, unstemmed: those a stored search reads of it (searched)."""
+    return set(words(" ".join(filter(None, searched(e, d_of(e))))))

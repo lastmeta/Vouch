@@ -442,12 +442,21 @@ def size(c):
         "select page_count * page_size from pragma_page_count(), pragma_page_size()").fetchone()[0]
 
 
+# each column added to a table since it was first made, as (table, its definition): a table kept
+# from before one has it added as the store opens (init)
+ADDED = (("used", "asset text"), ("used", "amount text not null default '0'"),
+         ("proved", "asset text"), ("proved", "amount text not null default '0'"),
+         ("reporters", "paid integer not null default 0"),
+         ("uses", "paid integer not null default 0"), ("listings", "price text"),
+         ("listings", "calls integer"), ("listings", "payers integer"), ("listed", "version text"))
+
+
 def init(path: Path):
     """The schema, and SQLite's write-ahead log, so a reader (the CHECK, prime's page, a backup)
     never blocks the relay's writes nor they it; the mode is kept in the file. A store from
-    before has what its rows now say filled first (store.upgrade), and the topics' rows and
-    their index, and the index of their sentences, are made of the versions kept where they do
-    not hold them (store.reshow, store.resentence), and the listings' index of the listings
+    before has each column it lacks added (ADDED) and what its rows now say filled first
+    (store.upgrade), and the topics' rows and their index, and the index of their sentences,
+    are made of the versions kept where they do not hold them (store.reshow, store.resentence), and the listings' index of the listings
     (gather.reindex), the reviews' index of the reviews by ranked keys (anchors.reindex), the
     versions listings name their packages at of the pages they are read from where they were not kept (gather.relist), and the domains profiles name of the
     profiles, and the dates addresses are hidden to of the deletion requests, and the use
@@ -456,14 +465,12 @@ def init(path: Path):
     path.parent.mkdir(parents=True, exist_ok=True)
     with connect(path) as c:
         c.execute("pragma journal_mode = wal")
-        unpaid = bool(c.execute("select 1 from pragma_table_info('uses')").fetchone()) and not \
-            c.execute("select 1 from pragma_table_info('uses') where name = 'paid'").fetchone()
-        unversioned = bool(c.execute("select 1 from pragma_table_info('listed')").fetchone()) and \
-            not c.execute("select 1 from pragma_table_info('listed') where name = 'version'").fetchone()
-        unpriced = bool(c.execute("select 1 from pragma_table_info('listings')").fetchone()) and \
-            not c.execute("select 1 from pragma_table_info('listings') where name = 'price'").fetchone()
-        for column in ("price text", "calls integer", "payers integer") if unpriced else ():
-            c.execute(f"alter table listings add column {column}")
+        added = set()
+        for table, column in ADDED:  # a table kept from before a column of it: the column added
+            held = [r["name"] for r in c.execute(f"pragma table_info({table})")]
+            if held and (name := column.split()[0]) not in held:
+                c.execute(f"alter table {table} add column {column}")
+                added.add(f"{table}.{name}")
         store.upgrade(c)
         had = {name for (name,) in c.execute(
             "select name from sqlite_master where name in ('nip05', 'hidden', 'trades', 'used',"
@@ -476,8 +483,7 @@ def init(path: Path):
             c.execute(f"drop table if exists {gone}")
         store.reshow(c)
         store.resentence(c)
-        if unversioned:  # the versions its packages are named at read from the pages kept
-            c.execute("alter table listed add column version text")
+        if "listed.version" in added:  # the versions its packages are named at, of the pages kept
             gather.relist(c)
         gather.reindex(c)
         if "review_docs" not in had:  # a store from before the reviews' index
@@ -490,7 +496,7 @@ def init(path: Path):
             used.reuse(c)
         if "proved" not in had:
             used.reprove(c)
-        if unpaid:  # a store from before a proof kept what was paid: no payment is known of it
+        if "uses.paid" in added:  # a store from before a proof kept what was paid: none is known
             used.resettle(c)
         if "trades" not in had:  # each contract's logs read again, its trades with them
             c.execute("delete from chain_read")

@@ -671,7 +671,7 @@ def topic(c, name, cursor="", most=math.inf):
     lines, lines_at, more_lines = versions(c, d, lines_at, most)
     comments, comments_at, more_comments = store.after(
         c, "events_comments", "topic", d, comments_at, most)
-    count, authors, _ = store.counted(c, d, now["id"])
+    count, authors = store.counted(c, d)
     shares = store.backed(c, d)
     return {"topic": d, "shown": {**line, "event": now},
             "versions": [{"id": v["id"], "author": pubkey, "created_at": v["created_at"],

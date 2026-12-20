@@ -758,7 +758,8 @@ class Connection:
                 left = [i for i in await self.relay.read(store.ids, f) if i not in sent]
                 sent.update(left)
                 while left:  # a page of them, read once its reader has taken the one before
-                    page, left = await self.relay.read(store.page, left, UNSENT)
+                    page, taken = await self.relay.read(store.page, left, UNSENT)
+                    left = left[taken:]
                     for e in page:
                         await self.say("EVENT", sub, e)
             return await self.say("EOSE", sub)

@@ -249,10 +249,12 @@ def test_search_ranks_by_bm25_best_first(client, ann):
 
 
 def test_a_live_search_subscription_gets_new_matches(vouch, client, ann):
+    """Matched on the words a stored search reads (store.searched): a link's target is none."""
     assert client.req("s", {"search": "transcribe calls"}) == []
     hit, miss = ann.sign(1, "how do I transcribe phone calls?"), ann.sign(1, "unrelated")
+    linked = ann.sign(1, "see [this](docs/transcribe-calls.md)")
     other = vouch.ws()
-    other.publish(miss), other.publish(hit)
+    other.publish(miss), other.publish(linked), other.publish(hit)
     assert client.read() == ["EVENT", "s", hit]
     assert client.quiet()
     other.close()
@@ -1247,7 +1249,7 @@ def test_a_reqs_stored_events_are_read_a_page_at_a_time_as_their_reader_takes_th
 
 def test_a_page_is_the_first_of_its_ids_events_till_they_hold_its_bytes(c, ann):
     """store.page reads by id, in the ids' order, and stops at the event that brings what it
-    holds to its bytes, those JSON writes its content and tags in, as an answer and a REQ's
+    holds to its bytes, saying how many ids it took, those JSON writes its content and tags in, as an answer and a REQ's
     EVENT say them: a quote, a backslash and a line break in 2, another control character in
     6, where it counted each as the store keeps it, in 1; an id that names no event, or one
     hidden since, is passed over."""
@@ -1255,20 +1257,20 @@ def test_a_page_is_the_first_of_its_ids_events_till_they_hold_its_bytes(c, ann):
     for e in made:  # JSON writes it, 502 as the store keeps it
         assert store.accept(c, e)[2]
     ids = [e["id"] for e in made]
-    assert store.page(c, ids, 2408) == (made[:2], ids[2:])
-    assert store.page(c, ids, 2409) == (made[:3], ids[3:])
+    assert store.page(c, ids, 2408) == (made[:2], 2)
+    assert store.page(c, ids, 2409) == (made[:3], 3)
     every = "".join(map(chr, range(128))) + "\u00e9\u2028\uffff\U0001f600"  # all JSON escapes
     odd = [ann.sign(1, every, [["t", every]]), ann.sign(1, "after it")]
     for e in odd:
         assert store.accept(c, e)[2]
     said = sum(len(json.dumps(odd[0][k], ensure_ascii=False).encode()) for k in ("content", "tags"))
-    assert store.page(c, [e["id"] for e in odd], said) == (odd[:1], [odd[1]["id"]])
-    assert store.page(c, [e["id"] for e in odd], said + 1) == (odd, [])
-    assert store.page(c, ids, 1) == (made[:1], ids[1:])
-    assert store.page(c, ids, 10**9) == (made, []) and store.page(c, [], 1) == ([], [])
+    assert store.page(c, [e["id"] for e in odd], said) == (odd[:1], 1)
+    assert store.page(c, [e["id"] for e in odd], said + 1) == (odd, 2)
+    assert store.page(c, ids, 1) == (made[:1], 1)
+    assert store.page(c, ids, 10**9) == (made, 5) and store.page(c, [], 1) == ([], 0)
     assert store.accept(c, ann.sign(5, "", [["e", ids[0]]]))[2]
-    assert store.page(c, ["ab" * 32, *ids], 1) == (made[1:2], ids[2:])
-    assert store.page(c, ids[:1], 1) == ([], [])
+    assert store.page(c, ["ab" * 32, *ids], 1) == (made[1:2], 3)
+    assert store.page(c, ids[:1], 1) == ([], 1)
 
 
 def test_a_req_of_more_than_the_unsent_bytes_reaches_its_reader_whole(behind, client, ann):

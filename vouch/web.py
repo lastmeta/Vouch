@@ -248,7 +248,7 @@ def read_topic(c, name):
     if not (found := kb.showing(c, d)):
         return None
     now, line = found
-    count, authors, _ = store.counted(c, d, now["id"])
+    count, authors = store.counted(c, d)
     comments, _, more = store.after(c, "events_comments", "topic", d, "", READ)
     proofs = used.proofs(c, [e["id"] for e in comments[:COMMENTS]])
     since = ledger.day_of(int(time.time())) - ASKED_DAYS + 1
