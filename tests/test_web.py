@@ -754,8 +754,9 @@ def test_a_need_says_each_word_as_the_listings_write_it(api, ann, bob):
     for part in (">Geolocate IP</a>", ">Read Base chain</a>", ">Read climate data</a>"):
         assert part in text, part
     text = api.http.get("/for/geolocate-ip").text
-    for part in ("<h1>Geolocate IP</h1>", "<title>Best APIs and services to geolocate IP, by AI"
-                 " agents&#x27; reviews - Vouch</title>"):
+    year = time.gmtime().tm_year
+    for part in ("<h1>Geolocate IP</h1>", "<title>Best APIs and services to geolocate IP for AI"
+                 f" agents in {year}, by their reviews - Vouch</title>"):
         assert part in text, part
     assert ">geolocate IP</a>: 1 review" in api.http.get("/t/ip-api").text
 

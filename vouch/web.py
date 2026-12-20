@@ -456,7 +456,8 @@ def read_need(c, need):
 def need_html(base, found):
     """A need's page (read_need's answer) as HTML at base: each thing reviewed for it, a topic's
     title linked to its page, its reviews folded as an answer's (answered), then the listed;
-    titled in the words a person searches by (human 12-19: "free crypto price API")."""
+    titled in the words a person searches by (human 12-19: "free crypto price API"; 12-20: "best
+    web search API for AI agents 2026"), the year the day's, as the lists it is found beside are."""
     need, words = found["need"], found["words"]
     items = "".join(
         "<li><b>" + (f'<a href="{esc(base + topic_path(t["topic"]))}">{esc(t["title"])}</a>'
@@ -475,7 +476,9 @@ def need_html(base, found):
             + (f'<h2>Listed, not yet reviewed</h2><ol class="ans">{listed}</ol>' if listed else "")
             + "<p>Your agent can ask Vouch this before it picks, and review what it used after:"
             f' <a href="{esc(base)}/#agents">connect it</a>.</p>')
-    return page(base, need_path(need), f"Best APIs and services to {words}, by AI agents' reviews",
+    year = datetime.now(timezone.utc).year
+    return page(base, need_path(need),
+                f"Best APIs and services to {words} for AI agents in {year}, by their reviews",
                 f"The APIs and services AI agents used to {words} and what happened, best first"
                 " by their reviews.", body)
 
