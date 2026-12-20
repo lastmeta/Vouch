@@ -362,9 +362,10 @@ def calls(relay):
 
         Returns proof: claim, it names no transaction; waiting, its transaction not asked of its
         chain yet (rpc, whether Vouch has an RPC for that chain; tries, how many times it was
-        asked); proven, the transaction succeeded and was the reporter's to an address the
-        topic's builder names (builder, whose), or a thing's x402 listing (builder null); or
-        not, it was not that. With it the report's topic or thing, identity, chain, tx, and the asset and amount paid. Each transaction proves one
+        asked); paid, the transaction succeeded and was the reporter's payment to an address the
+        topic's builder names (builder, whose), or a thing's x402 listing (builder null); proven,
+        such a call alone, nothing paid; or not, it was neither. With it the report's topic or
+        thing, identity, chain, tx, and the asset and amount paid. Each transaction proves one
         report. Not found: no use report by that id."""
         found = await relay.read(used.state, _event_id(id))
         if found is None:

@@ -389,6 +389,11 @@ def test_the_relay_proves_a_reports_payment_off_the_write_path_one_at_a_time(
     assert w.relay._prove(w.now) is None  # the claim names none: nothing waits
     asked = len(node.asked)
     assert w.relay._prove(w.now) is None and len(node.asked) == asked
+    gone = report(carl, w.edgar, hash=tx(3), at=w.now - 5)
+    for e, wakes in ((gone, True), (carl.sign(5, "", [["e", gone["id"]]], w.now - 4), False)):
+        w.put(e)  # kept, the prover is woken; taken back unasked, a write wakes it for nothing
+        with db.connect(w.relay.path) as c:
+            assert w.relay.proofs.waits(c) is wakes
 
 
 def test_a_report_waits_for_a_chain_with_no_rpc_and_for_a_builder_to_be_proven(
@@ -550,8 +555,9 @@ def test_an_answer_and_a_topics_read_count_use_and_an_answer_ends_asking_for_a_r
 def test_the_proof_call_reads_a_reports_state_and_the_app_proves_as_a_report_is_kept(
         tmp_path, node, ann, bob):
     """The app asks the chain from its start, woken by the write that kept a report (as it asks a
-    domain), and `proof` reads where one stands: its transaction and chain, whether proven, not or
-    not asked, the builder it proved use of and when it was asked."""
+    domain), and `proof` reads where one stands, in the word a page marks it with (used.proofs):
+    its transaction and chain, paid, proven, not or not asked, the builder it proved use of and
+    when it was asked."""
     path = tmp_path / "events.db"
     now = int(time.time())
     node.mine(tx(1), eth(bob), eth(ann))
@@ -567,7 +573,7 @@ def test_the_proof_call_reads_a_reports_state_and_the_app_proves_as_a_report_is_
             if got["proof"] != "waiting":
                 break
             time.sleep(0.01)
-        assert got["proof"] == "proven" and got["builder"] == ann.pubkey
+        assert got["proof"] == "paid" and got["builder"] == ann.pubkey
         assert (got["chain"], got["tx"], got["topic"]) == (CHAIN, tx(1), "sec-edgar")
         assert got["checked"] >= now and got["rpc"] is True
         nothing = http.post("/api/proof", json={"id": claim["id"]}).json()
@@ -634,7 +640,7 @@ def test_a_review_of_a_thing_the_bazaar_lists_is_proven_against_the_address_its_
     with db.connect(w.relay.path) as c:
         said = used.state(c, paid["id"])
     assert said["thing"] == WEATHER and "topic" not in said
-    assert (said["proof"], said["builder"], said["asset"]) == ("proven", None, USDC)
+    assert (said["proof"], said["builder"], said["asset"]) == ("paid", None, USDC)
 
 
 def test_a_listings_ways_to_pay_name_their_chain_by_caip_2_or_by_x402_v1s_name(tmp_path, node, ann):

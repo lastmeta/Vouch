@@ -234,8 +234,8 @@ class Relay:
         # carried on from, and the day before (carried)
         self.checks = Worker(self._check if check else None, nip05.unchecked)  # each domain a
         # profile names asked, when the relay was given check
-        self.proofs = Worker(self._prove if rpcs is not None else None,
-                             lambda c: used.waiting(c, self.chains()))  # each use report's payment
+        self.proofs = Worker(self._prove if rpcs is not None else None, lambda c: isinstance(
+            used.due(c, time.time(), list(self.chains())), dict))  # each use report's payment
         # proved, when it was given rpcs
         db.init(path)
         on = self.onchain()

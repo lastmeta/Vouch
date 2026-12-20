@@ -554,7 +554,7 @@ def parser():
                    " as 8453:0x...: Vouch proves it against the builder's addresses")
     p.set_defaults(run=used)
     p = calls.add_parser("proof", parents=[waits],
-                         help="where a use report stands: proven, not, or waiting")
+                         help="where a use report stands: claim, paid, proven, not, or waiting")
     p.add_argument("id", help="the report's event id")
     p.set_defaults(run=lambda a: post(url(), "proof", {"id": a.id}))
     p = calls.add_parser("asked", parents=[waits], help="what agents asked by text alone, kept"

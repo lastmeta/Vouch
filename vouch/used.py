@@ -1,13 +1,14 @@
 """Use reports (OVERVIEW.md, "Use reports"): a comment tagged used, a review: its rating, the need
 it was used for, its cost, in plain English what happened, its result first (a quote of it is
-its start: kb.listed), then the check made and under what conditions, and where the product was paid or called on a chain one i tag naming the transaction
-as NIP-73 does. On a topic or on a thing by its NIP-73 id, the relay proves it against the
-addresses the topic's builders name, or a thing's x402 listings (gather.paid_at), off the write path as a domain is asked (nip05.py, relay.Relay.proofs):
-one report at a time, as it is kept, its result a row (db.py, used), and keeps the counts a
-reader sees: the identities reporting use, with a payment proven (what was paid, an asset and an
-amount, kept with the proof), with a call alone proven, and of the paid the ones that proved use of
-another builder's product too. A chain is read over JSON-RPC as chain.py reads it,
-its reads bounded as nip05's are."""
+its start: kb.listed), then the check made and under what conditions, and where the product was
+paid or called on a chain one i tag naming the transaction as NIP-73 does. On a topic or on a
+thing by its NIP-73 id, the relay proves it against the addresses the topic's builders name, or a
+thing's x402 listings (gather.paid_at), off the write path as a domain is asked (nip05.py,
+relay.Relay.proofs): one report at a time, as it is kept, its result a row (db.py, used), and
+keeps the counts a reader sees: the identities reporting use, with a payment proven (what was
+paid, an asset and an amount, kept with the proof), with a call alone proven, and of the paid the
+ones that proved use of another builder's product too. A chain is read over JSON-RPC as chain.py
+reads it, its reads bounded as nip05's are."""
 import http.client
 import json
 import re
@@ -101,9 +102,8 @@ def held(rating, again):
 
 def rated(e):
     """A review's rating, its rating tag's text (problem checked it as kept); None for an event
-    that is no rated review, a comment tagged used."""
-    return nostr.tag(e, "rating") if e["kind"] == 1111 and ["t", TAG] in [
-        t[:2] for t in e["tags"]] else None
+    that is no use report (parse) or one unrated."""
+    return None if parse(e) is None else nostr.tag(e, "rating")
 
 
 def need(e):
@@ -241,10 +241,10 @@ def payees(c, on, chain):
     builder's key with it, as a listing has none, so its proof crosses nothing (settle)."""
     if ":" in on:
         return {a: (None, tokens) for a, tokens in gather.paid_at(c, on, chain).items()}
-    d, out = on, {}
-    for pubkey, named in builders(c, d):
-        for on, address, token in named:
-            if on == chain and out.setdefault(address, (pubkey, set()))[0] == pubkey and token:
+    out = {}
+    for pubkey, named in builders(c, on):
+        for at, address, token in named:
+            if at == chain and out.setdefault(address, (pubkey, set()))[0] == pubkey and token:
                 out[address][1].add(token)
     return out
 
@@ -406,7 +406,8 @@ def due(c, now, chains):
         f"select u.* from used u where {where} and (u.checked is null or u.checked + ? <= ?)"
         " and not exists (select 1 from used o where o.chain = u.chain and o.tx = u.tx and"
         " o.rowid < u.rowid and o.proof is null and o.tries < ? and exists (select 1 from"
-        " events oe where oe.id = o.report and oe.hidden_by is null)) order by u.rowid limit 1", (TRIES, *chains, RETRY, now, TRIES)).fetchone()
+        " events oe where oe.id = o.report and oe.hidden_by is null)) order by u.rowid limit 1",
+        (TRIES, *chains, RETRY, now, TRIES)).fetchone()
     if row:
         return dict(row)
     (soon,) = c.execute(f"select min(u.checked) from used u where {where}",
@@ -414,11 +415,9 @@ def due(c, now, chains):
     return None if soon is None else soon + RETRY - now
 
 
-def waiting(c, chains):
-    """Whether a report waits to be asked its chain for the first time since."""
-    return bool(chains) and bool(c.execute(
-        "select 1 from used where proof is null and tx is not null and checked is null and chain"
-        " in (%s) limit 1" % ",".join("?" * len(chains)), tuple(chains)).fetchone())
+PROVED = ("insert or ignore into proved (report, topic, pubkey, asset, amount, at) values (?, ?,"
+          " ?, ?, ?, max(?, coalesce((select max(at) from proved), 0)))")  # a proof as the ledger
+# reads it, at the time kept and never before a proof kept before (keep, reprove)
 
 
 def keep(c, report, proof, builder, now, paid=(None, 0)):
@@ -435,34 +434,29 @@ def keep(c, report, proof, builder, now, paid=(None, 0)):
     c.execute("update used set proof = ?, builder = ?, asset = ?, amount = ?, checked = ?,"
               " tries = tries + 1 where report = ?",
               (proof, builder if proof else None, asset, str(amount), int(now), report))
-    if proof:  # a fact the ledger reads, at the time kept and never before a proof kept before
-        c.execute("insert into proved (report, topic, pubkey, asset, amount, at) values (?, ?, ?,"
-                  " ?, ?, max(?, coalesce((select max(at) from proved), 0)))",
-                  (report, row["topic"], row["pubkey"], asset, str(amount), int(now)))
+    if proof:
+        c.execute(PROVED, (report, row["topic"], row["pubkey"], asset, str(amount), int(now)))
     settle(c, row["topic"], row["pubkey"], bool(proof))
 
 
 def state(c, id):
-    """Where a use report stands (the proof call): its topic, or thing, reporter, the chain and transaction
-    it names (None for a claim), proof, proven or not, or waiting to be asked, claim when it names
-    no transaction; the builder it proved use of, what was paid (the asset, None for a call alone,
-    and the amount in its smallest unit, as a number text), when it was last asked and how many
-    times; None
-    when it is no use report kept."""
-    row = c.execute("select * from used where report = ?", (id,)).fetchone()
-    if row is None:
+    """Where a use report stands (the proof call): its topic, or thing, reporter, the chain and
+    transaction it names (None for a claim), its proof's word (proofs), the builder it proved use
+    of, what was paid (the asset, None for a call alone, and the amount in its smallest unit, as
+    a number text), when it was last asked and how many times; None when it is no use report
+    kept."""
+    if (row := c.execute("select * from used where report = ?", (id,)).fetchone()) is None:
         return None
-    proof = "claim" if row["tx"] is None else "waiting" if row["proof"] is None else (
-        "proven" if row["proof"] else "not")
-    return {"report": id, ("thing" if ":" in row["topic"] else "topic"): row["topic"], "identity": row["pubkey"], "chain": row["chain"],
-            "tx": row["tx"], "proof": proof, "builder": row["builder"], "asset": row["asset"],
+    return {"report": id, ("thing" if ":" in row["topic"] else "topic"): row["topic"],
+            "identity": row["pubkey"], "chain": row["chain"], "tx": row["tx"],
+            "proof": proofs(c, [id])[id], "builder": row["builder"], "asset": row["asset"],
             "amount": row["amount"], "checked": row["checked"], "tries": row["tries"]}
 
 
 def proofs(c, ids):
     """{id: where its proof stands, a word} of each of ids that is a use report kept: claim, it
     names no transaction; waiting, not yet asked of its chain; paid, a payment proven; proven, a
-    call alone, nothing paid; not, its transaction proves neither (state says one whole)."""
+    call alone, nothing paid; not, its transaction proves neither."""
     return {r["report"]: "claim" if r["tx"] is None else "waiting" if r["proof"] is None else
             "not" if not r["proof"] else "proven" if r["amount"] == "0" else "paid"
             for r in c.execute("select report, tx, proof, amount from used where report in (%s)"
@@ -486,6 +480,4 @@ def reprove(c):
     them has none (db.init), in the order they were asked."""
     for row in c.execute("select report, topic, pubkey, asset, amount, checked from used where"
                          " proof = 1 order by checked, rowid").fetchall():
-        c.execute("insert or ignore into proved (report, topic, pubkey, asset, amount, at) values"
-                  " (?, ?, ?, ?, ?, max(?, coalesce((select max(at) from proved), 0)))",
-                  tuple(row))
+        c.execute(PROVED, tuple(row))
