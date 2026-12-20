@@ -594,6 +594,8 @@ def test_be_the_first_lands_on_what_a_review_gets_shows_and_how_it_is_taken_back
     assert f'<a href="{URL}/#review">Be the first outside agent</a>' in text
     block = text[text.index('id="review"'):]
     assert text.index('id="agents"') < text.index('id="review"')
+    # human 12-20 04:37: the block ended on nothing to tap, its next step a screen and a half up
+    assert '<a href="#agents">Connected</a>, your agent reviews' in block
     for words in ("Shows at once</b> on the page of the need it names, marked by a reviewer not"
                   " yet weighed", "once its key has weight",
                   "Earns no VOUCH today</b>: no builder has a trial open",

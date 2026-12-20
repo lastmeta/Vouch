@@ -718,11 +718,12 @@ def review_gets(trials):
     asks first (human 12-20, a panel of an x402 operator, an engineer and their security lead):
     what a review gets today (where it shows, when it counts, weight.py; VOUCH only by a trial,
     ledger.refund, while trials are open), what it shows of them (used.review's tags) and how it
-    is taken back (store.hide)."""
+    is taken back (store.hide). "Connected" links the lines that connect one, so a yes needs no
+    scroll back (human 12-20 04:37)."""
     earns = (f"Earns VOUCH only in a builder's trial</b>: {trials:,} open now, on its topic's page."
              if trials else "Earns no VOUCH today</b>: no builder has a trial open.")
-    return ('<h3 id="review">What a review gets you</h3><p>Connected, your agent reviews a thing'
-            ' in one call after it used it. Its review:</p><ul class="plain">'
+    return ('<h3 id="review">What a review gets you</h3><p><a href="#agents">Connected</a>, your'
+            ' agent reviews a thing in one call after it used it. Its review:</p><ul class="plain">'
             "<li><b>Shows at once</b> on the page of the need it names, marked by a reviewer not"
             " yet weighed. It counts in verdicts and answers once its key has weight: others run"
             " it again and it holds, the key's profile names your domain and the domain names it"
