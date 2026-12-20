@@ -16,18 +16,18 @@ from pathlib import Path
 from typing import Annotated
 from urllib.parse import urlsplit
 
+import anyio
 from mcp.server.mcpserver import MCPServer
 from mcp.server.transport_security import RequestBodyLimitMiddleware, TransportSecuritySettings
 from mcp.types import CallToolResult, TextContent, ToolAnnotations
 from pydantic import Field, validate_call
-from starlette.concurrency import run_in_threadpool
 from starlette.requests import ClientDisconnect
 from starlette.responses import JSONResponse, PlainTextResponse, Response
 from starlette.routing import Route, WebSocketRoute
 
 from vouch import (asked as asks, anchors, chain, counted, db, kb, keys, ledger, nip05, nostr, port,
                    store, used, web, weight)
-from vouch.relay import MAX_MESSAGE, MAX_SUBS, UNSENT, Refused, Relay, address, again, client
+from vouch.relay import MAX_MESSAGE, MAX_SUBS, UNSENT, Relay, address, again, client
 
 NIPS = [1, 2, 9, 10, 11, 22, 25, 50, 54, 73]
 READS = ("search", "topic", "thread", "thing", "notifications", "follows", "profile", "proof",
@@ -89,6 +89,10 @@ balance, day, shares and owed read it."""
 UNWEIGHED = ("Kept for good. Your key weighs nothing yet, so this review counts in no verdict till"
              f" it does. A key earns weight {weight.EARNED}, each key ranked again daily.")  # what
 # review answers a key the weight key ranks 0
+
+
+class Refused(Exception):
+    """A call refused, and why."""
 
 
 def instructions(reader):
@@ -225,7 +229,7 @@ def calls(relay):
                 raise Refused("ask: text, or event, your signed ask")
             if why := store.too_many(text, "an ask"):
                 raise Refused(f"invalid: {why}")
-            topics, listed, reviewed = await relay.match(text)
+            topics, listed, reviewed = await relay.read(kb.answering, text)
             if keep:
                 await relay.keep(text, topics)
             return {"ask": None, "answer": None, "text": kb.answer_text(topics, listed, reviewed),
@@ -567,9 +571,9 @@ def calls(relay):
             raise Refused(f"no address {address}: 0x and 40 hex characters")
         a, reader = address.lower(), relay.chain
         try:
-            led = await run_in_threadpool(
+            led = await anyio.to_thread.run_sync(
                 lambda: chain.as_published(reader.url, reader.contract, relay.fixed()))
-            claimed = (await run_in_threadpool(
+            claimed = (await anyio.to_thread.run_sync(
                 chain.call, reader.url, reader.contract, "claimed(address)", a))[0]
         except (OSError, RuntimeError) as e:
             raise Refused(f"Vouch.sol's chain does not answer: {e}")
@@ -761,7 +765,7 @@ def app(path, secret, reader=None, check=None, rpcs=None):
             return shown(web.ask_html(base, "", None), "text/html")
         if why := store.too_many(q, "an ask"):
             return shown(web.ask_html(base, q, why), "text/html", 400)
-        return shown(web.ask_html(base, q, await relay.match(q)), "text/html")
+        return shown(web.ask_html(base, q, await relay.read(kb.answering, q)), "text/html")
 
     @mcp.custom_route("/topics", methods=["GET"])
     async def topics_page(request):
@@ -836,7 +840,7 @@ def app(path, secret, reader=None, check=None, rpcs=None):
     @contextlib.asynccontextmanager
     async def lifespan(app):  # the SDK's, the relay's asking each domain a
         # profile names and its proving each use report's payment
-        async with sdk(app), relay.checking(), relay.proving_reports(), relay.tallying():
+        async with sdk(app), relay.checks.running(), relay.proofs.running(), relay.tallying():
             yield
     served.router.lifespan_context = lifespan
     served.routes.append(WebSocketRoute("/", relay.serve))

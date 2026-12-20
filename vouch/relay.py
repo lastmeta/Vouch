@@ -23,7 +23,6 @@ import threading
 import time
 
 import anyio
-from starlette.concurrency import run_in_threadpool
 from starlette.responses import JSONResponse
 from starlette.websockets import WebSocketDisconnect
 
@@ -166,8 +165,44 @@ def again(why, wait=1):
     return JSONResponse({"error": why}, 429, {"retry-after": str(math.ceil(wait))})
 
 
-class Refused(Exception):
-    """A call refused, and why."""
+class Worker:
+    """A background worker of the relay's, while the app runs it (running): work, on a thread of
+    its own, is 0 when it did one thing, else the seconds till one is due, None when none waits;
+    a write that leaves one waiting (waits, of its connection) wakes it at once (wake), so it
+    never polls. Work None: the relay does none of it."""
+    def __init__(self, work, waits):
+        self.work, self.waits = work, waits
+        self.loop, self.due = None, asyncio.Event()  # the app's loop while it runs
+        self.limiter = anyio.CapacityLimiter(1)  # its thread, the one thing done at once
+
+    def wake(self, c):
+        """Woken by a write, on its thread, when c leaves one waiting."""
+        if self.loop and self.waits(c):
+            self.loop.call_soon_threadsafe(self.due.set)
+
+    @contextlib.asynccontextmanager
+    async def running(self):
+        """It works while the block runs: the app's lifespan (server.app)."""
+        if self.work is None:
+            yield
+            return
+        self.loop = asyncio.get_running_loop()
+        task = asyncio.create_task(self.run())
+        try:
+            yield
+        finally:
+            self.loop = None
+            task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await task
+
+    async def run(self):
+        while True:
+            self.due.clear()
+            while (wait := await anyio.to_thread.run_sync(self.work, limiter=self.limiter)) == 0:
+                pass
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(self.due.wait(), wait)
 
 
 class Relay:
@@ -197,18 +232,15 @@ class Relay:
         self.lock = threading.Lock()  # one write at a time: a version's supersession is atomic
         self.ends = (None, None)  # the ledgers at the ends of the last day fixed, which each is
         # carried on from, and the day before (carried)
-        self.checker, self.unchecked = None, asyncio.Event()  # checks', and set there as a write
-        # leaves a domain a profile names waiting to be asked
-        self.asking = anyio.CapacityLimiter(1)  # checks' thread, the one domain asked at once
-        self.prover, self.unproved = None, asyncio.Event()  # proofs', and set there as a write
-        # leaves a report waiting to be asked its chain
-        self.proving = anyio.CapacityLimiter(1)  # proofs' thread, the one report asked at once
+        self.checks = Worker(self._check if check else None, nip05.unchecked)  # each domain a
+        # profile names asked, when the relay was given check
+        self.proofs = Worker(self._prove if rpcs is not None else None,
+                             lambda c: used.waiting(c, self.chains()))  # each use report's payment
+        # proved, when it was given rpcs
         db.init(path)
         on = self.onchain()
-        with db.connect(path) as c:  # a store from before its shares were kept, or a backup's:
-            since = self.carried(on, c)  # the ledger of every event kept, as ledger.refusal's
-            store.back(c, ledger.state(
-                c, self.pubkey, int(time.time()) + ledger.TIMELY_S, *on, since))
+        with db.connect(path) as c:  # a store from before its shares were kept, or a backup's
+            self.back(c, on)
 
     def onchain(self):
         """The ledger's params and chain: the contract's, read up to date, or test VOUCH's."""
@@ -260,8 +292,8 @@ class Relay:
         """The store, to write to, one write at a time, committed as the block ends; what its
         file grew by is then taken of the relay's bucket, whatever that holds: pages say what
         a write grew the file by only once it is kept (FTS5 merges its index as some event
-        commits), so the bucket may owe, one write's growth at most. One that leaves a version
-        """
+        commits), so the bucket may owe, one write's growth at most. One that leaves a domain to
+        ask or a report to prove wakes the worker that does it."""
         with self.lock, db.connect(self.path) as c:
             was, self.drawn = db.size(c), None
             yield c
@@ -269,10 +301,20 @@ class Relay:
             self.growth.owe(ALL, grew := db.size(c) - was)
             if self.drawn:
                 self.shares.owe(self.drawn[0], grew * self.drawn[1])
-            if self.checker and nip05.unchecked(c):
-                self.checker.call_soon_threadsafe(self.unchecked.set)
-            if self.prover and used.waiting(c, self.chains()):
-                self.prover.call_soon_threadsafe(self.unproved.set)
+            self.checks.wake(c)
+            self.proofs.wake(c)
+
+    def back(self, c, on):
+        """The shares each version's backers hold kept again (store.back), as of the ledger of
+        every event kept TIMELY_S from now, as ledger.refusal's, its chain on: under the write
+        lock, or as the relay starts."""
+        store.back(c, ledger.state(c, self.pubkey, int(time.time()) + ledger.TIMELY_S, *on,
+                                   self.carried(on, c)))
+
+    def spare(self):
+        """The seconds till the relay's bucket holds more than RESERVE, what a free key's row
+        may take (refuse): 0 when it does."""
+        return self.growth.lacks(ALL, RESERVE + 1)
 
     def refuse(self, c, e):
         """Why an event new to the store is not kept, None when it is (store.accept's refuse):
@@ -283,7 +325,7 @@ class Relay:
         and addresses that is split over."""
         if why := ledger.late(e):
             return f"invalid: {why}"
-        if not (wait := self.growth.lacks(ALL, RESERVE + 1)):
+        if not (wait := self.spare()):
             return None
         last = f"the last {RESERVE} are kept for identities with a stake"
         if share := store.share(c, e["pubkey"]):
@@ -298,16 +340,6 @@ class Relay:
         return (f"rate-limited: Vouch's store grows by {self.growth.size} bytes at once, every"
                 f" address's events together, {round(60 / self.growth.every)} back each"
                 f" minute, and {last}: again in {math.ceil(wait)} s")
-
-    async def match(self, text):
-        """(topics, listed, reviewed): the topics that answer an ask's text, the listed things
-        beside them and the things found by their reviews, as the store stands (kb.answering):
-        by words, on a read of its own under no lock."""
-        return await run_in_threadpool(self._match, text)
-
-    def _match(self, text):
-        with db.connect(self.path) as c:
-            return kb.answering(c, text)
 
     async def keep(self, text, topics):
         """An ask by text alone kept as the relay's own record (asked.keep), without who asked,
@@ -325,7 +357,7 @@ class Relay:
         """Whether the ask was kept, a row new to the relay taking one of who's events and being
         kept only while the relay's growth bucket holds more than RESERVE, a free key's (refuse)."""
         def room():
-            return not self.growth.lacks(ALL, RESERVE + 1) and not self.writes.take(who)
+            return not self.spare() and not self.writes.take(who)
         with self.write() as c:
             return asked.keep(c, text, names, now, room) is not None
 
@@ -380,52 +412,20 @@ class Relay:
         def write():
             with self.write() as c:
                 for (day, what, agent, came), n in tally.items():
-                    counted.keep(c, day, what, agent, came, n,
-                                 lambda: not self.growth.lacks(ALL, RESERVE + 1))
-                if seen and not self.growth.lacks(ALL, RESERVE + 1):
+                    counted.keep(c, day, what, agent, came, n, lambda: not self.spare())
+                if seen and not self.spare():
                     c.executemany("insert into visits values (?, ?, ?, ?, ?)", seen)
         try:
             await anyio.to_thread.run_sync(write)
         except (sqlite3.Error, OSError):  # a full disk or a store held past its timeout
             pass
 
-    @contextlib.asynccontextmanager
-    async def checking(self):
-        """Each domain a profile names asked of it (checks) while the block runs, when the
-        relay was given check: the app's lifespan (server.app)."""
-        if not self.check:
-            yield
-            return
-        self.checker = asyncio.get_running_loop()
-        task = asyncio.create_task(self.checks())
-        try:
-            yield
-        finally:
-            self.checker = None
-            task.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
-                await task
-
-    async def checks(self):
-        """Each domain a profile names asked whether it is the identity's (_check), at once
-        and AGAIN after, one at a time on a thread of its own: woken by the write that leaves
-        one waiting, or at the time the next is due, never polling."""
-        while True:
-            self.unchecked.clear()
-            while (wait := await anyio.to_thread.run_sync(
-                    self._check, limiter=self.asking)) == 0:
-                pass
-            with contextlib.suppress(TimeoutError):
-                await asyncio.wait_for(self.unchecked.wait(), wait)
-
     def _check(self, now=None):
         """0 when the identity due a check longest was checked, its domain asked (check) with
         no write held and what it said kept in a write of its own (nip05.keep); else the
         seconds till one is due, None when no profile names a domain."""
         now = time.time() if now is None else now
-        with db.connect(self.path) as c:
-            due = nip05.due(c, now)
-        if not isinstance(due, tuple):
+        if not isinstance(due := self._read(nip05.due, now), tuple):
             return due
         verified = self.check(*due[::-1])
         with self.write() as c:
@@ -440,35 +440,6 @@ class Relay:
         return {**self.rpcs(), **({self.chain.id: self.chain.url}
                                   if self.chain and self.chain.id else {})}
 
-    @contextlib.asynccontextmanager
-    async def proving_reports(self):
-        """Each use report's payment proved (proofs) while the block runs, when the relay was
-        given rpcs: the app's lifespan (server.app)."""
-        if self.rpcs is None:
-            yield
-            return
-        self.prover = asyncio.get_running_loop()
-        task = asyncio.create_task(self.proofs())
-        try:
-            yield
-        finally:
-            self.prover = None
-            task.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
-                await task
-
-    async def proofs(self):
-        """Each use report that names a transaction asked its chain (_prove), at once and as a
-        write leaves one waiting, and again RETRY after an RPC failed, one at a time on a thread
-        of its own, as checks asks a domain: woken, never polling."""
-        while True:
-            self.unproved.clear()
-            while (wait := await anyio.to_thread.run_sync(
-                    self._prove, limiter=self.proving)) == 0:
-                pass
-            with contextlib.suppress(TimeoutError):
-                await asyncio.wait_for(self.unproved.wait(), wait)
-
     def _prove(self, now=None):
         """0 when the report kept longest that is due was asked its chain (used.prove), with no
         write held, and what it said kept in a write of its own (used.keep), an RPC that did
@@ -480,8 +451,7 @@ class Relay:
             if not isinstance(due, dict):
                 return due
             payees = used.payees(c, due["topic"], due["chain"])
-            trials = bool(c.execute("select 1 from trialled where d = ?",
-                                    (due["topic"],)).fetchone())
+            trials = bool(store.trialled(c, due["topic"]))
         proof = builder = None
         paid = (None, 0)
         if payees:
@@ -498,8 +468,7 @@ class Relay:
         with self.write() as c:
             used.keep(c, due["report"], proof, builder, now, paid)
             if on is not None:  # the proof may refund: the ledger's open trials, kept again
-                store.back(c, ledger.state(c, self.pubkey, int(time.time()) + ledger.TIMELY_S,
-                                           *on, self.carried(on, c)))
+                self.back(c, on)
         return 0
 
     def _accept(self, e, ask=False):
@@ -510,8 +479,7 @@ class Relay:
                            f" {', '.join(map(str, sorted(KINDS)))}"), []
         if ask and (why := store.too_many(e["content"], "an ask")):
             return False, f"invalid: {why}", []
-        topics, listed, reviewed = self._match(e["content"]) if ask else (None, None, None)
-        # matched before the lock
+        found = self._read(kb.answering, e["content"]) if ask else None  # before the lock
         money = type(kind) is int and kind in ledger.KINDS and not nostr.problem(e)
         # its ledger's chain, read before the store is written: the reader keeps its deposits
         on = self.onchain() if money else ()
@@ -527,8 +495,7 @@ class Relay:
             shown = kept and store.in_view(c, e["id"])  # sent live as a REQ would give it
             made = [{k: e[k] for k in nostr.FIELDS}] if shown else []
             if shown and ask:
-                made.append(kb.answer(c, e, self.secret, topics=topics, listed=listed,
-                                       reviewed=reviewed))
+                made.append(kb.answer(c, e, self.secret, found=found))
         return ok, why, made
 
     async def publish(self, e):
@@ -547,12 +514,14 @@ class Relay:
                 listener.offer(new)
         return ok, why
 
+    def _read(self, fn, *args):
+        """fn(connection, *args) on the store, a read of its own under no lock."""
+        with db.connect(self.path) as c:
+            return fn(c, *args)
+
     async def read(self, fn, *args):
-        """fn(connection, *args) on the store, off the event loop."""
-        def go():
-            with db.connect(self.path) as c:
-                return fn(c, *args)
-        return await run_in_threadpool(go)
+        """_read off the event loop."""
+        return await anyio.to_thread.run_sync(self._read, fn, *args)
 
     async def serve(self, ws):
         """One client's WebSocket, till it closes or gives its place up (give_way); one past

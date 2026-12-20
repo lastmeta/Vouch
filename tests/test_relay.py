@@ -558,7 +558,8 @@ def test_the_relays_bucket_is_charged_what_the_stores_file_grew_by(grown, tmp_pa
     assert charged() and grew == [0]
     topic = ann.topic("fred", "FRED macro rates series " + "x " * 5000)
     assert asyncio.run(served.publish(topic)) == (True, "") and charged()
-    assert [t["version"] for t in asyncio.run(served.match("FRED macro rates"))[0]] == [topic["id"]]
+    found = asyncio.run(served.read(kb.answering, "FRED macro rates"))
+    assert [t["version"] for t in found[0]] == [topic["id"]]
     ask = bob.ask("which FRED series for macro rates?" + " please" * 3000)
     assert asyncio.run(served.publish(ask)) == (True, "") and charged() and grew[2] > grew[1]
 

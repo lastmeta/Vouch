@@ -609,18 +609,15 @@ def trial_text(t):
     return f"\nTrial open: {parts}, each to an identity whose report proves one, whatever it says"
 
 
-def answer(c, ask, secret, now=None, topics=None, listed=None, reviewed=None):
+def answer(c, ask, secret, now=None, found=None):
     """Vouch's answer to an ask it just kept: a kind 1 reply signed by Vouch's key, at now,
     naming the topics that match (NIP-10, e marked root), each by its address (a) and the
     version it shows by id (q, NIP-18), which an award may go to (named), and tagging by p the
     asker, then each named version's author, once each, so its maker hears the ask as Nostr
-    notifies one (store.notified): topics and the listed things, as match and found gave them
-    for the ask's content (the relay's, matched before it kept the ask), and the things found by
-    their reviews (by_reviews), all three given or none, then what answers its words
-    (answering); kept with each topic's score (answer_of)."""
+    notifies one (store.notified): what answers its words (answering), found when given (the
+    relay's, matched before it kept the ask); kept with each topic's score (answer_of)."""
     now = int(time.time()) if now is None else now
-    if topics is None:
-        topics, listed, reviewed = answering(c, ask["content"])
+    topics, listed, reviewed = answering(c, ask["content"]) if found is None else found
     made = nostr.sign(secret, 1, answer_text(topics, listed, reviewed), [
         ["e", ask["id"], "", "root", ask["pubkey"]],
         *(["p", p] for p in dict.fromkeys([ask["pubkey"], *(t["author"] for t in topics)])),

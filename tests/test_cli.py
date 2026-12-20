@@ -435,7 +435,7 @@ def test_pip_installs_the_cli_anywhere_with_only_what_it_imports_and_the_relay_b
     assert project["scripts"] == {"vouch": "vouch.cli:main"}
     cli = needs(project["dependencies"])
     assert importing(cli, "vouch.cli") == []
-    assert importing(cli, "vouch.server") == ["ModuleNotFoundError: No module named 'mcp'"]
+    assert importing(cli, "vouch.server") == ["ModuleNotFoundError: No module named 'anyio'"]
     server = needs(project["dependencies"] + project["optional-dependencies"]["server"])
     assert importing(server, "vouch.server", "vouch.admin") == []
 
