@@ -26,7 +26,7 @@ from starlette.responses import JSONResponse, PlainTextResponse, Response
 from starlette.routing import Route, WebSocketRoute
 
 from vouch import (asked as asks, anchors, chain, counted, db, kb, keys, ledger, nip05, nostr, port,
-                   store, used, web, weight)
+                   relay_url, store, used, web, weight)
 from vouch.relay import MAX_MESSAGE, MAX_SUBS, UNSENT, Relay, address, again, client
 
 NIPS = [1, 2, 9, 10, 11, 22, 25, 50, 54, 73]
@@ -125,12 +125,6 @@ def catalog(base):
     return {"specVersion": "1.0", "entries": [{
         "identifier": f"urn:air:{urlsplit(base).hostname}:vouch:mcp",
         "type": "application/mcp-server-card+json", "url": f"{base}/mcp/server-card"}]}
-
-
-def relay_url(base):
-    """The relay at base: wss where base is https."""
-    at = urlsplit(base)
-    return f"{'wss' if at.scheme == 'https' else 'ws'}://{at.netloc}/"
 
 
 def root(base, pubkey):

@@ -1,12 +1,10 @@
 """Vouch from a shell (OVERVIEW.md, "Where it runs"): each call by plain arguments, signed as an
 identity whose key is in the key file of the machine it runs on (keys.KEYS, made there on its
 first use), published to Vouch's relay over WebSocket at its URL (url()), read from its JSON API there;
-prints the call's JSON answer.
+prints the call's JSON answer, or what refused it: Vouch's words (Error) or a module's here
+(ValueError).
 
-Usage: python -m vouch [--as NAME] [--wait] whoami | ask | reply | topic write | topic delete | react | comment | used | proof |
-asked | profile | show | search | notifications | follow | unfollow | follows | stake | unstake | buy | sell | back |
-bounty | award | trial | end | balance | day | grant | withdraw | deposit | owed | claim | buy-vouch |
-sell-vouch ... (--help each)
+Usage: python -m vouch [--as NAME] [--wait] CALL ... (--help names each call, CALL --help its own)
 """
 import argparse
 import contextlib
@@ -24,7 +22,7 @@ from eth_utils import is_checksum_address
 from websockets.exceptions import WebSocketException
 from websockets.sync.client import connect
 
-from vouch import PUBLIC, chain, counted, kb, keys, ledger, nostr, store
+from vouch import PUBLIC, chain, counted, kb, keys, ledger, nostr, relay_url, store
 from vouch import used as usage
 
 TIMEOUT = 60  # seconds a call may take
@@ -44,8 +42,8 @@ FLOOR = 99  # percent of its quote the least a buy or sale of VOUCH takes, else 
 
 
 class Error(Exception):
-    """A call not answered: Vouch's reason and its HTTP status, or no status, Vouch not
-    reached."""
+    """A call refused: Vouch's reason and its HTTP status, or no status, refused here before it
+    is sent."""
     def __init__(self, words, status=None):
         super().__init__(words)
         self.status = status
@@ -59,10 +57,6 @@ def url():
     """Where Vouch answers: VOUCH_URL (this box's relay, http://127.0.0.1:8790, or a throwaway's),
     else Vouch's own server."""
     return (os.environ.get("VOUCH_URL") or PUBLIC).rstrip("/")
-
-
-def relay_url(at):
-    return "ws" + at.removeprefix("http") + "/"
 
 
 WAIT = False  # --wait: a call refused as rate-limited, or Vouch down, waits, then goes again
@@ -127,9 +121,9 @@ def relay(at=None):
 
 
 @waited
-def publish(event, at=None):
+def publish(event):
     """An event sent to the relay (NIP-01's EVENT), its OK's message once it is kept."""
-    with relay(at) as ws:
+    with relay() as ws:
         ws.send(json.dumps(["EVENT", event], ensure_ascii=False))
         while True:
             said = json.loads(ws.recv(timeout=TIMEOUT))
@@ -144,18 +138,10 @@ def event(id):
     return post(url(), "thread", {"id": id})["event"]
 
 
-def key(name, make=True):
-    """keys.secret, a name refused there refused here."""
-    try:
-        return keys.secret(name, make)
-    except ValueError as e:
-        raise Error(str(e)) from None
-
-
 def signer(args):
     if not (who := args.who or os.environ.get("VOUCH_AS")):
         raise Error("say which identity signs: --as <name>, or VOUCH_AS")
-    if not (secret := key(who)):
+    if not (secret := keys.secret(who)):
         raise Error(keys.NO_VOUCH)
     return who, secret
 
@@ -189,10 +175,9 @@ def reply(args):
 def write(args):
     _, secret = signer(args)
     content = Path(args.file).read_text() if args.file else args.text
-    d = kb.normalize(args.name)
-    if not d or content is None:
-        raise Error("a topic needs a name with letters or numbers, and --file or --text")
-    things = [lives(t) for t in args.thing or []]
+    if not (d := kb.normalize(args.name)):
+        raise Error("a topic needs a name with letters or numbers")
+    things = [nostr.external(t) for t in args.thing or []]
     if None in things:
         raise Error("--thing names a thing by where it lives: its URL, or its package's purl"
                     " (pkg:npm/left-pad)")
@@ -264,21 +249,13 @@ def comment(args):
     return {"id": sent(secret, kb.COMMENT, args.text, tags)["id"]}
 
 
-def onchain(text, what, size):
-    """usage.onchain, what it refuses refused here."""
-    try:
-        return usage.onchain(text, what, size)
-    except ValueError as e:
-        raise Error(str(e)) from None
-
-
 def payee(text):
     """The i tag of CHAIN:ADDRESS[:TOKEN], an address a builder is paid at, and the ERC-20 that
     pays it on the same chain (used.paid)."""
-    *where, token = (text.split(":") + [""])[:3] if text.count(":") > 1 else (text, "")
-    chain_id, address = onchain(":".join(where), "an address", 40)
+    where, _, token = text.rpartition(":") if text.count(":") > 1 else (text, "", "")
+    chain_id, address = usage.onchain(where, "an address", 40)
     tag = ["i", "ethereum:%d:address:%s" % (chain_id, address)]
-    return tag + (["ethereum:%d:address:%s" % onchain(f"{chain_id}:{token}", "a token", 40)]
+    return tag + (["ethereum:%d:address:%s" % usage.onchain(f"{chain_id}:{token}", "a token", 40)]
                   if token else [])
 
 
@@ -291,28 +268,16 @@ def least(text):
                                                                and int(amount)):
         raise Error(f"{text!r} is not a least payment: CHAIN_ID:coin:AMOUNT or CHAIN_ID:0xTOKEN:"
                     "AMOUNT, an amount above 0 in the smallest unit, as 8453:0x...:1000000")
-    token = None if what == "coin" else onchain(f"{chain_id}:{what}", "a token", 40)[1]
+    token = None if what == "coin" else usage.onchain(f"{chain_id}:{what}", "a token", 40)[1]
     return usage.asset(int(chain_id), token), int(amount)
-
-
-def lives(text):
-    """(its NIP-73 id, k) of a thing named by where it lives (nostr.external), None when text
-    names none (a topic's name)."""
-    try:
-        return nostr.external(text)
-    except ValueError as e:
-        raise Error(str(e)) from None
 
 
 def used(args):
     """A use report, a review, signed as the identity (usage.review) and published."""
-    _, secret = signer(args)
-    try:
-        e, on = usage.review(secret, args.name, args.text, args.rating, args.need, args.cost,
-                             args.tx or "", event=event,
-                             topic=lambda name: post(url(), "topic", {"name": name}))
-    except (ValueError, LookupError) as why:
-        raise Error(str(why)) from None
+    _, secret = signer(args)  # event and topic raise Vouch's 404, so review finds no None
+    e, on = usage.review(secret, args.name, args.text, args.rating, args.need, args.cost,
+                         args.tx or "", event=event,
+                         topic=lambda name: post(url(), "topic", {"name": name}))
     publish(e)
     return {"id": e["id"], **on}
 
@@ -370,7 +335,7 @@ def identity(text):
         return text
     if text.startswith("npub1"):
         return nostr.decode(text)["pubkey"]
-    if not (secret := key(text, make=False)):
+    if not (secret := keys.secret(text, make=False)):
         raise Error(f"no identity {text!r}: a name in the key file, a hex pubkey or an npub")
     return nostr.pubkey(secret)
 
@@ -738,7 +703,7 @@ def main(argv=None):
     WAIT = args.wait
     try:
         answer = args.run(args)
-    except Error as e:
+    except (Error, ValueError) as e:
         out = not WAIT and (isinstance(e, Down) or str(e).startswith("rate-limited:"))
         print(f"{e} (--wait waits it out)" if out else e, file=sys.stderr)
         return 1

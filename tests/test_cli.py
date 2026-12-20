@@ -364,6 +364,13 @@ def test_a_name_that_would_take_anothers_key_is_refused(run, keyfile):
     assert not keyfile.exists() or "ANN_BOT" not in keyfile.read_text()
 
 
+def test_what_a_module_here_refuses_is_said_as_vouchs_refusals_are(run):
+    """A ValueError of the modules the CLI calls, an npub or a naddr that is none, said in its
+    words, exit 1, as one of Vouch's is, never a traceback."""
+    assert run("--as", "ann", "follow", "npub1notakey") == (1, "not bech32: npub1notakey")
+    assert run("show", "naddr1notone") == (1, "not bech32: naddr1notone")
+
+
 def test_an_address_mistyped_is_refused_before_vouch_is_asked(run):
     """A withdraw cannot be undone: an address in mixed case is EIP-55's, its case a checksum
     that a mistyped character fails; all in one case it has none. Each passed on is asked of
