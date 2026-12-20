@@ -225,10 +225,9 @@ def builders(c, d):
 
 def thing(e):
     """The thing a comment is on by its NIP-73 id (NIP-22's I) where it is one as nostr.external
-    writes it, else None: what its use report's row names in place of a topic (kept), a ':' in it
-    that no topic's name holds (NIP-54)."""
-    at = nostr.tag(e, "I")
-    return at if (x := nostr.external_or_none(at)) and x[0] == at else None
+    writes it (nostr.written), else None: what its use report's row names in place of a topic
+    (kept), a ':' in it that no topic's name holds (NIP-54)."""
+    return at if nostr.written(at := nostr.tag(e, "I")) else None
 
 
 def payees(c, on, chain):

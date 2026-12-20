@@ -102,9 +102,8 @@ def ranks(t):
 
 def named(version):
     """[(id, k)] of each thing a topic's version names by i (topic write --thing): its NIP-73 id
-    as nostr.external writes it, so a payee's address (used.paid) names none."""
-    return [x for t in nostr.tags(version, "i")
-            if (x := nostr.external_or_none(t[1])) and x[0] == t[1]]
+    as nostr.external writes it (nostr.written)."""
+    return [x for t in nostr.tags(version, "i") if (x := nostr.written(t[1]))]
 
 
 def about(c, e, topics):

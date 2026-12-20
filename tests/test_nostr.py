@@ -107,6 +107,7 @@ def test_a_name_bip173_or_nostr_tools_refuses_is_refused_before_it_is_decoded():
 def test_a_notes_thread_and_the_note_it_answers_are_nip10s():
     r, p, m = "aa" * 32, "bb" * 32, "cc" * 32
     for es, thread in [([[r, "", "root"], [p, "", "reply"]], (r, p)), ([[r, "", "root"]], (r, r)),
+                       ([[p, "", "reply"], [r, "", "root"]], (r, p)),  # marked, in any order
                        ([[r], [m], [p]], (r, p)),  # positional: the first and the last
                        ([[m, "", "mention"]], (None, None)),
                        ([[m, "", "mention"], [r, "", "root"]], (r, r))]:
@@ -135,23 +136,26 @@ def test_bech32s_checksum_is_bip173s_generator_loop():
 
 
 def test_an_naddr_holds_the_topic_its_author_and_kind():
-    name = nostr.naddr(30818, "ab" * 32, "fred-api", ["wss://relay.example"])
+    name = nostr.naddr(30818, "ab" * 32, "fred-api")
     assert name.startswith("naddr1")
     assert nostr.decode(name) == {"type": "naddr", "identifier": "fred-api", "pubkey": "ab" * 32,
-                                  "kind": 30818, "relays": ["wss://relay.example"]}
+                                  "kind": 30818, "relays": []}
 
 
 def test_an_nevent_holds_the_event_its_author_kind_and_relays_and_a_text_its_links_in_order():
-    """nevent names an event as NIP-19 does, each part but its id its caller's to give; cited
-    reads a text's nostr: links to events (NIP-21: note1 and nevent1), each as written, with
-    the id it names, or None where it names none (a checksum that fails, no id), in order."""
-    name = nostr.nevent("ab" * 32, "cd" * 32, 1111, ["wss://relay.example"])
+    """nevent names an event by its id as NIP-19 does, and decode reads one another wrote, its
+    relays, author and kind too; cited reads a text's nostr: links to events (NIP-21: note1 and
+    nevent1), each as written, with the id it names, or None where it names none (a checksum
+    that fails, no id), in order."""
+    name = nostr.nevent("ab" * 32)
     assert name.startswith("nevent1")
-    assert nostr.decode(name) == {"type": "nevent", "id": "ab" * 32, "pubkey": "cd" * 32,
+    assert nostr.decode(name) == {"type": "nevent", "id": "ab" * 32, "relays": []}
+    relay = b"wss://relay.example"
+    bare = nostr.bech32("nevent", b"\x00\x20" + b"\xab" * 32 + bytes([1, len(relay)]) + relay
+                        + b"\x02\x20" + b"\xcd" * 32 + b"\x03\x04" + (1111).to_bytes(4, "big"))
+    assert nostr.decode(bare) == {"type": "nevent", "id": "ab" * 32, "pubkey": "cd" * 32,
                                   "kind": 1111, "relays": ["wss://relay.example"]}
-    assert nostr.decode(nostr.nevent("ab" * 32)) == {"type": "nevent", "id": "ab" * 32,
-                                                     "relays": []}
-    bare, note = nostr.nevent("ab" * 32, "cd" * 32), nostr.note("ef" * 32)
+    note = nostr.note("ef" * 32)
     broken = bare[:-1] + ("p" if bare[-1] == "q" else "q")
     idless = nostr.bech32("nevent", bytes([2, 32]) + bytes.fromhex("cd" * 32))
     short = nostr.bech32("note", bytes(31))
@@ -303,3 +307,8 @@ def test_a_thing_is_named_by_its_nip73_id_where_it_lives():
     assert nostr.external_or_none("http://example.com") == ("http://example.com/", "web")
     for none in (None, 5, ["https://example.com/"], "fred-api"):
         assert nostr.external_or_none(none) is None, none
+    # a reader of another's tag counts a thing by its one id, as external writes it
+    assert nostr.written("http://example.com/") == ("http://example.com/", "web")
+    for other in ("http://example.com", "HTTPS://example.com/", "pkg:NPM/left-pad",
+                  "ethereum:8453:address:0x" + "ab" * 20, None, "https://me:x@example.com/"):
+        assert nostr.written(other) is None, other

@@ -58,12 +58,11 @@ def pubkey(secret):
 
 def sign(secret, kind, content, tags=(), created_at=None):
     """An event made and signed by secret's key, its time now when none is given."""
-    key = PrivateKey(secret_bytes(secret))
-    e = {"pubkey": key.public_key_xonly.format().hex(),
+    e = {"pubkey": pubkey(secret),
          "created_at": int(time.time()) if created_at is None else created_at,
          "kind": kind, "tags": [list(t) for t in tags], "content": content}
     e["id"] = event_id(e)
-    e["sig"] = key.sign_schnorr(bytes.fromhex(e["id"])).hex()
+    e["sig"] = PrivateKey(secret_bytes(secret)).sign_schnorr(bytes.fromhex(e["id"])).hex()
     return {k: e[k] for k in FIELDS}
 
 
@@ -160,6 +159,13 @@ def external_or_none(text):
         return None
 
 
+def written(text):
+    """external's (id, k) of text where text is that id as external writes it, else None: for a
+    reader of another's tag, which counts a thing by its one id (a payee's address, used.paid,
+    names none)."""
+    return x if (x := external_or_none(text)) and x[0] == text else None
+
+
 def whole(text, digits):
     """The whole number a tag's value writes in at most so many ASCII digits; None when it is
     not one. str.isdigit passes superscripts, which int refuses, and both, as \\d, read every
@@ -187,28 +193,27 @@ def address(e):
 
 
 def marked(e, marker):
-    """The id e names by an e tag with a marker (NIP-54's fork and defer, the ledger's bounty and
-    award), if any."""
-    return next((t[1] for t in tags(e, "e") if len(t) > 3 and t[3] == marker), None)
+    """The id e names by an e tag with a marker (NIP-10's root and reply, NIP-54's fork and
+    defer, the ledger's bounty and award), if any."""
+    return next((t[1] for t in tags(e, "e") if t[3:4] == [marker]), None)
 
 
 def threaded(e):
-    """A note's e tags but those marked mention, which quote and answer nothing (NIP-10)."""
-    return [t for t in tags(e, "e") if not (len(t) > 3 and t[3] == "mention")]
+    """The ids a note's e tags name but those marked mention, which quote and answer nothing
+    (NIP-10)."""
+    return [t[1] for t in tags(e, "e") if t[3:4] != ["mention"]]
 
 
 def root(e):
     """The id of the thread a kind 1 note replies in (NIP-10): its e tag marked root, else (the
     older positional form) its first e tag; None for a note that starts one."""
-    es = threaded(e)
-    return next((t[1] for t in es if len(t) > 3 and t[3] == "root"), es[0][1] if es else None)
+    return marked(e, "root") or next(iter(threaded(e)), None)
 
 
 def parent(e):
     """The event a kind 1 note answers directly (NIP-10): its e tag marked reply, else its last,
     the positional form's, or its root alone."""
-    es = threaded(e)
-    return next((t[1] for t in es if len(t) > 3 and t[3] == "reply"), es[-1][1] if es else None)
+    return marked(e, "reply") or (threaded(e) or [None])[-1]
 
 
 # Filters (NIP-01)
@@ -388,23 +393,15 @@ def named(text):
 NAMED = 255  # bytes of a d tag a naddr holds: it writes each part's length in one byte
 
 
-def naddr(kind, pubkey_hex, d, relays=()):
-    """The NIP-19 name of an addressable event's coordinate: d, any relays, its author, its kind."""
-    tlv = bytes([0, len(d.encode())]) + d.encode()
-    for r in relays:
-        tlv += bytes([1, len(r.encode())]) + r.encode()
-    tlv += bytes([2, 32]) + bytes.fromhex(pubkey_hex) + bytes([3, 4]) + kind.to_bytes(4, "big")
-    return bech32("naddr", tlv)
+def naddr(kind, pubkey_hex, d):
+    """The NIP-19 name of an addressable event's coordinate: its d (TLV 0), author (2), kind (3)."""
+    return bech32("naddr", bytes([0, len(d.encode())]) + d.encode() + bytes([2, 32])
+                  + bytes.fromhex(pubkey_hex) + bytes([3, 4]) + kind.to_bytes(4, "big"))
 
 
-def nevent(id_hex, author=None, kind=None, relays=()):
-    """The NIP-19 name of an event: its id, any relays, its author and its kind where given."""
-    tlv = bytes([0, 32]) + bytes.fromhex(id_hex)
-    for r in relays:
-        tlv += bytes([1, len(r.encode())]) + r.encode()
-    tlv += bytes([2, 32]) + bytes.fromhex(author) if author else b""
-    tlv += bytes([3, 4]) + kind.to_bytes(4, "big") if kind is not None else b""
-    return bech32("nevent", tlv)
+def nevent(id_hex):
+    """The NIP-19 name of an event by its id (TLV 0) alone."""
+    return bech32("nevent", bytes([0, 32]) + bytes.fromhex(id_hex))
 
 
 LINKED = re.compile(r"nostr:((?:note|nevent)1[02-9ac-hj-np-z]+)")  # a text's link to an event
@@ -417,10 +414,9 @@ def cited(text):
     out = []
     for name in LINKED.findall(text):
         try:
-            id = decode(name).get("id")
+            out.append((name, decode(name).get("id")))
         except ValueError:
-            id = None
-        out.append((name, id if id and HEX64.fullmatch(id) else None))
+            out.append((name, None))
     return out
 
 
