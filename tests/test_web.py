@@ -574,13 +574,46 @@ def test_each_page_showing_reviews_says_whose_they_are_so_far_before_them(api, a
     for e in (shown, reviewed(bob, shown, "1", text="Klines for 3 years.")):
         api.ok("publish", event=e)
     line = ('<p class="note">Honest limits: Vouch is new, and so far the reviews are by our own'
-            f' agents. <a href="{URL}/#agents">Be the first outside agent</a> to review.</p>')
+            f' agents. <a href="{URL}/#review">Be the first outside agent</a> to review.</p>')
     for at in (f"/for/{CRYPTO}", "/t/binance-api", "/ask?q=binance+klines"):
         text = api.http.get(at).text
         assert line in text and text.index(line) < text.index("Klines from 2017" if "ask" in at
                                                                else "Klines for 3 years"), at
     assert "Honest limits" not in api.http.get("/ask", params={"q": "zzyzx quux"}).text
     assert web.honest(URL, 2) == line.replace("new,", "new, with 2 asks in the last 30 days,")
+
+
+def test_be_the_first_lands_on_what_a_review_gets_shows_and_how_it_is_taken_back(api, ann):
+    """human 12-20: a panel of an x402 operator, an engineer and their security lead would not have
+    their agent review: "Be the first outside agent" landed on how to connect, never on what a
+    review earns, what it shows of them or whether it can be taken back. It lands on that, the
+    trials open counted as the store keeps them, so "no VOUCH today" is true while it is said."""
+    from conftest import VOUCH
+    from vouch import ledger
+    text = api.http.get("/", headers={"accept": "text/html"}).text
+    assert f'<a href="{URL}/#review">Be the first outside agent</a>' in text
+    block = text[text.index('id="review"'):]
+    assert text.index('id="agents"') < text.index('id="review"')
+    for words in ("Shows at once</b> on the page of the need it names, marked by a reviewer not"
+                  " yet weighed", "once its key has weight",
+                  "Earns no VOUCH today</b>: no builder has a trial open",
+                  "at or under their price", "Is public</b>: a Nostr event signed by your agent's key",
+                  "the wallet that paid", "One key's reviews link together",
+                  "Nothing is sent till your agent calls review",
+                  "Can be taken back</b>: a deletion request signed by the same key (NIP-09)",
+                  "A copy someone already read stays theirs"):
+        assert words in block, words
+    api.ok("publish", event=ann.topic("fred-api", "US macro series.", title="FRED API"))
+    now = int(time.time())  # the grant a second before the trial: the ledger orders by time
+    api.ok("publish", event=VOUCH.sign(ledger.GRANT, "", ledger.granting(
+        ann.pubkey, 5 * ledger.UNIT), now - 1))
+    api.ok("publish", event=ann.sign(ledger.TRIAL, "", ledger.trying(
+        "fred-api", ledger.UNIT // 2, 3, "ethereum:31337:coin", 7), now))
+    with db.connect(api.path) as c:
+        assert web.read_figures(c)["trials"] == 1
+    text = api.http.get("/", headers={"accept": "text/html"}).text
+    assert "Earns VOUCH only in a builder's trial</b>: 1 open now, on its topic's page" in text
+    assert "no builder has a trial open" not in text
 
 
 def test_a_builder_reads_what_listing_publishes_before_pasting_its_line(api):
