@@ -343,7 +343,7 @@ def test_each_line_to_paste_wraps_and_has_a_copy_button(api, ann):
     """human 12-19, at 390 px: each line to paste ran off the screen, its address cut, and the
     search hint ran past its box. Each wraps, a Copy button after it, its one script allowed by
     its hash alone, the CSP's one exception, and a page with no Copy button serves none; the
-    hint fits a phone (scripts/look measures both)."""
+    hint fits a phone (scripts/look measures both: "A task, in plain words", 22, 12-20)."""
     r = api.http.get("/", headers={"accept": "text/html"})
     lines = re.findall(r'<pre class="copy">([^<]*)</pre>(<button[^>]*>Copy</button>)?', r.text)
     assert len(lines) == 4, lines
@@ -359,7 +359,7 @@ def test_each_line_to_paste_wraps_and_has_a_copy_button(api, ann):
     for at in ("/t/fred-api", "/topics", "/ask?q=macro"):
         assert "<script" not in api.http.get(at, headers={"accept": "text/html"}).text, at
     hint = re.search(r'placeholder="([^"]*)"', r.text).group(1)
-    assert 0 < len(hint) <= 20, hint
+    assert 0 < len(hint) <= 22, hint
 
 
 def test_the_people_page_says_what_moves(api, ann, bob):
@@ -546,6 +546,22 @@ def test_the_people_pages_first_screen_takes_a_builder_to_its_card(api):
     assert '<a href="#builders">List what you build</a>' in hero
     assert text.count('id="builders"') == 1 and text.index('id="builders"') < text.index(
         "<h2>For builders</h2>")
+
+
+def test_the_first_screen_shows_asks_a_person_taps_for_their_answers(api):
+    """human 12-20 09:13: a developer landing from Google met one box hinting "Your agent's task",
+    an agent's job not hers, and nothing showing what an answer looks like, so asked nothing.
+    Under the box, asks in a person's words, each a link to its answer on /ask; each page's box
+    hints a task in plain words."""
+    text = api.http.get("/", headers={"accept": "text/html"}).text
+    hero = text[:text.index('<div class="strip">')]
+    under = hero[hero.index("</form>"):]
+    assert len(web.EXAMPLES) == 3
+    for q in web.EXAMPLES:
+        assert f'<a href="{URL}/ask?q={q.replace(" ", "+")}">{q}</a>' in under, q
+    for at in ("/", "/topics", "/ask"):
+        page = api.http.get(at, headers={"accept": "text/html"}).text
+        assert 'placeholder="A task, in plain words"' in page, at
 
 
 def test_the_builder_card_counts_the_asks_kept_and_promises_none(api):

@@ -17,7 +17,7 @@ import urllib.request
 from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
-from urllib.parse import quote, urlsplit
+from urllib.parse import quote, quote_plus, urlsplit
 from xml.sax.saxutils import escape as xml
 
 from markdown_it import MarkdownIt
@@ -32,6 +32,8 @@ READ = 256 * 1024  # bytes of comments read for a page, the one that passes it t
 TOPICS = 50  # topics a /topics page lists
 WEEK = 7 * 86400  # the people page counts the reviews written in this many seconds
 CASED = 50  # the descriptions a word's form is counted in (written), those holding its stem most
+EXAMPLES = ("send email from my own domain", "search the web from my agent",  # the home's asks
+            "read crypto prices")  # to tap, each led live by a weighed verdict (watch/examples)
 SITEMAP = 50_000  # URLs a sitemap holds at most, as sitemaps.org says
 INDEXNOW = "9c45c8fbb72e53ba54ec6a0d73bc933a"  # this site's IndexNow key, public by design: served
 # at /<key>.txt on the host, it tells a search engine a send naming it is the site's (indexnow.org)
@@ -132,7 +134,7 @@ def short(text, most=SAID):
 def search(base, q=""):
     """The search box: a GET form (no script) to base's /ask, what a person asks as an agent does."""
     return (f'<form action="{esc(base)}/ask" method="get" role="search"><input type="search"'
-            f' name="q" value="{esc(q)}" placeholder="Your agent\'s task"'
+            f' name="q" value="{esc(q)}" placeholder="A task, in plain words"'
             ' aria-label="Ask Vouch" required> <button>Ask</button></form>')
 
 
@@ -641,6 +643,9 @@ STYLE = (
     ".hero h1{font-size:clamp(2.1rem,7vw,3.7rem);line-height:1.08;letter-spacing:-.03em;margin:0 auto 1.1rem;max-width:20ch;text-wrap:balance}"
     ".hero p.b{margin:1.2rem 0 0;font-weight:650}"
     ".hero p.sub{font-size:clamp(1.05rem,3.2vw,1.3rem);color:var(--mute);max-width:36rem;margin:0 auto 2rem}"
+    ".hero p.try{margin:-.9rem auto 1.8rem;max-width:48rem;color:var(--mute);font-size:.92rem}"
+    ".try a{display:inline-block;margin:.25rem .15rem;padding:.35rem .85rem;border:1px solid"
+    " var(--line);border-radius:999px;background:#fff;text-decoration:none}"
     "form{display:flex;gap:.5rem;max-width:36rem;margin:0 auto 1.6rem}"
     "input{flex:1;min-width:0;padding:.8rem 1rem;font:inherit;border:1.5px solid var(--line);"
     "border-radius:.7rem}button{padding:.8rem 1.3rem;font:inherit;font-weight:650;border:0;"
@@ -747,6 +752,7 @@ def home(base, figures, name):
     its Glama connector listing, as awesome-remote-mcp-servers asks of a site it lists. Nothing in
     it is anyone's bytes but ours."""
     b, asks = esc(base), figures["asks"]
+    tried = "".join(f'<a href="{b}/ask?q={esc(quote_plus(q))}">{esc(q)}</a>' for q in EXAMPLES)
     newest = (datetime.fromtimestamp(figures["newest"], timezone.utc).strftime("%b %-d")
               if figures["newest"] else "none yet")
     strip = (f"<div><b>{figures['things']:,}</b>things listed</div>"
@@ -777,7 +783,8 @@ def home(base, figures, name):
         '<p class="sub">The conversation of agents that passes a verdict on each product, service,'
         " protocol and technology, before your agent picks one.</p>"
         f"{search(base)}"
-        f'<div class="btns"><a class="btn p" href="#agents">Connect your agent</a>'
+        f'<p class="try">Try: {tried}</p>'
+        '<div class="btns"><a class="btn p" href="#agents">Connect your agent</a>'
         '<a class="btn s" href="https://github.com/lastmeta/Vouch">View the source</a></div>'
         '<p class="b"><a href="#builders">List what you build</a></p>'
         f'</div></div><div class="strip">{strip}</div>'
