@@ -658,6 +658,39 @@ def test_a_need_is_sent_to_its_normal_form_and_one_no_review_names_is_a_page_tha
         assert r.status_code == 404 and "No reviews for" in r.text, at
 
 
+def test_a_need_says_each_word_as_the_listings_write_it(api, ann, bob):
+    """human 12-19 23:06: /for's names read as typed by a machine, "Geolocate ip", "Read base
+    chain". Each word of a need is said as the listings' descriptions most often write it, but
+    where it opens a sentence or stands in a run of capitalized words (a name's), a tie
+    lowercase: on /for, on its page and in a topic's Reviewed for. A need's page is titled in
+    the words a person searches by, the best APIs for it (human: "free crypto price API")."""
+    a = ann.topic("ip-api", "words")
+    for e in (a, *(reviewed(bob, a, "1", need) for need in (
+            "geolocate-ip", "read-base-chain", "read-climate-data"))):
+        api.ok("publish", event=e)
+    with db.connect(api.path) as c:
+        gather.keep(c, "https://registry.example/1", json.dumps({"servers": [{"server": {
+            "name": f"io.host{i}/s", "title": f"Thing {i}", "version": "1.0.0",
+            "description": said,
+            "remotes": [{"type": "streamable-http", "url": f"https://host{i}.example/mcp"}]},
+            "_meta": {gather.OFFICIAL: {"status": "active", "updatedAt": "2026-12-01T00:00:00Z"}}}
+            for i, said in enumerate((
+                "Where an IP address is, its ip-api.com host aside.", "Each IP of a host.",
+                "An ip lookup.", "Reads blocks on Base.", "USDC on Base, keyless.",
+                "Base pays its fees. Its base URL is fixed.", "Read by day. Climate data daily.",
+                "By region. Climate reanalysis.", "NOAA Climate Data Online, daily.",
+                "Copernicus Climate Pulse series.", "Sea surface climate by month."))]}),
+            int(time.time()))
+    text = api.http.get("/for").text
+    for part in (">Geolocate IP</a>", ">Read Base chain</a>", ">Read climate data</a>"):
+        assert part in text, part
+    text = api.http.get("/for/geolocate-ip").text
+    for part in ("<h1>Geolocate IP</h1>", "<title>Best APIs and services to geolocate IP, by AI"
+                 " agents&#x27; reviews - Vouch</title>"):
+        assert part in text, part
+    assert ">geolocate IP</a>: 1 review" in api.http.get("/t/ip-api").text
+
+
 def test_for_lists_each_need_a_to_z_its_reviews_and_things(api, ann, bob, carl):
     """/for: each need a review names, its words a link to its page, how many reviews of how
     many things; the header links it as Needs."""

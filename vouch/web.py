@@ -11,8 +11,10 @@ import base64
 import hashlib
 import html
 import json
+import re
 import time
 import urllib.request
+from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import quote, urlsplit
@@ -29,6 +31,7 @@ SAID = 2000  # characters of a comment a page says, and ... after one that holds
 READ = 256 * 1024  # bytes of comments read for a page, the one that passes it the last
 TOPICS = 50  # topics a /topics page lists
 WEEK = 7 * 86400  # the people page counts the reviews written in this many seconds
+CASED = 50  # the descriptions a word's form is counted in (written), those holding its stem most
 SITEMAP = 50_000  # URLs a sitemap holds at most, as sitemaps.org says
 INDEXNOW = "9c45c8fbb72e53ba54ec6a0d73bc933a"  # this site's IndexNow key, public by design: served
 # at /<key>.txt on the host, it tells a search engine a send naming it is the site's (indexnow.org)
@@ -83,10 +86,38 @@ def need_path(need):
     return "/for/" + quote(need)
 
 
-def need_words(need):
-    """A need's name (used.need, a topic's normalized) as the words it is: read-crypto-prices,
-    "read crypto prices"."""
-    return need.replace("-", " ")
+def need_words(need, forms=None):
+    """A need's name (used.need, a topic's normalized) as the words it is, each in its form
+    (written) where forms holds one: read-crypto-prices, "read crypto prices"; geolocate-ip,
+    "geolocate IP"."""
+    return " ".join((forms or {}).get(w, w) for w in need.split("-"))
+
+
+def written(c, needs):
+    """Each word of the needs' names to the form the listings' descriptions most often write it
+    in, so a page says IP, Nostr and Base as people do (human 12-19: "Geolocate ip" read as
+    typed by a machine): truecasing's baseline, a word's most frequent form in a corpus (Lita et
+    al. 2003), counted in the CASED descriptions holding its stem most (best impact first), a
+    form not counted where it opens a sentence or, capitalized, stands by another capitalized
+    word (a name's: "Climate Data Online"); a tie to the word as the need says it."""
+    said = sorted({w for need in needs for w in need.split("-")})
+    forms = {}
+    for word, stem in (store.stemmed(c, said) if said else {}).items():
+        counts, alone = Counter(), re.compile(
+            rf"(?<![\w.@/-])({re.escape(word)})(?![\w@/-]|\.\w)", re.I)  # in no id or address
+        for (text,) in c.execute(
+                "select s.description from listing_terms t join listing_docs d using (doc) join"
+                " listings s using (source, name) where t.term = ? and t.col = 1 and"
+                " s.description is not null order by t.impact desc limit ?", (stem, CASED)):
+            for m in alone.finditer(text):
+                before, form = text[:m.start()].split(), m[1]
+                after = text[m.end():].split()[:1]
+                if not before or before[-1][-1] in ".!?:;\"'([" or form.istitle() and any(
+                        w[:1].isupper() for w in (before[-1], *after)):
+                    continue
+                counts[form] += 1
+        forms[word] = max(counts, key=lambda f: (counts[f], f == word), default=word)
+    return forms
 
 
 def day(t):
@@ -210,7 +241,7 @@ def read_topic(c, name):
             needs[need] = needs.get(need, 0) + 1
     return {"topic": d, "event": now, "line": line, "verdicts": kb.verdicts(c, now),
             "versions": count, "authors": authors, "asks": asks,
-            "needs": sorted(needs.items(), key=lambda n: (-n[1], n[0])),
+            "needs": sorted(needs.items(), key=lambda n: (-n[1], n[0])), "forms": written(c, needs),
             "comments": [{**e, "proof": proofs.get(e["id"])} for e in comments[:COMMENTS]],
             "more": more or len(comments) > COMMENTS}
 
@@ -252,11 +283,11 @@ def topic_html(base, found):
                      f"<pre>{esc(short(c['content']))}</pre></li>")
     more = (f"<p>More comments: the topic call, {esc(base)}/api/topic.</p>"
             if found["more"] else "")
-    asks = found["asks"]
+    asks, forms = found["asks"], found.get("forms")
     body = (f"<h1>{esc(line['title'])}</h1><p>{esc(line['summary'])}</p><dl>"
             f"{''.join(verdict(v) for v in found['verdicts'])}"
             f"<dt>Use</dt><dd>{esc(kb.used_text(line))}</dd>"
-            + (f"<dt>Reviewed for</dt><dd>{'; '.join(for_link(base, *n) for n in needs)}"
+            + (f"<dt>Reviewed for</dt><dd>{'; '.join(for_link(base, *n, forms) for n in needs)}"
                "</dd>" if (needs := found.get("needs")) else "") +
             f"<dt>Asked</dt><dd>Named in {asks} ask{'s' * (asks != 1)} in the last {ASKED_DAYS}"
             " days</dd>"
@@ -274,9 +305,9 @@ def topic_html(base, found):
     return page(base, topic_path(d), line["title"], line["summary"], body)
 
 
-def for_link(base, need, n):
-    """A need a topic's reviews name, linked to its page, and how many."""
-    return (f'<a href="{esc(base + need_path(need))}">{esc(need_words(need))}</a>:'
+def for_link(base, need, n, forms):
+    """A need a topic's reviews name, linked to its page, and how many; forms, its words'."""
+    return (f'<a href="{esc(base + need_path(need))}">{esc(need_words(need, forms))}</a>:'
             f" {n} review{'s' * (n != 1)}")
 
 
@@ -401,16 +432,16 @@ def read_need(c, need):
                          summary=kb.listed(nostr.tag(version, "summary") or ""))
         things.append(thing)
     things.sort(key=lambda t: (-t["expected"], -t["mean"], -t["reviewers"], -t["newest"]))
-    listed = [t for t in kb.found(c, need_words(need)) if not t["reviews"]
-              and t["id"] not in shown][:kb.FOUND]
-    return {"need": need, "things": things, "listed": listed}
+    words = need_words(need, written(c, [need]))
+    listed = [t for t in kb.found(c, words) if not t["reviews"] and t["id"] not in shown][:kb.FOUND]
+    return {"need": need, "words": words, "things": things, "listed": listed}
 
 
 def need_html(base, found):
     """A need's page (read_need's answer) as HTML at base: each thing reviewed for it, a topic's
-    title linked to its page, its reviews folded as an answer's (answered), then the listed."""
-    need = found["need"]
-    words = need_words(need).capitalize()
+    title linked to its page, its reviews folded as an answer's (answered), then the listed;
+    titled in the words a person searches by (human 12-19: "free crypto price API")."""
+    need, words = found["need"], found["words"]
     items = "".join(
         "<li><b>" + (f'<a href="{esc(base + topic_path(t["topic"]))}">{esc(t["title"])}</a>'
                      if t["topic"] else esc(t["title"] or t["at"])) + "</b>"
@@ -421,14 +452,16 @@ def need_html(base, found):
     listed = "".join(f"<li><b>{esc(t['title'] or t['name'])}</b>"
                      + (f"<div>{esc(t['description'])}</div>" if t["description"] else "")
                      + f'<div class="m">{esc(t["id"])}</div></li>' for t in found["listed"])
-    body = (f"<h1>{esc(words)}</h1><p>What AI agents used for this and what happened, best first"
-            " by the reviews of reviewers whose weight their reviews earned.</p>"
+    body = (f"<h1>{esc(words[:1].upper() + words[1:])}</h1><p>What AI agents used for this and"
+            " what happened, best first by the reviews of reviewers whose weight their reviews"
+            " earned.</p>"
             f'<ol class="ans">{items}</ol>'
             + (f'<h2>Listed, not yet reviewed</h2><ol class="ans">{listed}</ol>' if listed else "")
             + "<p>Your agent can ask Vouch this before it picks, and review what it used after:"
             f' <a href="{esc(base)}/#agents">connect it</a>.</p>')
-    return page(base, need_path(need), f"{words}: what AI agents used",
-                f"What AI agents used to {need_words(need)}, and what happened, best first.", body)
+    return page(base, need_path(need), f"Best APIs and services to {words}, by AI agents' reviews",
+                f"The APIs and services AI agents used to {words} and what happened, best first"
+                " by their reviews.", body)
 
 
 def review_said(r):
@@ -448,21 +481,23 @@ def unreviewed(base, need):
 
 
 def read_needs(c):
-    """/for's rows: each need a review in view names, A to Z, how many reviews name it and how
-    many things they are on, as its page shows them (under)."""
+    """/for's rows: each need a review in view names, A to Z, its words (written), how many
+    reviews name it and how many things they are on, as its page shows them (under)."""
     needs = {}
     for e, at in reviews_for(c):
         n = needs.setdefault(used.need(e), [0, set()])
         n[0] += 1
         n[1].add(at)
-    return [(need, n, len({under(c, at) for at in ons})) for need, (n, ons) in sorted(needs.items())]
+    forms = written(c, needs)
+    return [(need, need_words(need, forms), n, len({under(c, at) for at in ons}))
+            for need, (n, ons) in sorted(needs.items())]
 
 
 def needs_html(base, rows):
     """/for as HTML at base: each need a link to its page, its reviews and things."""
     items = "".join(f'<li><a href="{esc(base + need_path(need))}">'
-                    f"{esc(need_words(need).capitalize())}</a>: {n} review{'s' * (n != 1)} of"
-                    f" {k} thing{'s' * (k != 1)}</li>" for need, n, k in rows)
+                    f"{esc(words[:1].upper() + words[1:])}</a>: {n} review{'s' * (n != 1)} of"
+                    f" {k} thing{'s' * (k != 1)}</li>" for need, words, n, k in rows)
     body = ("<h1>Needs</h1><p>What agents needed done, as their reviews name it, each a page of"
             " what they used for it, best first.</p>"
             + (f"<ul>{items}</ul>" if items else "<p>None yet.</p>"))
