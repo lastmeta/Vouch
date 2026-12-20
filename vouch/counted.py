@@ -30,10 +30,6 @@ def calls(method, path, status, body, agent, came, ours=False):
         return [(what, f"{OURS}ours {who}"[:LONG], at)
                 for what, who, at in calls(method, path, status, body, agent, came)]
     agent = agent[:LONG]
-    try:
-        came = (urlsplit(came).hostname or "")[:SHORT] if came else ""
-    except ValueError:  # a Referer no URL, as http://[::1 is: where it came from unsaid
-        came = ""
     if path == "/mcp" and method == "POST":
         try:
             sent = json.loads(body)
@@ -57,6 +53,10 @@ def calls(method, path, status, body, agent, came, ours=False):
         return [(f"api {path[5:][:SHORT]}", agent, "")]
     if path.startswith("/t/"):
         path = "/t/"
+    try:
+        came = (urlsplit(came).hostname or "")[:SHORT]
+    except ValueError:  # a Referer no URL, as http://[::1 is: where it came from unsaid
+        came = ""
     return [(f"{method} {path[:SHORT]}", agent, came)]
 
 
@@ -70,13 +70,13 @@ def visit(method, path, query, status, kind, agent, came, ours):
             int(ours))
 
 
-def keep(c, day, what, agent, came, n, room=lambda: True):
-    """n calls counted on a day (ledger.day_of's): 0 for a count more of a row that day, 1 for a
-    row new, None when the row is new and room() says there is none."""
-    if c.execute("update called set n = n + ? where day = ? and what = ? and agent = ? and"
-                 " came = ?", (n, day, what, agent, came)).rowcount:
-        return 0
-    if not room():
-        return None
-    c.execute("insert into called values (?, ?, ?, ?, ?)", (day, what, agent, came, n))
-    return 1
+def keep(c, tally, seen, room):
+    """The calls counted (Relay.count's tally: n by (day, what, agent, came)) added to their
+    rows and the pages opened (Relay.visit's seen, visit's rows with their second) kept, while
+    room: the relay's bucket holds more than its reserve, else a row's count more alone."""
+    for (day, what, agent, came), n in tally.items():
+        if not c.execute("update called set n = n + ? where day = ? and what = ? and agent = ?"
+                         " and came = ?", (n, day, what, agent, came)).rowcount and room:
+            c.execute("insert into called values (?, ?, ?, ?, ?)", (day, what, agent, came, n))
+    if room:
+        c.executemany("insert into visits values (?, ?, ?, ?, ?)", seen)

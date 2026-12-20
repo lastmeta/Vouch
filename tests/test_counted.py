@@ -81,6 +81,29 @@ def test_a_day_counts_at_most_tallied_rows_one_past_them_dropped(tmp_path, monke
     assert rows == {"agent 0": 4, "agent 1": 1}
 
 
+def test_with_the_relays_bucket_at_its_reserve_a_row_new_and_a_visit_are_not_kept(tmp_path,
+                                                                                  monkeypatch):
+    """No caller grows the store while the relay's growth bucket holds no more than its reserve,
+    a free key's: a row of the calls counted takes a count more then, but no row new is kept,
+    nor a visit."""
+    path = tmp_path / "events.db"
+    db.init(path)
+    with db.connect(path) as c:
+        c.execute("insert into called values (?, 'GET /', 'agent 0', '', 1)",
+                  (ledger.day_of(int(time.time())),))
+    monkeypatch.setattr(relay, "GROWTH", (1000, 60))
+    monkeypatch.setattr(relay, "RESERVE", 1000)
+    s = Served(path)
+    with s.http:
+        for agent in ("agent 0", "agent 0", "agent 1"):
+            page = s.http.get("/", headers={"user-agent": agent, "accept": "text/html"})
+            assert page.status_code == 200
+    with db.connect(path) as c:
+        rows = {r["agent"]: r["n"] for r in c.execute("select * from called")}
+        visits = c.execute("select count(*) from visits").fetchone()[0]
+    assert (rows, visits) == ({"agent 0": 3}, 0)
+
+
 def test_the_clis_calls_count_by_the_name_vouchs_own_clients_take(vouch, keyfile):
     """Vouch's own clients name themselves vouch/<what> (counted.OURS), so the counts tell their
     calls from an agent's not ours, though no address is kept: the CLI's HTTP call and its relay

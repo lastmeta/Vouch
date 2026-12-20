@@ -403,19 +403,16 @@ class Relay:
             await self.written()
 
     async def written(self):
-        """The tally so far written (counted.keep) on a thread and begun again: a row new to the
-        store kept only while the relay's growth bucket holds more than RESERVE. One not
-        written fails nothing, so nothing here raises."""
+        """The tally and visits so far written (counted.keep) on a thread and begun again: a row
+        new to the store kept only while the relay's growth bucket holds more than RESERVE. One
+        not written fails nothing, so nothing here raises."""
         (tally, self.tally), (seen, self.seen) = (self.tally, {}), (self.seen, [])
         if not tally and not seen:
             return
 
         def write():
-            with self.write() as c:
-                for (day, what, agent, came), n in tally.items():
-                    counted.keep(c, day, what, agent, came, n, lambda: not self.spare())
-                if seen and not self.spare():
-                    c.executemany("insert into visits values (?, ?, ?, ?, ?)", seen)
+            with self.write() as c:  # the bucket charged as the write ends, so read once
+                counted.keep(c, tally, seen, not self.spare())
         try:
             await anyio.to_thread.run_sync(write)
         except (sqlite3.Error, OSError):  # a full disk or a store held past its timeout
