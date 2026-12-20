@@ -245,7 +245,7 @@ def test_a_call_rate_limited_waits_out_the_seconds_vouch_names_on_wait(tmp_path,
         assert cli.main(["--as", "ann", "profile", "--about", "rates"]) == 1
         said = capsys.readouterr().err.strip()
         assert said.startswith("rate-limited: an address's 1 events are taken")
-        assert said.endswith("again in 2 s (--wait waits it out)")
+        assert re.search(r"again in [12] s \(--wait waits it out\)$", said)  # 1 when late
         start = time.monotonic()
         assert cli.main(["--as", "ann", "profile", "--about", "rates", "--wait"]) == 0
         assert time.monotonic() - start >= 1
