@@ -276,9 +276,8 @@ def index(c, version):
 
 def unindex(c, version):
     """A version out of the topics' index, as its topic stops showing it (postings.remove)."""
-    (row,) = c.execute("select rowid from events where id = ?", (version,)).fetchone()
-    postings.remove(c, "topic", row, *c.execute(
-        "delete from topic_docs where doc = ? returning title, content", (row,)).fetchone())
+    postings.remove(c, "topic", c.execute("select rowid from events where id = ?",
+                                          (version,)).fetchone()[0])
 
 
 def hide(c, request):

@@ -20,7 +20,7 @@ keeps no issues list.
 - Code: `vouch/nostr.py` (NIP-01 ids, BIP-340 signing by coincurve, filters, NIP-19 names),
   `db.py` (the SQLite schema of what the store keeps, made or brought up to date at a start),
   `store.py` (events kept whole, versions superseded not dropped, NIP-09 hiding, NIP-50 search,
-  the version each topic shows), `kb.py` (topics, asks answered, the listed things and the things reviewed an ask's words match), `postings.py` (the listings' and reviews' indexes, written and read as one), `anchors.py` (the reviews' index kept as events come), `ledger.py` (VOUCH deposited, or test
+  the version each topic shows), `kb.py` (topics, asks answered, the listed things and the things reviewed an ask's words match), `postings.py` (the topics', listings' and reviews' indexes, written and read as one), `anchors.py` (the reviews' index kept as events come), `ledger.py` (VOUCH deposited, or test
   VOUCH: stakes, shares, bounties, trials, each day's split and withdrawals, from the events and
   the proofs the relay kept), `chain.py`
   (Vouch.sol over JSON-RPC: its deposits and trades read and kept, the root of what is owed,

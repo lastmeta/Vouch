@@ -61,9 +61,8 @@ def add(c, reviews):
 def out(c, ids):
     """Each of these events, if it is in the index, out of it (postings.remove)."""
     for id in ids:
-        if row := c.execute("delete from review_docs where id = ? returning doc, title, content",
-                            (id,)).fetchone():
-            postings.remove(c, "review", *row)
+        if row := c.execute("select doc from review_docs where id = ?", (id,)).fetchone():
+            postings.remove(c, "review", row[0])
 
 
 def comments(c, pubkey):

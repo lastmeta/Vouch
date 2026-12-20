@@ -19,17 +19,16 @@ COVER = 2  # a document holds at least this many of the ask's words, or all of a
 HALF = 0.5  # and at least this share of them, unless it says one in what it is (its title): one
 # clause or the other, as a bool query's two should clauses, so words its body holds in passing
 # (an API call, a User-Agent) name it for no ask of what it is
-TABLES = ("docs", "terms", "df")
 
 
 def write(c, prefix, docs):
     """Documents, each (doc, title, content) whose row in `<prefix>_docs` is already made (its
     title and content counts 0), into the index: their words read in one temporary FTS5 index,
     its vocabulary (fts5vocab) each row's count, written by SQLite in its documents' order,
-    none through Python: the registry's 90,503 listings indexed at a start in 28 s, where one at
-    a time took 100 (12-14). Each row keeps its impact, its share of a match's score as the index
-    stands with them (BM25F's weighted count, FIELDS), the order a term's rows are read in; the
-    totals and each term's count of documents move with them."""
+    none through Python, over three times as fast as a document at a time (5601f49). Each row
+    keeps its impact, its share of a match's score as the index stands with them (BM25F's
+    weighted count, FIELDS), the order a term's rows are read in; the totals and each term's
+    count of documents move with them."""
     c.execute("create virtual table if not exists temp.many"
               " using fts5(title, content, content='', tokenize='porter unicode61')")
     c.execute("create virtual table if not exists temp.many_at using fts5vocab(temp, many, instance)")
@@ -51,8 +50,7 @@ def write(c, prefix, docs):
     c.execute(f"update {prefix}_totals set docs = docs + ?, title = title + (select"
               " coalesce(sum(n), 0) from temp.many_terms where not at), content = content +"
               " (select coalesce(sum(n), 0) from temp.many_terms where at)", (added,))
-    docs, *total = c.execute(f"select docs, title, content from {prefix}_totals").fetchone()
-    mean = dict(zip(COLUMNS, (all_ / docs or 1 for all_ in total)))
+    mean = totals(c, prefix)[1]
     c.execute(f"insert into {prefix}_terms select term, doc, at, n, n * iif(at, :c / (1 - :b + :b *"
               f" d.content / :mc), :t / (1 - :b + :b * d.title / :mt)) from temp.many_terms join"
               f" {prefix}_docs d using (doc) order by doc, at, term",
@@ -62,10 +60,11 @@ def write(c, prefix, docs):
               " true group by term on conflict (term) do update set docs = docs + excluded.docs")
 
 
-def remove(c, prefix, doc, title, content):
-    """A document out of the index, its row of `<prefix>_docs` already deleted (title and
-    content its word counts then): its rows, its words off the totals and off each term's count,
-    a term none holds then gone."""
+def remove(c, prefix, doc):
+    """A document out of the index: its row of `<prefix>_docs` and its terms' rows, its words off
+    the totals and off each term's count, a term none holds then gone."""
+    title, content = c.execute(f"delete from {prefix}_docs where doc = ? returning title, content",
+                               (doc,)).fetchone()
     held = f"select term from {prefix}_terms where doc = ?"
     c.execute(f"update {prefix}_df set docs = docs - 1 where term in ({held})", (doc,))
     c.execute(f"delete from {prefix}_df where term in ({held}) and docs = 0", (doc,))
@@ -76,7 +75,7 @@ def remove(c, prefix, doc, title, content):
 
 def clear(c, prefix):
     """An index emptied, to be made again."""
-    for table in TABLES:
+    for table in ("docs", "terms", "df"):
         c.execute(f"delete from {prefix}_{table}")
     c.execute(f"update {prefix}_totals set docs = 0, title = 0, content = 0")
 
@@ -96,10 +95,16 @@ def read(c, prefix, said, share):
             f"select term, doc, col, n from {prefix}_terms where doc in (select value from"
             f" json_each(?)) and +term in ({terms})", (held, *said)):
         tf.setdefault(doc, {}).setdefault(term, {})[COLUMNS[col]] = n
-    docs, *total = c.execute(f"select docs, title, content from {prefix}_totals").fetchone()
-    mean = {col: n / docs or 1 for col, n in zip(FIELDS, total)} if docs else {}
+    docs, mean = totals(c, prefix)
     df = dict(c.execute(f"select term, docs from {prefix}_df where term in ({terms})", said))
     return tf, held, docs, mean, df
+
+
+def totals(c, prefix):
+    """(docs, mean) of an index: how many documents it holds and the mean words in each column,
+    1 where it holds none, as BM25F weighs a document's length against it."""
+    docs, *words = c.execute(f"select docs, title, content from {prefix}_totals").fetchone()
+    return docs, {col: n / (docs or 1) or 1 for col, n in zip(COLUMNS, words)}
 
 
 def rank(tf, lengths, said, docs, mean, df):

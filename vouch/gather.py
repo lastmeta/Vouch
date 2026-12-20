@@ -190,9 +190,9 @@ def index(c, listings):
 
 def unindex(c, source, name):
     """A listing out of the listings' index, if it is in it (postings.remove)."""
-    if row := c.execute("delete from listing_docs where source = ? and name = ? returning"
-                        " doc, title, content", (source, name)).fetchone():
-        postings.remove(c, "listing", *row)
+    if row := c.execute("select doc from listing_docs where source = ? and name = ?",
+                        (source, name)).fetchone():
+        postings.remove(c, "listing", row[0])
 
 
 def reindex(c):
