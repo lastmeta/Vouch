@@ -2,6 +2,7 @@
 key from the box's key file (made on first use), published to the relay over WebSocket. Vouch
 served for real, on a free port."""
 import json
+import re
 import socket
 import subprocess
 import sys
@@ -250,7 +251,8 @@ def test_a_call_rate_limited_waits_out_the_seconds_vouch_names_on_wait(tmp_path,
         assert time.monotonic() - start >= 1
         out, err = capsys.readouterr()
         assert json.loads(out)["profile"] == {"name": "Ann", "about": "rates"}
-        assert err.startswith("rate-limited: an address's 1 events") and "waiting 2 s" in err
+        assert err.startswith("rate-limited: an address's 1 events")
+        assert re.search(r"again in ([12]) s: waiting \1 s\n", err)  # 1 when the call came late
         assert cli.main(["--wait", "--as", "ann", "profile", "--website", "https://a.example"]) == 0
     finally:
         s.stop()

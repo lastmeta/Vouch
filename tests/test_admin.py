@@ -244,9 +244,8 @@ def test_vouch_serves_this_box_on_its_port_and_answers_says_so(tmp_path, monkeyp
                               env=env | {"VOUCH_KEY_VOUCH": "0x" + VOUCH.secret},
                               stderr=subprocess.DEVNULL)
     try:
-        for _ in range(300):
-            if admin.answers(port):
-                break
+        deadline = time.monotonic() + 120  # its start took 20 s at load 24 (12-20)
+        while served.poll() is None and not admin.answers(port) and time.monotonic() < deadline:
             time.sleep(0.1)
         assert admin.answers(port) and events(path) == 0 and not keyfile.exists()
         said = urllib.request.urlopen(urllib.request.Request(
