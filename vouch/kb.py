@@ -25,6 +25,8 @@ K1, B = postings.K1, postings.B  # BM25's, one for the topics' index and the oth
 FIELDS, COLUMNS = postings.FIELDS, postings.COLUMNS  # BM25F's columns as every index numbers them
 MISSING = 10  # of the ask's words a topic lacks, those a card names, the first; missed counts all
 FOUND = 5  # listings an answer names at most, beside its topics, one a namespace (found)
+WHOLE = FOUND  # things holding every word of an ask, as many as a block of listings, above which
+# one lacking a word goes (whole): fewer, and the ask is relaxed to the words held
 CANDIDATES = 1000  # rows of the listings' index an ask reads to find what to score, its words'
 # shares, each word's best (found)
 LISTINGS = 10  # listings a thing's page says at most, as an answer's topics: one repository a bulk
@@ -179,10 +181,8 @@ def match(c, text):
     ranked = sorted(scored, key=lambda s: (-s[0], s[1]))  # a tie to the version kept first
     best = ranked[0][0] if ranked else 0
     named = [(s, row) for s, row in ranked[:RERANK] if s >= RELEVANT * best]
-    lacks = {row: [w for w in asked if stem.get(w) not in tf[row]] for _, row in named}
     every, all_df = merged(c, said)
-    return sorted(({**judged(c, store.at(c, row), s), "missing": lacks[row][:MISSING],
-                    "missed": len(lacks[row]),
+    return sorted(({**judged(c, store.at(c, row), s), **lacking(asked, stem, tf[row]),
                     "merged": bm25f(tf[row], length(c, row), every, mean, all_df)}
                    for s, row in named), key=lambda t: -t["merged"])  # a tie as named
 
@@ -223,7 +223,7 @@ def found(c, text):
     What is scored is read by champion lists (postings.read): each of the ask's words its share
     of CANDIDATES of its rows, best impact first, all of a rarer word's, then those listings' rows
     of the ask's words, so an ask reads as many rows whatever the registry's size."""
-    if not (stem := store.stemmed(c, store.words(text))):
+    if not (stem := store.stemmed(c, asked := store.words(text))):
         return []
     said = list(dict.fromkeys(stem.values()))
     tf, held, docs, mean, df = postings.read(c, "listing", said, max(1, CANDIDATES // len(said)))
@@ -251,6 +251,7 @@ def found(c, text):
                  told(c, v) for (id,) in c.execute(
                      "select id from listed where source = ? and name = ? order by n",
                      (r["source"], r["name"])) if (v := weight.shown(c, weight.THING, id))],
+             **lacking(asked, stem, tf[r["doc"]]),
              "merged": bm25f(tf[r["doc"]], {col: r[f"words_{col}"] for col in FIELDS}, every,
                              mean, all_df)}
             for r in named]
@@ -270,7 +271,7 @@ def by_reviews(c, text, topics=(), listed=()):
     id or topic name to review it by (id, topic), its verdicts as published, as an answer says
     them (verdicts, told), and the review found: its id, rating, its reviewer's weight (rank)
     and its words as a list says them (listed)."""
-    if not (stem := store.stemmed(c, store.words(text))):
+    if not (stem := store.stemmed(c, asked := store.words(text))):
         return []
     said = list(dict.fromkeys(stem.values()))
     tf, held, docs, mean, df = postings.read(c, "review", said, max(1, CANDIDATES // len(said)))
@@ -297,13 +298,24 @@ def by_reviews(c, text, topics=(), listed=()):
         roots.add(at)
         out.append(r)
     every, all_df = merged(c, said) if out else (0, {})
-    return [{**thing_by(c, r), "merged": bm25f(tf[r["doc"]], {col: r[col] for col in FIELDS},
-                                               every, mean, all_df)} for r in out]
+    return [{**thing_by(c, r), **lacking(asked, stem, tf[r["doc"]]),
+             "merged": bm25f(tf[r["doc"]], {col: r[col] for col in FIELDS}, every, mean,
+                             all_df)} for r in out]
+
+
+def lacking(asked, stem, terms):
+    """Of the words asked (store.words), those whose stems (stem) a found document's terms lack,
+    in the ask's order, as Google's results say "Missing:": the first MISSING (missing) and how
+    many (missed), on every card an answer names, so a miss reads as one (match) and one lacking
+    a word goes where another holds them all (whole)."""
+    lacks = [w for w in asked if stem.get(w) not in terms]
+    return {"missing": lacks[:MISSING], "missed": len(lacks)}
 
 
 def answering(c, text):
     """(topics, listed, reviewed): what answers an ask, as its answer names it: of what each index
-    finds (match, found, by_reviews: its best RERANK by words), what the answer fits (cut), each
+    finds (match, found, by_reviews: its best RERANK by words), what the answer fits (cut) and
+    holds whole (whole), each
     card with the rating its thing is expected to have for the need the ask says (expected, of
     its fitting reviews), each block best first by it, a tie in its own order, by words, and
     only then cut to its first MOST topics, FOUND listings and FOUND things reviewed, the things
@@ -322,7 +334,8 @@ def answering(c, text):
                       key=lambda t: -t["expected"])
     topics, listed = cut(match(c, text), found(c, text))
     topics, listed = best(topics)[:MOST], best(listed)[:FOUND]
-    topics, listed, reviewed = cut(topics, listed, best(by_reviews(c, text, topics, listed)))
+    topics, listed, reviewed = whole(*cut(topics, listed, best(by_reviews(c, text, topics,
+                                                                          listed))))
     return topics, listed, reviewed[:FOUND]
 
 
@@ -375,6 +388,24 @@ def runs(*blocks):
             out.append((k, at[k], [blocks[k][at[k]]]))
         at[k] += 1
     return out
+
+
+def whole(*blocks):
+    """Of an answer's blocks, each thing but one lacking a word of the ask (missed) that comes, in
+    the answer's order (runs), below one holding every word: as a search engine names first what
+    holds all of a query, a word matched alone is no answer under one that holds them all, while
+    one ranked above them by its weighed reviews of the need stays, and an ask no thing holds
+    whole (a long one, an agent's situation said) keeps what it found. Named under five web
+    search APIs holding all of "web search API for my agent", six topics lacking search or web,
+    each by its writer's domain, read as a search broken and the site's friends pushed (human's
+    developer, 12-20)."""
+    held, lacks = 0, set()
+    for _, _, things in runs(*blocks):
+        for t in things:
+            if t["missed"] and held >= WHOLE:
+                lacks.add(id(t))
+            held += not t["missed"]
+    return tuple([t for t in b if id(t) not in lacks] for b in blocks)
 
 
 def cut(*blocks):

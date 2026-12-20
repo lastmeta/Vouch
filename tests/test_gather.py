@@ -332,8 +332,8 @@ def test_an_ask_finds_a_listed_thing_by_what_its_listing_says(c):
     assert kb.found(c, "air conditioner prices") == [{
         "source": gather.REGISTRY, "name": "ac.compare/air-conditioners", "title": "compare.ac",
         "description": "US air conditioners in stock, with dated store prices.",
-        "id": "https://compare.ac/api/mcp", "reviews": 0, "verdicts": [],
-        "merged": pytest.approx(3.832, abs=1e-3)}]  # its BM25F by the three indexes as one
+        "id": "https://compare.ac/api/mcp", "reviews": 0, "verdicts": [], "missing": [],
+        "missed": 0, "merged": pytest.approx(3.832, abs=1e-3)}]  # its BM25F by the three indexes as one
     assert names(kb.found(c, "motion graphics")) == ["ai.impractical/motion"]
     assert kb.found(c, "publish") == [] and kb.found(c, "the") == []
     assert kb.found(c, "air motion") == []  # each holds one of two words (kb.fits)
@@ -419,6 +419,42 @@ def test_an_answer_names_only_what_scores_half_its_best_whatever_its_index(c):
     assert store.accept(c, asking := Who("bob").ask(ask))[0]
     text = kb.answer(c, asking, VOUCH.secret)["content"]
     assert "dev.pg/postgres" in text and "Agent runtime" not in text
+
+
+def test_a_thing_lacking_a_word_of_the_ask_goes_under_a_page_holding_them_all(c):
+    """Of what an answer names (kb.whole), a thing lacking a word of the ask goes when WHOLE
+    things holding every word come above it, in any block, as a search relaxes a query to the
+    words held only when too few hold them all: production's "web search API for my agent" of
+    12-20 named web search APIs holding it all, then six topics lacking search or web, each by
+    its writer's domain, read as a search broken and the site's friends pushed (human's
+    developer). Fewer than WHOLE, all stay: a topic's article may hold every word by chance, as
+    WalletConnect's held "Which RPC provider should I use for Base?" above the three RPCs (its
+    labeled asks), as all do where none holds them all (an agent's situation said); one ranked
+    above by its weighed reviews stays, and each card says what it lacks."""
+    common = [remote(f"dev.filler{n}/agent", f"An API an agent calls, number {n}.")
+              for n in range(30)]
+    apis = [remote(f"dev.ws{n}/web-search", "A web search API for AI agents: ranked results,"
+                   f" snippets and page text as JSON, number {n}.") for n in range(kb.WHOLE)]
+    gather.read(c, Source(page([*common, *apis])), now=T)
+    for d, body, title in (
+            ("farcaster", "An agent casts by its web API, an agent reads by its web API.",
+             "Farcaster web API for agents"),
+            ("edgar", "Filings by the SEC's web API and its full-text search; declare a"
+             " User-Agent.", "SEC EDGAR")):
+        assert store.accept(c, Who("ann").topic(d, body, title))[0]
+    ask = "web search API for my agent"
+    assert [(t["topic"], t["missing"]) for t in kb.match(c, ask)] == [
+        ("edgar", []), ("farcaster", ["search"])]
+    assert {t["missed"] for t in kb.found(c, ask)} == {0}
+    fit = kb.cut(kb.match(c, ask), kb.found(c, ask))[0]
+    assert [t["topic"] for t in fit] == ["edgar", "farcaster"]  # it scores half the best's
+    topics, listed, _ = kb.answering(c, ask)
+    assert [t["topic"] for t in topics] == ["edgar"] and len(listed) == kb.FOUND
+    held = [{"name": f"held{n}", "missed": 0, "merged": 9} for n in range(kb.WHOLE)]
+    under = {"name": "under", "missed": 1, "merged": 8}
+    rated = {"topic": "rated", "missed": 1, "expected": 0.9, "merged": 1}
+    assert kb.whole([rated], held, [under]) == ([rated], held, [])
+    assert kb.whole([rated], held[1:], [under]) == ([rated], held[1:], [under])
 
 
 def test_an_asks_topics_go_best_first_by_the_three_indexes_as_one(c):
