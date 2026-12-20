@@ -440,11 +440,17 @@ def thing_by(c, r):
         return {"kind": "topic", "topic": d, "title": listed(nostr.tag(shown, "title") or d)
                 if shown else d, "verdicts": [told(c, v) for v in verdicts(c, shown)] if shown
                 else [], "review": review}
-    title = c.execute("select s.title from listed l join listings s using (source, name) where"
-                      " l.id = ? and s.title is not null limit 1", (at,)).fetchone()
+    title = titled(c, at)
     return {"kind": "thing", "id": at, "title": title and listed(title["title"]),
             "verdicts": [told(c, v)] if (v := weight.shown(c, weight.THING, at)) else [],
             "review": review}
+
+
+def titled(c, at):
+    """The title and description of a thing by its NIP-73 id, as the first listing naming it
+    with a title says them; None where none does."""
+    return c.execute("select s.title, s.description from listed l join listings s using (source,"
+                     " name) where l.id = ? and s.title is not null limit 1", (at,)).fetchone()
 
 
 def reviewed(c, source, name):
@@ -801,6 +807,15 @@ def rerun(c, comments):
     return out
 
 
+def naming(c, at):
+    """The shown versions of the topics that name a thing (its NIP-73 id) by an i tag, the most +
+    first: each its id and its topic's name, d."""
+    return c.execute(
+        "select e.id, e.d from tags t join events e on e.id = t.event join topics p on p.d = e.d"
+        " and p.shown = e.id where t.name = 'i' and t.value = ? and e.kind = ? order by e.plus"
+        " desc, e.d", (at, WIKI)).fetchall()
+
+
 def thing(c, at, cursor="", most=math.inf):
     """A thing by its NIP-73 id (nostr.external): its reviews, the comments rooted on it, newest
     first, a page read as thread reads its replies (store.reviews), and next, the last one's id,
@@ -812,10 +827,6 @@ def thing(c, at, cursor="", most=math.inf):
     One no one has reviewed, named or listed is an empty page: a thing is wherever it is served,
     kept or not."""
     reviews, last, more = store.reviews(c, at, cursor, most)
-    named = c.execute(
-        "select e.id from tags t join events e on e.id = t.event join topics p on p.d = e.d and"
-        " p.shown = e.id where t.name = 'i' and t.value = ? and e.kind = ? order by e.plus desc,"
-        " e.d", (at, WIKI)).fetchall()
     listed = [dict(r) for r in c.execute(
         "select s.source, s.name, s.title, s.description, s.version, s.status, s.updated, g.at as"
         " read, s.price, s.calls, s.payers, count(*) over () as count from listed l join listings s using (source, name) join"
@@ -823,7 +834,7 @@ def thing(c, at, cursor="", most=math.inf):
         " s.name limit ?", (at, LISTINGS))]
     count = listed[0]["count"] if listed else 0
     return {"thing": at, "reviews": rerun(c, reviews),
-            "topics": [behind(c, store.get(c, r["id"])) for r in named],
+            "topics": [behind(c, store.get(c, r["id"])) for r in naming(c, at)],
             "listed": [{k: v for k, v in r.items() if k != "count" and (k not in PAID or v is not
                         None)} for r in listed],
             **({"listed_count": count} if count > len(listed) else {}),

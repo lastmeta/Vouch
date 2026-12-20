@@ -121,7 +121,7 @@ def test_a_topics_page_says_each_label_once(ann):
             "trials": [{"left": 3, "each": 0.5, "least": 7, "asset": "ethereum:31337:coin"}]}
     text = web.topic_html(URL, {"topic": "fred", "event": shown, "line": line, "comments": [],
                                 "more": False, "asks": 0, "verdicts": [], "versions": 1,
-                                "authors": 1})
+                                "authors": 1, "needs": [], "forms": {}})
     rows = re.findall(r"<dt>([^<]*)</dt><dd>([^<]*)</dd>", text)
     for row in (("By", "vouchindex.dev"),
                 ("Weighed by", "3 shares and + reactions carrying 2.5 staked VOUCH"),
@@ -133,7 +133,7 @@ def test_a_topics_page_says_each_label_once(ann):
         assert not said.startswith(label.split()[0]), (label, said)
     builders = web.topic_html(URL, {"topic": "fred", "event": shown, "line": {
         **line, "builder": True}, "comments": [], "more": False, "asks": 0, "verdicts": [],
-        "versions": 1, "authors": 1})
+        "versions": 1, "authors": 1, "needs": [], "forms": {}})
     assert "<dt>By</dt><dd>its builder, vouchindex.dev</dd>" in builders
 
 

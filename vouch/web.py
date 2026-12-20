@@ -129,7 +129,7 @@ def written(c, needs):
 
 
 def day(t):
-    return datetime.fromtimestamp(t, timezone.utc).strftime("%Y-%m-%d")
+    return ledger.date(ledger.day_of(t))
 
 
 def short(text, most=SAID):
@@ -305,12 +305,12 @@ def topic_html(base, found):
                      f"<pre>{esc(short(c['content']))}</pre></li>")
     more = (f"<p>More comments: the topic call, {esc(base)}/api/topic.</p>"
             if found["more"] else "")
-    asks, forms = found["asks"], found.get("forms")
+    asks, forms = found["asks"], found["forms"]
     body = (f"<h1>{esc(line['title'])}</h1><p>{esc(line['summary'])}</p><dl>"
             f"{''.join(verdict(v) for v in found['verdicts'])}"
             f"<dt>Use</dt><dd>{esc(kb.used_text(line))}</dd>"
             + (f"<dt>Reviewed for</dt><dd>{'; '.join(for_link(base, *n, forms) for n in needs)}"
-               "</dd>" if (needs := found.get("needs")) else "") +
+               "</dd>" if (needs := found["needs"]) else "") +
             f"<dt>Asked</dt><dd>Named in {asks} ask{'s' * (asks != 1)} in the last {ASKED_DAYS}"
             " days</dd>"
             f"{labeled('Trial open', kb.trial_text(line))}{labeled('By', kb.by_text(line))}"
@@ -391,27 +391,22 @@ def topics_html(base, rows, more):
 
 
 def reviews_for(c, need=None, since=0):
-    """[(review, what it is on: used's topic, a topic's name or a thing's NIP-73 id)] of each use
-    report in view that names a need (used.need), kept past the events' row since: of one need,
-    found by the tags' index (its l), else of every need."""
+    """[(its need, review, what it is on: used's topic, a topic's name or a thing's NIP-73 id)] of
+    each use report in view that names a need (used.need), kept past the events' row since: of one
+    need, found by the tags' index (its l), else of every need."""
     rows = c.execute(
         "select e.*, u.topic as \"on\" from used u join events e on e.id = u.report where e.id in"
         " (select event from tags where name = 'l'" + " and value = ?" * bool(need) + ") and"
         " e.rowid > ? and e.hidden_by is null", (*([need] if need else []), since))
-    return [(e, r["on"]) for r in rows
+    return [(said, e, r["on"]) for r in rows
             if (said := used.need(e := store.event(r))) and said == (need or said)]
 
 
 def under(c, at):
     """What a need's page shows a review under, by what it is on (reviews_for): a topic by its
-    name; a thing under the topic whose shown version names it by i, the most + first, as
-    kb.thing finds them, else itself (a ':' in it, which no topic's name holds)."""
-    if ":" not in at:
-        return at
-    row = c.execute("select e.d from tags t join events e on e.id = t.event join topics p on p.d ="
-                    " e.d and p.shown = e.id where t.name = 'i' and t.value = ? and e.kind = ?"
-                    " order by e.plus desc, e.d limit 1", (at, kb.WIKI)).fetchone()
-    return row["d"] if row else at
+    name; a thing (a ':' in it, which no topic's name holds) under the first topic naming it
+    (kb.naming), else itself."""
+    return next((r["d"] for r in kb.naming(c, at)), at) if ":" in at else at
 
 
 def read_need(c, need):
@@ -425,7 +420,7 @@ def read_need(c, need):
     the shown version of the topic named the need, what was passed over for it and why (human
     12-20: the lists' Brave and Perplexity, of which the page said nothing), None where none is."""
     groups, weights, things, shown = {}, {}, [], set()
-    for e, at in reviews_for(c, need):
+    for _, e, at in reviews_for(c, need):
         groups.setdefault(under(c, at), []).append(e)
     if not groups:
         return None
@@ -445,9 +440,7 @@ def read_need(c, need):
                               "weight": weights[e["pubkey"]], "content": short(e["content"])}
                              for e in reviews]}
         if ":" in at:
-            if row := c.execute("select s.title, s.description from listed l join listings s"
-                                " using (source, name) where l.id = ? and s.title is not null"
-                                " limit 1", (at,)).fetchone():
+            if row := kb.titled(c, at):
                 thing.update(title=kb.listed(row["title"]),
                              summary=kb.listed(row["description"] or ""))
         elif version := store.get(c, store.shown(c, at)):
@@ -517,8 +510,8 @@ def read_needs(c):
     """/for's rows: each need a review in view names, A to Z, its words (written), how many
     reviews name it and how many things they are on, as its page shows them (under)."""
     needs = {}
-    for e, at in reviews_for(c):
-        n = needs.setdefault(used.need(e), [0, set()])
+    for need, _, at in reviews_for(c):
+        n = needs.setdefault(need, [0, set()])
         n[0] += 1
         n[1].add(at)
     forms = written(c, needs)
@@ -562,7 +555,7 @@ def read_paths(c, number):
     there is not."""
     paths = ["/topics", "/for", *(topic_path(d) for (d,) in c.execute(
         "select d from topics where shown is not null order by d")),
-        *map(need_path, sorted({used.need(e) for e, _ in reviews_for(c)}))]
+        *map(need_path, sorted({need for need, _, _ in reviews_for(c)}))]
     pages = max(1, -(-len(paths) // SITEMAP))
     if not 1 <= number <= pages:
         return None
@@ -602,7 +595,7 @@ def indexnow(c, base, post):
         "select d from topics where shown in (select id from events where rowid > ?) union"
         " select t.d from events e join topics t on t.d = e.topic where e.rowid > ? and t.shown"
         " is not null order by 1", (since, since))]
-    needs = sorted({used.need(e) for e, _ in reviews_for(c, since=since)})
+    needs = sorted({need for need, _, _ in reviews_for(c, since=since)})
     if row and not names and not needs:
         return "IndexNow: no page changed since the last send"
     paths = ([] if row else ["/"]) + ["/topics"] + [topic_path(d) for d in names] + (
