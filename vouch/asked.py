@@ -5,40 +5,30 @@ what a signed ask's answer served (db.py), and read by the `asked` call a page a
 asks since a day that named no topic, or that named a given one."""
 import json
 
-from vouch import ledger, nostr, store
+from vouch import kb, ledger, nostr, store
 
-TEXT = 2048  # characters of an ask kept
-TOPICS = 10  # topics a row names at most: an answer's (kb.MOST), the first any ask of it named
-
-
-def clean(text):
-    """An ask's text as it is kept: each run of whitespace a space, its first TEXT characters."""
-    return " ".join(text.split())[:TEXT].strip()
+TEXT = 2048  # characters of an ask kept: each run of its whitespace a space, as the match reads it
 
 
 def keep(c, text, topics, now, room=lambda: True):
-    """An ask by text alone kept at now (a Unix time, of which the day alone is kept), that
-    named topics (their names): 1 for a row new, 0 for a count more of one the same text has that
-    day, which names the topics too, and None when there is nothing to keep or the row is new
-    and room() says there is none."""
-    if not (text := clean(text)):
-        return None
+    """Whether an ask by text alone was kept at now (a Unix time, of which the day alone is
+    kept), that named topics (their names): a row new, or a count more of one the same text has
+    that day, which names the topics too, the first kb.MOST any ask of it named (an answer's);
+    not when there is nothing to keep or the row is new and room() says there is none."""
+    if not (text := " ".join(text.split())[:TEXT].strip()):
+        return False
     day = ledger.day_of(int(now))
-    row = c.execute("select id, topics from asked where day = ? and text = ?",
-                    (day, text)).fetchone()
+    row = c.execute("select topics from asked where day = ? and text = ?", (day, text)).fetchone()
     if row is None and not room():
-        return None
+        return False
     held = json.loads(row["topics"]) if row else []
-    named = (held + [t for t in dict.fromkeys(topics) if t not in held])[:TOPICS]
-    if row is None:
-        id = c.execute("insert into asked (day, text, n, topics) values (?, ?, 1, ?)",
-                       (day, text, json.dumps(named))).lastrowid
-    else:
-        id = row["id"]
-        c.execute("update asked set n = n + 1, topics = ? where id = ?", (json.dumps(named), id))
+    named = (held + [t for t in dict.fromkeys(topics) if t not in held])[:kb.MOST]
+    (id,) = c.execute("insert into asked (day, text, n, topics) values (?, ?, 1, ?) on conflict"
+                      " (day, text) do update set n = n + 1, topics = excluded.topics returning id",
+                      (day, text, json.dumps(named))).fetchone()
     c.executemany("insert or ignore into asked_topics values (?, ?, ?)",
                   [(t, day, id) for t in named])
-    return int(row is None)
+    return True
 
 
 def read(c, since, topic, cursor, most):
@@ -53,22 +43,18 @@ def read(c, since, topic, cursor, most):
         first, _, last = cursor.partition(":")
         if (day := nostr.whole(first, 8)) is None or (id := nostr.whole(last, 18)) is None:
             raise ValueError("a cursor is an answer's next")
-    since = max(since, 0)
-    if topic:
-        ids = c.execute("select ask from asked_topics where topic = ? and (day, ask) > (?, ?) and"
-                        " day >= ? order by day, ask limit ?",
-                        (topic, day, id, since, store.MAX_LIMIT + 1)).fetchall()
-        ids = [r["ask"] for r in ids]
-    else:
-        ids = [r["id"] for r in c.execute(
-            "select id from asked indexed by asked_none where topics = '[]' and (day, id) > (?, ?)"
-            " and day >= ? order by day, id limit ?", (day, id, since, store.MAX_LIMIT + 1))]
+    after = (day, id, since, store.MAX_LIMIT + 1)
+    found = (c.execute("select a.id, a.day, text, n, topics from asked_topics t join asked a on"
+                       " a.id = t.ask where topic = ? and (t.day, ask) > (?, ?) and t.day >= ?"
+                       " order by t.day, ask limit ?", (topic, *after)) if topic else
+             c.execute("select id, day, text, n, topics from asked indexed by asked_none where"
+                       " topics = '[]' and (day, id) > (?, ?) and day >= ? order by day, id"
+                       " limit ?", after)).fetchall()
     rows, held = [], 0
-    for n, id in enumerate(ids[:store.MAX_LIMIT]):
-        row = c.execute("select day, text, n, topics from asked where id = ?", (id,)).fetchone()
-        rows.append(({"day": ledger.date(row["day"]), "text": row["text"], "count": row["n"],
-                      "topics": json.loads(row["topics"])}, f"{row['day']}:{id}"))
-        if (held := held + len(json.dumps(rows[-1][0], ensure_ascii=False).encode())) >= most:
+    for row in found[:store.MAX_LIMIT]:
+        rows.append({"day": ledger.date(row["day"]), "text": row["text"], "count": row["n"],
+                     "topics": json.loads(row["topics"])})
+        if (held := held + len(json.dumps(rows[-1], ensure_ascii=False).encode())) >= most:
             break
-    more = len(rows) < len(ids)
-    return [r for r, _ in rows], rows[-1][1] if rows and more else None
+    last = found[len(rows) - 1] if len(rows) < len(found) else None
+    return rows, f"{last['day']}:{last['id']}" if last else None

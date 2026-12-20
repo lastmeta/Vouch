@@ -71,21 +71,22 @@ def test_the_rows_columns_hold_no_one_and_no_time(tmp_path):
 
 def test_the_same_text_on_another_day_is_another_row_and_its_topics_those_any_ask_named():
     c = stored([])
-    assert asked.keep(c, "a  b", [], DAY + 5) == 1  # new
-    assert asked.keep(c, "a b", ["x", "y"], DAY + 80_000) == 0  # the same day's, a count
-    assert asked.keep(c, "a b", ["y"], DAY + ledger.DAY + 1) == 1  # the next day's, new
+    assert asked.keep(c, "a  b", [], DAY + 5)  # new
+    assert asked.keep(c, "a b", ["x", "y"], DAY + 80_000)  # the same day's, a count
+    assert asked.keep(c, "a b", ["y"], DAY + ledger.DAY + 1)  # the next day's, new
     assert asked.read(c, 0, "", "", 10_000) == ([], None)  # one named a topic, each
     got, more = asked.read(c, 0, "y", "", 10_000)
     assert more is None and [(r["day"], r["text"], r["count"], r["topics"]) for r in got] == [
         (ledger.date(20_000), "a b", 2, ["x", "y"]), (ledger.date(20_001), "a b", 1, ["y"])]
-    assert asked.keep(c, "c", [], DAY, room=lambda: False) is None  # a row refused room
-    assert asked.keep(c, "a b", [], DAY, room=lambda: False) == 0  # a count needs none
+    assert asked.keep(c, "c", [], DAY, room=lambda: False) is False  # a row refused room
+    assert asked.keep(c, "a b", [], DAY, room=lambda: False) is True  # a count needs none
+    assert asked.read(c, 0, "y", "", 10_000)[0][0]["count"] == 3
 
 
 def test_what_is_kept_of_an_ask_is_its_first_text_characters():
     c = stored([])
     asked.keep(c, "x" * 5000, [], DAY)
-    asked.keep(c, "   ", [], DAY)  # nothing to keep
+    assert asked.keep(c, "   ", [], DAY) is False  # nothing to keep
     (row,), _ = asked.read(c, 0, "", "", 10_000)
     assert len(row["text"]) == asked.TEXT
 

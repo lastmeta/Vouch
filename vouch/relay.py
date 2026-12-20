@@ -349,8 +349,8 @@ class Relay:
         if client.get() in self.ours:
             return False
         try:
-            return bool(await anyio.to_thread.run_sync(
-                self._keep, client.get(), text, [t["topic"] for t in topics], time.time()))
+            return await anyio.to_thread.run_sync(
+                self._keep, client.get(), text, [t["topic"] for t in topics], time.time())
         except (sqlite3.Error, OSError):  # a full disk or a store held past its timeout
             return False
 
@@ -360,7 +360,7 @@ class Relay:
         def room():
             return not self.spare() and not self.writes.take(who)
         with self.write() as c:
-            return asked.keep(c, text, names, now, room) is not None
+            return asked.keep(c, text, names, now, room)
 
     def count(self, called):
         """Each (what, agent, came) of a call answered (counted.calls) counted in the relay's

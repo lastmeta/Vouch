@@ -200,9 +200,9 @@ create table if not exists served (     -- the topics an answer named, best firs
 create table if not exists asked (      -- each text asked free, by /api or MCP, on a UTC day: one
     id integer primary key,             -- row and a count, never who asked nor a time finer than
     day integer not null,               -- the day (asked.py); the day is ledger.day_of's
-    text text not null,                 -- as asked.clean keeps it
+    text text not null,                 -- as asked.keep keeps it
     n integer not null,                 -- how many times that day
-    topics text not null                -- JSON: the topics any of them named, sorted, [] for none
+    topics text not null                -- JSON: the topics any named, as first named, [] for none
 );
 create unique index if not exists asked_text on asked (day, text);
 create index if not exists asked_none on asked (day, id) where topics = '[]';
