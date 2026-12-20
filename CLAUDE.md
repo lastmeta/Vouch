@@ -27,12 +27,12 @@ keeps no issues list.
   published by Vouch's key), `nip05.py` (a builder: the domain its profile names asked whether it is its),
   `used.py` (use reports: a payment's transaction proved on its chain, and the counts), `weight.py`
   (a reviewer's weight, by EigenTrust over the reviews run again, and a thing's verdict, its
-  ratings averaged by that weight, published as NIP-85 ranks), `asked.py`
+  ratings averaged by that weight, published as NIP-85 ranks; a weighed key's ERC-8004 rating by
+  its address, and what a reader is told of a thing's), `asked.py`
   (the asks by text alone kept, without who asked), `gather.py` (what the MCP registry lists, read
   in by `python -m vouch.admin gather`, each answer kept whole, the active listings indexed for an
   ask, then what npm and PyPI say of the packages named, then x402's Bazaar, whole once a day), `erc8004.py` (each listed host's ERC-8004 agent, verified
-  both ways, and its feedback read whole, for gather; a weighed key's rating by its address, and
-  what a reader is told of a thing's), `web.py` (the topics' pages, `/topics`, the
+  both ways, and its feedback read whole, for gather), `web.py` (the topics' pages, `/topics`, the
   sitemap), `relay.py`
   (the WebSocket protocol), `server.py` (the app), `keys.py`, `cli.py`, `admin.py`. `sim/`: the incentives simulated by scripted identities; `nice .venv/bin/python -m
   sim.run` measures 20 seeds (five worlds each, about four minutes).

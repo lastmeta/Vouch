@@ -7,6 +7,7 @@ import base64
 import json
 import time
 
+import pytest
 from conftest import VOUCH, Who
 from vouch import db, erc8004, gather, kb, nip05, store, used, web, weight
 
@@ -172,6 +173,10 @@ def test_an_agent_uri_is_read_from_data_https_or_ipfs():
     assert erc8004.card("ipfs://ipfs/bafy/agent.json", ask) == b"{}"
     assert asked[-1] == ("ipfs.io", "/ipfs/bafy/agent.json", 443)
     assert erc8004.card("http://a.example/", ask) is erc8004.card("ar://x", ask) is None
+    assert erc8004.card("https://", ask) is erc8004.card("https://a.example:x/", ask) is None
+    for uri in ("https://a.example/agent.json", "ipfs://bafy"):  # asked, none answered: read again
+        with pytest.raises(OSError):
+            erc8004.card(uri, lambda host, path, port=443: None)
 
 
 def test_a_registrations_canonical_agents_on_a_chain_read_each_once():
@@ -180,7 +185,7 @@ def test_a_registrations_canonical_agents_on_a_chain_read_each_once():
         {"agentId": "7", "agentRegistry": BASE}, {"agentId": True, "agentRegistry": BASE},
         {"agentId": -1, "agentRegistry": BASE}, {"agentId": 2**63, "agentRegistry": BASE},
         {"agentId": "eip155:8453:0x" + "e" * 40, "agentRegistry": BASE}, "x"]}) == [(8453, 7)]
-    assert erc8004.registrations(None) == erc8004.registrations([]) == []
+    assert erc8004.registrations(None) == erc8004.registrations({"registrations": 5}) == []
 
 
 A, B = "0x" + "Ab" * 20, "0x" + "b" * 40  # two clients' addresses, one checksummed

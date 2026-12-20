@@ -32,11 +32,7 @@ URL = re.compile(r"https?://[^\s<>\"'()\[\]{}`]+", re.I)  # a link's target in D
 def claimed(content):
     """The domain a profile's content names by its root identifier (NIP-05: "nip05":
     "_@domain"), lowercase; None when it names none, or a name the domain gave out."""
-    try:
-        said = json.loads(content)
-    except (ValueError, RecursionError):
-        return None
-    nip05 = said.get("nip05") if isinstance(said, dict) else None
+    nip05 = (json_object(content) or {}).get("nip05")
     if not isinstance(nip05, str):
         return None
     local, _, domain = nip05.strip().lower().rpartition("@")
@@ -195,16 +191,20 @@ def get(domain, path, port=PORT, context=None, outside=True, most=MOST,
     return body
 
 
+def json_object(text):
+    """The JSON object a stranger wrote (a profile's content, an answer get read); None for any
+    other or none."""
+    try:
+        said = json.loads(text)
+    except (TypeError, ValueError, RecursionError):
+        return None
+    return said if isinstance(said, dict) else None
+
+
 def names(domain, **how):
     """What a domain's /.well-known/nostr.json says of its root, _, as NIP-05's client asks it
     (get, how its own): its names object; None for any other answer or none."""
-    if (body := get(domain, "/.well-known/nostr.json?name=_", **how)) is None:
-        return None
-    try:
-        said = json.loads(body)
-    except (ValueError, RecursionError):
-        return None
-    return said.get("names") if isinstance(said, dict) else None
+    return (json_object(get(domain, "/.well-known/nostr.json?name=_", **how)) or {}).get("names")
 
 
 def cut(sock):

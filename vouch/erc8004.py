@@ -90,10 +90,9 @@ def feedback(chain_id, agent, call=reputation):
     return {name: [v for a in answers for v in a[i]] for i, name in enumerate(NAMES)}, unread
 
 
-def rating(value, decimals, tag1, revoked):
-    """A feedback's rating, 0 to 1: a starred one's value over 100; none for any other, one
-    revoked or one outside 0 to 100."""
-    stars = value / 10 ** decimals
+def rating(stars, tag1, revoked):
+    """A feedback's rating, 0 to 1: a starred one's value (its decimals applied) over 100; none
+    for any other, one revoked or one outside 0 to 100."""
     return stars / 100 if tag1 == STARRED and not revoked and 0 <= stars <= 100 else None
 
 
@@ -114,8 +113,8 @@ def rate(c, now, call=reputation):
         source = f"eip155:{chain_id}:{REPUTATION}"
         seq = kept(c, source, f"{source}:readAllFeedback({agent})",
                    json.dumps({**said, "unread": unread}).encode(), now)
-        rows = [(chain_id, agent, client.lower(), n, value / 10 ** decimals, tag1, tag2,
-                 int(revoked), rating(value, decimals, tag1, revoked), seq)
+        rows = [(chain_id, agent, client.lower(), n, (stars := value / 10 ** decimals), tag1,
+                 tag2, int(revoked), rating(stars, tag1, revoked), seq)
                 for client, n, value, decimals, tag1, tag2, revoked in zip(*map(said.get, NAMES))]
         c.execute("delete from rated where chain = ? and agent = ?", (chain_id, agent))
         c.executemany("insert or replace into rated (chain, agent, client, n, value, tag1, tag2,"
@@ -149,8 +148,8 @@ def registrations(said):
     """(chain id, agentId) of each registration a registration file names in the canonical
     Identity Registry on a chain read (RPC), each once, in order: its agentRegistry
     eip155:<chain id>:<IDENTITY>, its agentId a whole number."""
-    out = []
-    for r in said.get("registrations") or [] if isinstance(said, dict) else []:
+    out, named = [], (said or {}).get("registrations")
+    for r in named if isinstance(named, list) else ():
         if not isinstance(r, dict) or not isinstance(r.get("agentRegistry"), str):
             continue
         space, _, rest = r["agentRegistry"].partition(":")
@@ -169,12 +168,10 @@ def registrations(said):
 def card(uri, ask=ask):
     """The registration file an agentURI names, as read: a data: URI's own (the ERC's whole file
     on chain), an https URL's answer as a host is asked (ask), an ipfs:// one's by the first of
-    GATEWAYS to answer; None for any other or none."""
+    GATEWAYS to answer; None for any other URI. One asked that none answered raises OSError: it
+    may answer the next pass."""
     if not isinstance(uri, str):
         return None
-    if uri.startswith("ipfs://"):
-        path = "/ipfs/" + uri[len("ipfs://"):].removeprefix("ipfs/")
-        return next((b for g in GATEWAYS if (b := ask(g, path)) is not None), None)
     if uri.startswith("data:"):
         head, _, data = uri.partition(",")
         try:
@@ -183,25 +180,29 @@ def card(uri, ask=ask):
         except (binascii.Error, ValueError):
             return None
         return body if len(body) <= MOST else None
-    try:
-        at = urlsplit(uri)
-        port = at.port or nip05.PORT
-    except ValueError:
-        return None
-    if at.scheme.lower() != "https" or not at.hostname:
-        return None
-    return ask(at.hostname, (at.path or "/") + (f"?{at.query}" if at.query else ""), port=port)
+    if uri.startswith("ipfs://"):
+        path = "/ipfs/" + uri[len("ipfs://"):].removeprefix("ipfs/")
+        body = next((b for g in GATEWAYS if (b := ask(g, path)) is not None), None)
+    else:
+        try:
+            at = urlsplit(uri)
+            port = at.port or nip05.PORT
+        except ValueError:
+            return None
+        if at.scheme.lower() != "https" or not at.hostname:
+            return None
+        body = ask(at.hostname, (at.path or "/") + (f"?{at.query}" if at.query else ""),
+                   port=port)
+    if body is None:
+        raise OSError(f"{uri}: not answered")
+    return body
 
 
 def endpoints(body, host):
     """The NIP-73 ids of the endpoints a registration file's services name on host, each once,
     no / at their end."""
-    try:
-        said = json.loads(body)
-    except (ValueError, RecursionError):
-        return []
-    services = said.get("services") or said.get("endpoints") if isinstance(said, dict) else None
-    out = []
+    said = nip05.json_object(body) or {}
+    services, out = said.get("services") or said.get("endpoints"), []
     for s in services if isinstance(services, list) else ():
         at = nostr.external_or_none(s.get("endpoint") if isinstance(s, dict) else None)
         if at and at[0].startswith("https://") and urlsplit(at[0]).hostname == host \
@@ -249,20 +250,13 @@ def verify(c, now, ask=ask, token_uri=token_uri, workers=WORKERS):
     with ThreadPoolExecutor(workers) as pool:
         for host, body in (a for at in range(0, len(hosts_due), workers * 8)
                            for a in pool.map(asked, hosts_due[at:at + workers * 8])):
-            try:
-                said = json.loads(body) if body is not None else None
-            except (ValueError, RecursionError):
-                said = None
-            if not isinstance(said, dict):
-                said = None
+            said = nip05.json_object(body)
             try:
                 found = [(chain_id, agent, uri) for chain_id, agent in registrations(said)
                          if (uri := token_uri(chain_id, agent))]
                 files = [(chain_id, agent, uri, card(uri, ask)) for chain_id, agent, uri in found]
-            except OSError:  # its chain not read: the host is asked again the next pass
+            except OSError:  # its chain or an agent's file not read: asked again the next pass
                 continue
-            if any(f is None and uri.startswith(("https://", "ipfs://")) for *_, uri, f in files):
-                continue  # a file not read, which may answer the next pass
             page = None if said is None else kept(c, host, f"https://{host}{WELL_KNOWN}", body,
                                                   now)
             c.execute("delete from agents where host = ?", (host,))
