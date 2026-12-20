@@ -299,3 +299,7 @@ def test_a_thing_is_named_by_its_nip73_id_where_it_lives():
                 "https://example.com:x/"):
         with pytest.raises(ValueError):
             nostr.external(bad)
+        assert nostr.external_or_none(bad) is None, bad  # a reader of another's keeps what it can
+    assert nostr.external_or_none("http://example.com") == ("http://example.com/", "web")
+    for none in (None, 5, ["https://example.com/"], "fred-api"):
+        assert nostr.external_or_none(none) is None, none

@@ -228,10 +228,7 @@ def thing(e):
     writes it, else None: what its use report's row names in place of a topic (kept), a ':' in it
     that no topic's name holds (NIP-54)."""
     at = nostr.tag(e, "I")
-    try:
-        return at if at and (x := nostr.external(at)) and x[0] == at else None
-    except ValueError:
-        return None
+    return at if (x := nostr.external_or_none(at)) and x[0] == at else None
 
 
 def payees(c, on, chain):

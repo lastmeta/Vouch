@@ -151,6 +151,15 @@ def external(text):
     return urlunsplit((scheme, host + port, u.path or "/", u.query, "")), "web"
 
 
+def external_or_none(text):
+    """external's (id, k) of text, None where it is no string, names no thing, or names one
+    external refuses: for a reader of what another wrote, which keeps what it can name."""
+    try:
+        return external(text) if isinstance(text, str) else None
+    except ValueError:
+        return None
+
+
 def whole(text, digits):
     """The whole number a tag's value writes in at most so many ASCII digits; None when it is
     not one. str.isdigit passes superscripts, which int refuses, and both, as \\d, read every

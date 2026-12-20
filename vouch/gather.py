@@ -75,6 +75,11 @@ def fetch(url):
         raise OSError(f"{url}: {e!r}") from e
 
 
+def text(v):
+    """v where it is a string, else None: a field of a source's JSON, which may hold anything."""
+    return v if isinstance(v, str) else None
+
+
 def space(name):
     """(its namespace, the rest) of a listing's name: a registry's server's, before and after
     its /; a URL's, its host and the URL past its scheme. The namespace says who publishes it."""
@@ -122,44 +127,49 @@ def ids(server):
                       at if kind == "mcpb" else None, p.get("version")))
     named += [((server.get("repository") or {}).get("url"), None), (server.get("websiteUrl"), None)]
     found = {}
-    for text, version in named:
-        if not isinstance(text, str) or "{" in text:
-            continue
-        try:
-            at = nostr.external(text)
-        except ValueError:
-            continue
-        if at and at[0] not in found:
-            found[at[0]] = version if isinstance(version, str) else None
+    for url, version in named:
+        if (at := "{" not in str(url) and nostr.external_or_none(url)) and at[0] not in found:
+            found[at[0]] = text(version)
     return list(found.items())
 
 
-def lists(c, name, server):
-    """The ids a server's listing names (listed), in place of those it named before."""
-    c.execute("delete from listed where source = ? and name = ?", (REGISTRY, name))
+def gathered(c, source, url, now, body):
+    """The seq of an answer kept whole as read (db.py, gathered)."""
+    return c.execute("insert into gathered (source, url, at, body) values (?, ?, ?, ?)",
+                     (source, url, now, body)).lastrowid
+
+
+def listing(c, source, name, page, ids, **said):
+    """A listing as its newest read (page, a seq of gathered) says it, said its other columns by
+    name (db.py, listings), and the NIP-73 ids it names (listed), each (id, version), in place of
+    those it named before."""
+    c.execute(f"insert or replace into listings (source, name, page, {', '.join(said)}) values"
+              f" (?, ?, ?{', ?' * len(said)})", (source, name, page, *said.values()))
+    c.execute("delete from listed where source = ? and name = ?", (source, name))
     c.executemany("insert into listed (id, source, name, n, version) values (?, ?, ?, ?, ?)",
-                  [(at, REGISTRY, name, n, version) for n, (at, version) in enumerate(ids(server))])
+                  [(at, source, name, n, version) for n, (at, version) in enumerate(ids)])
+
+
+def entry(c, page, s):
+    """A server of a page of the registry's (page, its seq) its listing: what it says, and the
+    ids it names (ids). Its (source, name, title, description) to index while it is active, else
+    None."""
+    server, meta = s["server"], s.get("_meta", {}).get(OFFICIAL, {})
+    said = (REGISTRY, server["name"], server.get("title"), server.get("description"))
+    listing(c, REGISTRY, said[1], page, ids(server), title=said[2], description=said[3],
+            version=server.get("version"), status=meta.get("status"),
+            updated=meta.get("updatedAt"))
+    return said if meta.get("status") == "active" else None
 
 
 def keep(c, url, body, now):
-    """An answer of the registry's kept whole, and each server it lists its listing: what it
-    says, and its ids in place of those it named before. The servers' count."""
-    seq = c.execute("insert into gathered (source, url, at, body) values (?, ?, ?, ?)",
-                    (REGISTRY, url, now, body)).lastrowid
-    servers, active = json.loads(body)["servers"], {}
+    """An answer of the registry's kept whole, and each server it lists its listing (entry), the
+    last of a name the one it keeps. The servers' count."""
+    page, servers, active = gathered(c, REGISTRY, url, now, body), json.loads(body)["servers"], {}
     for s in servers:
-        server, meta = s["server"], s.get("_meta", {}).get(OFFICIAL, {})
-        name = server["name"]
-        c.execute("insert or replace into listings (source, name, title, description, version,"
-                  " status, updated, page) values (?, ?, ?, ?, ?, ?, ?, ?)",
-                  (REGISTRY, name, server.get("title"), server.get("description"),
-                   server.get("version"), meta.get("status"), meta.get("updatedAt"), seq))
-        lists(c, name, server)
+        active[name := s["server"]["name"]] = entry(c, page, s)
         unindex(c, REGISTRY, name)
-        active.pop(name, None)
-        if meta.get("status") == "active":
-            active[name] = (REGISTRY, name, server.get("title"), server.get("description"))
-    index(c, active.values())
+    index(c, filter(None, active.values()))
     return len(servers)
 
 
@@ -197,14 +207,14 @@ def reindex(c):
 
 
 def relist(c):
-    """Each listing's ids made again of the page it is read from, as keep makes them: a store
+    """Each listing of the registry's made again of the page it is read from (entry): a store
     from before listed kept the version a package is named at (db.init)."""
     pages = dict(c.execute("select name, page from listings where source = ?", (REGISTRY,)))
     for seq in sorted(set(pages.values())):
         for s in json.loads(c.execute("select body from gathered where seq = ?",
                                       (seq,)).fetchone()[0])["servers"]:
-            if pages.get(name := s["server"]["name"]) == seq:
-                lists(c, name, s["server"])
+            if pages.get(s["server"]["name"]) == seq:
+                entry(c, seq, s)
 
 
 def read(c, fetch=fetch, now=None):
@@ -254,7 +264,6 @@ def said(source, body):
     info = doc.get("info") if isinstance(doc, dict) and source == PYPI else doc
     if not isinstance(info, dict):
         raise ValueError(f"{source} said no package: {body[:80]!r}")
-    text = lambda v: v if isinstance(v, str) else None  # noqa: E731
     if source == NPM:
         return text(info.get("description")), text(info.get("version")), \
             "deprecated" if info.get("deprecated") else None, None
@@ -311,15 +320,9 @@ def packages(c, fetch=fetch, now=None):
             continue
         body, (description, named, status, updated) = got
         failed, done, missing = 0, done + 1, missing + (status == NOT_FOUND)
-        when = int(time.time()) if now is None else now
-        seq = c.execute("insert into gathered (source, url, at, body) values (?, ?, ?, ?)",
-                        (source, url, when, body)).lastrowid
-        c.execute("insert or replace into listings (source, name, title, description, version,"
-                  " status, updated, page) values (?, ?, null, ?, ?, ?, ?, ?)",
-                  (source, name, description, named or version, status, updated, seq))
-        c.execute("delete from listed where source = ? and name = ?", (source, name))
-        c.execute("insert into listed (id, source, name, n, version) values (?, ?, ?, 0, ?)",
-                  (at, source, name, named or version))
+        page = gathered(c, source, url, int(time.time()) if now is None else now, body)
+        listing(c, source, name, page, [(at, named or version)], description=description,
+                version=named or version, status=status, updated=updated)
         c.commit()
     return done, missing
 
@@ -329,17 +332,21 @@ def price(accepts):
     its amount in its asset's smallest unit as x402 writes it, up to it where its scheme is upto,
     which charges by use, its asset by its name or else its address, on its network (CAIP-2),
     and how many other ways it takes; None for none."""
-    ways = [a for a in accepts if isinstance(a, dict)] if isinstance(accepts, list) else []
-    if not ways:
+    if not (taken := ways(accepts)):
         return None
-    a, extra = ways[0], ways[0].get("extra")
+    a, extra = taken[0], taken[0].get("extra")
     asset = extra["name"] if isinstance(extra, dict) and isinstance(extra.get("name"), str) \
         else a.get("asset")
-    others = len(ways) - 1
+    others = len(taken) - 1
     return (f"{'up to ' if a.get('scheme') == 'upto' else ''}"
             f"{a.get('amount', a.get('maxAmountRequired'))} of {asset}'s smallest unit on"
             f" {a.get('network')}" + (f", or {others} other way{'s' * (others > 1)}" if others
                                       else ""))
+
+
+def ways(accepts):
+    """The ways to pay an x402 resource's accepts lists, each an object, its builder's first."""
+    return [a for a in accepts if isinstance(a, dict)] if isinstance(accepts, list) else []
 
 
 def chain_of(network):
@@ -347,9 +354,8 @@ def chain_of(network):
     v1's name (V1); None for one of no EVM chain."""
     if not isinstance(network, str):
         return None
-    space, _, ref = network.partition(":")
-    return V1.get(network) or (int(ref) if space == "eip155" and ref.isascii() and ref.isdigit()
-                               and len(ref) <= 18 else None)
+    caip, _, ref = network.partition(":")
+    return V1.get(network) or (nostr.whole(ref, 18) if caip == "eip155" else None)
 
 
 def paid_at(c, at, chain):
@@ -360,10 +366,9 @@ def paid_at(c, at, chain):
     for (body,) in c.execute("select g.body from listed l join listings s using (source, name)"
                              " join gathered g on g.seq = s.page where l.id = ? and l.source = ?",
                              (at, BAZAAR)):
-        ways = json.loads(body).get("accepts")
-        for a in ways if isinstance(ways, list) else ():
-            payee, token = (a.get(k) if isinstance(a, dict) else None for k in ("payTo", "asset"))
-            if isinstance(a, dict) and chain_of(a.get("network")) == chain and all(
+        for a in ways(json.loads(body).get("accepts")):
+            payee, token = a.get("payTo"), a.get("asset")
+            if chain_of(a.get("network")) == chain and all(
                     isinstance(x, str) and HEX40.fullmatch(x) for x in (payee, token)):
                 out.setdefault(payee.lower(), set()).add(token.lower())
     return out
@@ -380,31 +385,22 @@ def resource(c, url, item, now):
     than its STAMPS changed since the one kept; else its listing's stamps and counts the newest
     read's. Its listing's (source, name, title, description) to index, None where it is."""
     name, quality = item["resource"], item.get("quality")
-    text = lambda v: v if isinstance(v, str) else None  # noqa: E731
     builders = lambda r: {k: v for k, v in r.items() if k not in STAMPS}  # noqa: E731
-    stamps = (text(item.get("lastUpdated")), counted(quality, "l30DaysTotalCalls"),
-              counted(quality, "l30DaysUniquePayers"))
+    updated, calls, payers = (text(item.get("lastUpdated")), counted(quality, "l30DaysTotalCalls"),
+                              counted(quality, "l30DaysUniquePayers"))
     said = (BAZAAR, name, text(item.get("serviceName")), text(item.get("description")))
     row = c.execute("select s.status, g.body from listings s join gathered g on g.seq = s.page"
                     " where s.source = ? and s.name = ?", (BAZAAR, name)).fetchone()
     if row and builders(json.loads(row["body"])) == builders(item):
         c.execute("update listings set status = 'active', updated = ?, calls = ?, payers = ?"
-                  " where source = ? and name = ?", (*stamps, BAZAAR, name))
+                  " where source = ? and name = ?", (updated, calls, payers, BAZAAR, name))
         return None if row["status"] == "active" else said
-    seq = c.execute("insert into gathered (source, url, at, body) values (?, ?, ?, ?)",
-                    (BAZAAR, url, now, json.dumps(item, ensure_ascii=False,
-                                                  separators=(",", ":")))).lastrowid
-    c.execute("insert or replace into listings (source, name, title, description, version, status,"
-              " updated, page, price, calls, payers) values (?, ?, ?, ?, null, 'active', ?, ?, ?,"
-              " ?, ?)", (*said, stamps[0], seq, price(item.get("accepts")), *stamps[1:]))
-    c.execute("delete from listed where source = ? and name = ?", (BAZAAR, name))
-    try:
-        at = nostr.external(name)
-    except ValueError:
-        at = None
-    if at:
-        c.execute("insert into listed (id, source, name, n) values (?, ?, ?, 0)",
-                  (at[0], BAZAAR, name))
+    page = gathered(c, BAZAAR, url, now, json.dumps(item, ensure_ascii=False,
+                                                     separators=(",", ":")))
+    at = nostr.external_or_none(name)
+    listing(c, BAZAAR, name, page, [(at[0], None)] if at else [], title=said[2],
+            description=said[3], status="active", updated=updated,
+            price=price(item.get("accepts")), calls=calls, payers=payers)
     unindex(c, BAZAAR, name)
     return said
 

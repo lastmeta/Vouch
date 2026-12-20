@@ -203,11 +203,7 @@ def endpoints(body, host):
     services = said.get("services") or said.get("endpoints") if isinstance(said, dict) else None
     out = []
     for s in services if isinstance(services, list) else ():
-        endpoint = s.get("endpoint") if isinstance(s, dict) else None
-        try:
-            at = nostr.external(endpoint) if isinstance(endpoint, str) else None
-        except ValueError:
-            continue
+        at = nostr.external_or_none(s.get("endpoint") if isinstance(s, dict) else None)
         if at and at[0].startswith("https://") and urlsplit(at[0]).hostname == host \
                 and (named := at[0].rstrip("/")) not in out:
             out.append(named)
