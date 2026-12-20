@@ -287,8 +287,8 @@ Vouch's relay answers each ask it receives:
    thousands of near-same listings fill none), each its title, name and description as its
    listing says them, how many reviews it has, the id to read it by and review it by, and the
    verdict of each of its ids, as a topic's. Beside those, the things found by their weighed
-   reviews' words (`kb.by_reviews`), a line saying what they are (things whose weighed reviews
-   share your words, with no topic or listing here that does), each its title, the topic or id
+   reviews' words (`kb.by_reviews`), a line saying what they are (things found by what their
+   weighed reviews say), each its title, the topic or id
    to review it by, its verdicts as above and the review found, its rating, its reviewer's
    weight and its words, unless a verdict line already quotes it. Each index chooses its own by
    its own statistics; the three blocks are ranked as one by the merged score (`kb.merged`: BM25F

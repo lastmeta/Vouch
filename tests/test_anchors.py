@@ -52,7 +52,7 @@ def test_an_ask_finds_a_thing_by_a_ranked_keys_review_when_no_topic_or_listing_m
         "id": first["id"], "rating": "0.9", "weight": 80, "content": SAID}, "missing": [],
         "missed": 0, "merged": pytest.approx(0.863, abs=1e-3)}]  # its BM25F by the three indexes as one
     text = kb.answer_text([], [], found)
-    assert (f"1 thing whose weighed reviews share your words") in text
+    assert "1 thing found by what its weighed reviews say" in text
     assert f'Review it by its id {LEFT["id"]}\nRated 0.9 by a reviewer weighed 80 of 100: "{SAID}"' \
         in text
     assert text.endswith(kb.ASK_REPORT)

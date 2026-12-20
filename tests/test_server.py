@@ -1124,7 +1124,10 @@ def test_a_reviews_answer_says_its_keys_weight_and_where_none_each_way_a_key_ear
 def test_an_ask_by_text_names_after_the_listed_things_those_its_weighed_reviews_found(
         api, tmp_path, ann, monkeypatch):
     """What reviews by a ranked key say of a thing no topic or listing names is found (kb.by_reviews):
-    by text, reviewed, and the text says it; none where no word is in common."""
+    by text, reviewed, and the text says it, its block's line saying what they are and nothing of
+    the other blocks (its "with no topic or listing here that does" read, above five listings
+    holding every word, as a search that found nothing: human's developer, 12-20); none where no
+    word is in common."""
     from test_used import review
     from vouch import weight
     by, at, left = Who("weight"), int(time.time()) - 100, {"id": "pkg:npm/left-pad"}
@@ -1139,6 +1142,7 @@ def test_an_ask_by_text_names_after_the_listed_things_those_its_weighed_reviews_
         (t["id"], t["review"]["id"]) for t in found["reviewed"]] == [(left["id"], mine["id"])]
     assert f"Review it by its id pkg:npm/left-pad\nRated 0.9 by a reviewer weighed 80 of 100: " \
         f'"{said}"' in found["text"] and "reviews it (review)" in found["text"]
+    assert found["text"].startswith("1 thing found by what its weighed reviews say, best first by")
     assert api.ok("ask", text="unrelated zebra words", keep=False)["reviewed"] == []
 
 

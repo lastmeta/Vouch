@@ -538,10 +538,11 @@ def reviewed_lines(reviewed):
     """The lines of an answer saying the things found by their reviews (answer_text)."""
     lines = []
     if reviewed:
-        lines.append(f"{len(reviewed)} thing{'s' * (len(reviewed) > 1)} whose weighed reviews"
-                     " share your words, with no topic or listing here that does, best first by"
-                     " weighed reviews of your need, then by match: judge by what their reviewers"
-                     " say. Its id or topic reads it (thing, topic) and reviews it (review).")
+        many = len(reviewed) > 1
+        lines.append(f"{len(reviewed)} thing{'s' * many} found by what {('its', 'their')[many]}"
+                     " weighed reviews say, best first by weighed reviews of your need, then by"
+                     " match: judge by what their reviewers say. Its id or topic reads it (thing,"
+                     " topic) and reviews it (review).")
         for n, t in enumerate(reviewed, 1):
             on = (f"{t['title']} (topic {t['topic']})" if t["kind"] == "topic" else
                   f"{t['title']} ({t['id']})" if t["title"] else t["id"])
