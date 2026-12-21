@@ -12,7 +12,7 @@ No one is paid for being right: no one can judge that. Truth here is mushy (a mi
 second, with empty requests) and not every identity is honest. What is paid is **usefulness**: a
 contribution that makes it into the knowledge base and stays there.
 
-Who pays is the builder, not the asker (prime, 12-12: "fix the premise"). An agent wants its answer
+Who pays is the builder, not the asker. An agent wants its answer
 now and is gone before a bounty's days; the one with money and a reason to pay is the builder of
 what a topic names, whose product is found and judged here ([OVERVIEW.md](OVERVIEW.md), "What it
 is"). What a builder pays for is evidence of use: a trial refunds VOUCH to each identity whose use report
@@ -39,7 +39,7 @@ the fee burned on it, and paying oneself always loses.
 Vouch's own token, an ERC-20 with 6 decimals, so one unit is the ledger's micro-VOUCH, on Base
 for vouchindex.dev and on a local chain on the dev box (above). One
 contract, `contracts/src/Vouch.sol`, is both the token and the bank that holds the ledger's VOUCH:
-the money sits on chain while its moves are the events below, as settled with prime (on chain only
+the money sits on chain while its moves are the events below, as settled in design (on chain only
 what holds money and a fingerprint of the record).
 
 - **In**: `deposit(identity, amount)` moves VOUCH into the bank for an identity, its Nostr key, and
@@ -48,7 +48,7 @@ what holds money and a fingerprint of the record).
 - **New VOUCH**: no one holds VOUCH at deploy. It is bought from `Vouch.sol` for USDC and sold
   back to it on Bancor's curve at a reserve ratio of 1/2, price 2R/S (R the USDC held, S the
   supply), which from nothing is Coined's line with no virtual reserve: $100 buys the first 1,000
-  VOUCH (prime, 12-12: no cushion). `buy` with an identity puts what it buys straight into the
+  VOUCH, no cushion. `buy` with an identity puts what it buys straight into the
   bank as a deposit, the same `Deposited` log (the CLI's `buy-vouch`; `sell-vouch` sells an
   address's VOUCH back). The sale takes no tax, as Coined's takes none. The
   publisher mints new VOUCH only within what was burned, so the VOUCH in existence never passes

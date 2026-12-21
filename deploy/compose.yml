@@ -103,8 +103,8 @@ services:
     command: sh -c "while true; do python -m vouch.admin publish;
       sleep $$((86400 - ($$(date +%s) - 960) % 86400)); done"
 
-  # Bluesky's PDS, the home of Vouch's own Bluesky account (the vouch owner tells builders of agents
-  # of Vouch there; bsky.social asks a phone): Lit's (lit deploy/compose.yml), from bluesky-social/pds's
+  # Bluesky's PDS, the home of Vouch's own Bluesky account (where builders of
+  # agents are told of Vouch; bsky.social asks a phone): Lit's (lit deploy/compose.yml), from bluesky-social/pds's
   # compose service and its installer's pds.env. Served under VOUCH_DOMAIN itself, the Caddyfile
   # sending it /xrpc/* and /.well-known/atproto-did, so no DNS name of its own. Its three secrets are
   # /root/vouch/.env.pds, made by setup.sh; a move to a new box takes that file and the pds-data

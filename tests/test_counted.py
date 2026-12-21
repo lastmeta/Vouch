@@ -144,7 +144,7 @@ def test_a_call_from_our_own_address_counts_as_ours_and_its_free_ask_is_not_kept
 
 def test_each_page_opened_is_kept_as_a_visit_with_its_time_query_referrer_and_client(
         tmp_path, monkeypatch):
-    """Who comes and leaves (owners/human's ask, 12-20): each page a GET answered 200 is a row of
+    """Who comes and leaves (asked 12-20): each page a GET answered 200 is a row of
     visits as it came, machines too, its time, path and query, Referer and User-Agent, and whether
     it came from our own address; never the address. What is no page (an MCP or /api call, a
     page's part, robots.txt, a 404) is none."""

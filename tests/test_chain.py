@@ -312,7 +312,7 @@ def test_a_buy_with_an_identity_is_read_as_a_deposit_for_it(anvil, tmp_path, ann
 
 def test_buys_and_sales_are_read_in_the_deposits_windows_and_kept_a_store_before_reading_again(
         anvil, tmp_path, monkeypatch, ann):
-    """Vouch.sol's Bought and Sold logs, which prime's page lists, read in the windows the deposits
+    """Vouch.sol's Bought and Sold logs, which a dashboard lists, read in the windows the deposits
     are read in, by no call of their own, and kept: a store that kept none reads each contract's
     logs again from its start, each deposit kept once."""
     url, buyer, path = anvil, Who("buyer"), store(tmp_path)

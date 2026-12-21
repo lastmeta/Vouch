@@ -321,7 +321,7 @@ def test_the_people_page_counts_every_review_kept_not_only_the_weighed(api, ann,
 
 
 def test_a_browser_at_the_root_gets_the_people_page(api):
-    """prime 12-16: a typical landing page, first at explain.<domain>; human 12-19: the root a
+    """A typical landing page, first at explain.<domain>; human 12-19: the root a
     plain page beside it, one product with two looks. A browser at the root gets the people page,
     its canonical the root, naming the MCP URL of the host asked, no script but its Copy
     buttons' and no dash (Caddy sends explain.<domain> to the root)."""
@@ -430,7 +430,7 @@ def test_every_page_wears_the_people_pages_header_and_style(api, ann):
 
 
 def test_each_page_names_vouchs_logo_as_its_icon_and_the_site_serves_it(api, ann):
-    """prime 12-16 05:48: the logo as the site's icon, the SVG, favicon.ico and iOS's home screen
+    """The logo as the site's icon, the SVG, favicon.ico and iOS's home screen
     icon, each page's head linking all three, its CSP letting the page load them from itself."""
     for at, media, starts in (("/icon.svg", "image/svg+xml", b"<svg"),
                               ("/favicon.ico", "image/x-icon", b"\x00\x00\x01\x00"),

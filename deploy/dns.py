@@ -8,7 +8,7 @@
 every record at once, so each change reads them all, changes one and sends all back with the
 domain's EmailType: FWD is Namecheap's mail forwarding, whose MX and SPF it publishes itself, in no
 record read here, so a write keeps them. NAMECHEAP_API_USER and NAMECHEAP_API_KEY from the agents' keys. Lit's
-deploy/dns.py, ported; its mail from prevuai's (3298c34); add and remove from owners' bin/dns."""
+deploy/dns.py, ported; its mail from prevuai's (3298c34); add and remove from the dev box's bin/dns."""
 import os
 import sys
 import urllib.parse

@@ -237,7 +237,7 @@ create table if not exists deposits (   -- each Deposited log of Vouch.sol read:
     primary key (contract, block, log)
 );
 create table if not exists trades (     -- each Bought and Sold log of Vouch.sol read: VOUCH bought
-    contract text not null,             -- from it for USDC or sold back to it (prime's page)
+    contract text not null,             -- from it for USDC or sold back to it (a dashboard's)
     block integer not null,
     log integer not null,
     bought integer not null,            -- 1 a buy, 0 a sale
@@ -416,7 +416,7 @@ ADDED = (("used", "asset text"), ("used", "amount text not null default '0'"),
 
 
 def init(path: Path):
-    """The schema, and SQLite's write-ahead log, so a reader (the CHECK, prime's page, a backup)
+    """The schema, and SQLite's write-ahead log, so a reader (a check, a dashboard, a backup)
     never blocks the relay's writes nor they it; the mode is kept in the file. A store from before
     is brought up to date: each column it lacks added (ADDED, store.upgrade), each table it lacks
     made, and what that table holds made of what it kept (each step below)."""

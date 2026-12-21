@@ -65,8 +65,7 @@ def headers():
             "x-content-type-options": "nosniff", "cache-control": "public, max-age=300"}
 
 
-# Vouch's logo (prime 12-16 05:48: "add the vouch logo as the site icon"), the intent owner's of
-# 12-16 for his site: the SVG whole, the classic favicon.ico (16, 32, 48) and iOS's 180 px home
+# Vouch's logo as the site's icon: the SVG whole, the classic favicon.ico (16, 32, 48) and iOS's 180 px home
 # screen icon square, iOS rounding its corners, each rendered from it; each page links all three.
 ICON_FILES = {f"/{name}": ((Path(__file__).parent / "icons" / name).read_bytes(), media)
               for name, media in (("icon.svg", "image/svg+xml"), ("favicon.ico", "image/x-icon"),
@@ -409,7 +408,7 @@ def under(c, at):
 
 
 def read_need(c, need):
-    """What a need's page shows (prime 12-06: "This is your best choice now"), None where no
+    """What a need's page shows, None where no
     review in view names it: each thing its reviews are on (under), best first by the rating its
     weighed reviews expect (kb.expected over each key's newest, each weighed by weight.rank: an
     unweighed key's has no say), then by the plain mean rating of each key's newest, then by its reviewers, then

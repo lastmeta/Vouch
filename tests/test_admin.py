@@ -305,7 +305,7 @@ def services(tmp_path, contract=""):
 
 
 def test_a_read_left_open_never_blocks_the_relays_writes(tmp_path):
-    """The store keeps SQLite's write-ahead log: a reader mid-statement (prime's page held one
+    """The store keeps SQLite's write-ahead log: a reader mid-statement (a dashboard held one
     across its calls to the relay, which then could not write and failed) and a writer go on
     together, the reader seeing the store as it began."""
     path = tmp_path / "events.db"

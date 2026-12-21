@@ -14,7 +14,7 @@ after every ship, HTTPS by Caddy.
 
 `explain.<domain>`, where the people page was first, sends each path to the root, where a browser gets it.
 `/xrpc/*` and `/.well-known/atproto-did` go to `pds`, Bluesky's PDS, the home of Vouch's own
-account there, `@<domain>` (the vouch owner's).
+account there, `@<domain>`.
 
 `caddy` (80, 443), the box's front for every app (The front), proxies to `web` (the relay,
 `python -m vouch.server`, uid 1000) as `vouch-web` on the box's network `front`, where the front's
@@ -33,8 +33,7 @@ owner (its tree, Live). `box.sh` reaches the box `known_hosts` pins.
 ## The front
 
 Vouch's Caddy is the box's one front, container `front`, 80 and 443 its, at `172.16.80.2` on the
-network `front`; setup.sh makes the network and `/root/sites`. Why each rule:
-`/code/owners/owners/tree/hetzner.md`, "The front". Another app joins it so:
+network `front`; setup.sh makes the network and `/root/sites`. Another app joins it so:
 
 - its compose takes `front` as external and puts on it, by the alias `<app>-<service>`, each
   service the front proxies to, which its site names so: a service's name alone answers for every
@@ -45,12 +44,11 @@ network `front`; setup.sh makes the network and `/root/sites`. Why each rule:
   `docker exec front caddy reload --config /etc/caddy/Caddyfile`; failing, the file it replaced
   goes back, since a bad one stops the front at its next start, every site with it.
 - the Caddyfile's global options, the timeouts, hold for its site too: one that needs more
-  proposes it to the vouch owner.
+  proposes it to Vouch's maintainers.
 - its setup on the box makes only its folder `/root/<app>/` and its secrets. The box's own, Docker,
   swap, ufw's OpenSSH, 80 and 443, updates and reboots (Ubuntu's, which setup.sh leaves as they
   are: security updates each day, no reboot), is setup.sh's alone, since one app's setting there is
-  every app's: a box-wide need is proposed to the vouch owner. Why:
-  `/code/owners/owners/tree/hetzner.md`, "The box's own".
+  every app's: a box-wide need is proposed to Vouch's maintainers.
 
 ## On this box first
 
@@ -88,8 +86,8 @@ on ssh's stdin (setup.sh's header), and point the domain's records at it (DNS, b
 The relay starts from the dev box's events, which Vouch's key signs: ship, then put the newest
 backup on it as Backups says for a box lost.
 
-The console is Hetzner's (its API's `request_console`, VNC over a WebSocket): the vouch owner's
-`scripts/hetzner-console` logs in there by a root password the API sets for it, reads the key's
+The console is Hetzner's (its API's `request_console`, VNC over a WebSocket): a script logs in
+there by a root password the API sets for it, reads the key's
 fingerprint (`ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`) and locks the password again.
 
 ## Ship

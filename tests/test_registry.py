@@ -94,7 +94,7 @@ def test_each_topic_named_says_the_asks_words_it_lacks_so_a_miss_reads_as_one(re
     """The live miss of 12-13: its common words (ai, home, look, like) name four topics, none
     holding previews or renovation. As Google's results say "Missing:", each card and its line
     in the answer say the ask's words, as asked, that its topic lacks, so no find is dropped
-    and a miss reads as one (prime 12-12 16:14: "It's a registry first and foremost")."""
+    and a miss reads as one."""
     found = kb.match(registry, "AI that previews what a home renovation will look like")
     assert [t["topic"] for t in found] == ["lit-coaching", "elevenlabs-api", "imf-portwatch",
                                            "tk-homes"]

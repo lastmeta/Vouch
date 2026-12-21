@@ -6,8 +6,8 @@
 # answers /xrpc/_health, web runs the tag's image
 # (when one is given), its disk is under 80% full, and Vouch's own health check in web
 # (vouch.admin check) is quiet, each call named vouch/check-live, as Vouch's own clients name
-# themselves (vouch/counted.py, OURS). A line each, ✓ or ✗; -q, only the ✗ lines (the vouch owner's
-# daily CHECK). Exit 1 on any ✗.
+# themselves (vouch/counted.py, OURS). A line each, ✓ or ✗; -q, only the ✗ lines (a daily
+# check's). Exit 1 on any ✗.
 # Another stack than the box's, as one on the dev box's Docker: BOX, the command that runs a line
 # in the folder holding its vouch/ (./box.sh, the box's /root, when unset); AT, the address its
 # names are reached at, on their own ports (DNS's when unset); CA, the certificate authority its

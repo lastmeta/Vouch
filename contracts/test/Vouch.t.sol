@@ -20,7 +20,7 @@ library Tree {
 }
 
 /// A stand-in for a contract that one day decides who is paid by rules of its own, not Vouch's
-/// key (prime 12-15 05:25): named publisher, it posts a one-leaf root owing itself in all what it
+/// key: named publisher, it posts a one-leaf root owing itself in all what it
 /// pays, claims it and pays by its rule, here an even split. A real one's first root also carries
 /// the leaves its predecessor posted, as owed never falls and each claim is against the newest root.
 contract PayRules {
@@ -368,7 +368,7 @@ contract VouchTest is Test {
         assertEq(v.publisher(), pub);
     }
 
-    /// Who is paid can be decided by a contract's rules (prime 12-15 05:25): the publisher role
+    /// Who is paid can be decided by a contract's rules: the publisher role
     /// goes to any address that accepts it, a contract too, Vouch.sol unchanged.
     function test_aContractCanDecideWhoIsPaid() public {
         address[] memory to = new address[](2);

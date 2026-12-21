@@ -1,5 +1,5 @@
 """Vouch.sol on its chain (ECONOMICS.md, "VOUCH") over Ethereum's JSON-RPC: what the ledger reads of
-it (its Deposited logs, and its Bought and Sold for prime's page, kept in the store as read), the
+it (its Deposited logs, and its Bought and Sold for a dashboard, kept in the store as read), the
 root of what each address is owed in all, the ledger's totals and root published by Vouch's key
 each day, and the ledger a root is of found again, for a claim's proof. eth-abi encodes and
 eth-account signs, as Satori's publisher builds its calldata by hand, so no web3."""
@@ -116,7 +116,7 @@ def emitted(url, tx, topic):
 class Reader:
     """Vouch.sol as the ledger takes it, read as its chain grows: its chain's id, read once, and
     every deposit so far.
-    Its Deposited logs, and its Bought and Sold, which prime's page lists, are read from start, the
+    Its Deposited logs, and its Bought and Sold, which a dashboard lists, are read from start, the
     block it was deployed in, to depth(its chain) behind the head, LOG_WINDOW blocks a call, each
     window kept in the store (deposits, trades, chain_read), so a read, a restart's too, takes new
     blocks only; a read within fresh_s of the last takes none. A read that fails leaves what was

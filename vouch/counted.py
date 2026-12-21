@@ -6,7 +6,7 @@ import json
 from urllib.parse import urlsplit
 
 OURS = "vouch/"  # how Vouch's own clients name themselves, vouch/<what> (cli.AGENT,
-# deploy/check-live.sh, the vouch owner's scripts), so a client not ours is any other; a call from
+# deploy/check-live.sh, the operator's scripts), so a client not ours is any other; a call from
 # our own address (Relay.ours) counts as vouch/ours <the client it names>
 LONG = 200  # characters of a client's name kept
 SHORT = 64  # of an MCP method or tool's name, and of the host a reader came from

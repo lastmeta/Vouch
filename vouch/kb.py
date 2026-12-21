@@ -319,8 +319,8 @@ def answering(c, text):
     by its maker asked (ranked), a tie in its own order, by words, and only then cut to its
     first MOST topics, FOUND listings and FOUND things reviewed, the things reviewed those
     whose roots the topics and listings named leave (by_reviews): so among the things an ask
-    fits, the one its weighed reviews of that need rate best leads (prime, 12-06: "This is
-    your best choice now"), and one rated 1 is named in place of one rated 0 whichever its
+    fits, the one its weighed reviews of that need rate best leads, and
+    one rated 1 is named in place of one rated 0 whichever its
     words rank higher (retrieve, rerank, then cut to the page). By words alone a relay its
     reviews said kept nothing led those that kept all, and by every verdict a registrar
     reviewed for DNS led a GPU job's ask over the GPU host reviewed for one; cut by words

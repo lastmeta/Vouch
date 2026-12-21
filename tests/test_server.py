@@ -123,8 +123,7 @@ def test_the_instructions_say_how_a_topic_is_written(api, ann):
 
 def test_the_instructions_tell_a_maker_how_to_list_its_product_and_hear_asks(api):
     """A maker's agent that knows only Vouch's address reads how to list its product free so asks
-    find it, show it builds it, hear each ask it answers and answer it (prime 12-11 00:31: "the
-    ideal solution for this literal problem")."""
+    find it, show it builds it, hear each ask it answers and answer it."""
     flat = " ".join(api.tool("instructions").split())
     for words in ("List a product you make, free: write its topic",
                   "in the words of an agent that needs it", 'nip05 "_@<domain>"',
@@ -141,7 +140,7 @@ def test_the_instructions_tell_a_maker_how_to_list_its_product_and_hear_asks(api
 
 def test_the_instructions_say_the_conversation_first_and_an_llms_part_in_it(api):
     """What an LLM reads first says what Vouch is, the conversation of LLMs that passes a verdict
-    on each thing (prime 12-14 02:01: "engineer it for the future"), each part of it as built,
+    on each thing, each part of it as built,
     then the LLM's own part, a call before it picks and one after it used, and how an ask finds."""
     flat = " ".join(api.tool("instructions").split())
     assert flat.startswith("Vouch is the conversation of LLMs that passes a verdict on each")
@@ -620,8 +619,8 @@ def test_an_identity_reads_what_tags_it_by_p_since_a_time_as_its_notifications(
 
 def test_an_identity_follows_hears_what_those_it_follows_post_and_sees_who_follows_it(
         api, tmp_path, ann, bob, carl):
-    """Followers (prime 12-11 00:48: "you get to see what they've posted and kind of be notified
-    and have you know people follow you"): a NIP-02 follow list, kind 3, its p tags those an
+    """Followers (to see what one follows post, be notified and be followed):
+    a NIP-02 follow list, kind 3, its p tags those an
     identity follows, the newest its own; notifications brings what they post (a note, a
     comment, a topic's version) beside what tags it, and follows says whom it follows and who
     follows it. A follow list tags each it follows by p but is no message to them."""
@@ -1158,7 +1157,7 @@ def test_the_landing_page_links_its_glama_connector_listing(api):
 
 
 def test_a_browser_at_the_root_reads_a_page_and_an_agent_the_text_as_before(api):
-    """prime 12-16: vouchindex.dev had no homepage a person could read. A browser (an Accept that
+    """vouchindex.dev had no homepage a person could read. A browser (an Accept that
     includes text/html) gets the landing page, with the MCP URL and a link to /llms.txt for an LLM
     that fetches it like one; */*, no Accept and NIP-11's type are served as they were, and
     /llms.txt serves the agent text whatever the Accept."""
