@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """Vouch's DNS on Namecheap (RUNBOOK.md, "DNS"), from this machine, whose address Namecheap lets in:
-    deploy/dns.py                             every record, and where the domain's mail goes
-    deploy/dns.py add <type> <name> <address>
-    deploy/dns.py remove <type> <name>
-    deploy/dns.py mail <address>              every address on the domain forwarded there
-A record is its type and name, as @ holds the box's A and the MCP registry's TXT. setHosts replaces
+    deploy/dns.py                               every record, and where the domain's mail goes
+    deploy/dns.py add <type> <name> <address>   a record more, refused when the same one is there
+    deploy/dns.py remove <type> <name> [part]   the one record matching, refused when not one does
+    deploy/dns.py mail <address>                every address on the domain forwarded there
+@ holds the box's A, and a TXT each for the MCP registry and Google's Search Console. setHosts replaces
 every record at once, so each change reads them all, changes one and sends all back with the
 domain's EmailType: FWD is Namecheap's mail forwarding, whose MX and SPF it publishes itself, in no
 record read here, so a write keeps them. NAMECHEAP_API_USER and NAMECHEAP_API_KEY from the agents' keys. Lit's
-deploy/dns.py, ported; its mail from prevuai's (3298c34)."""
+deploy/dns.py, ported; its mail from prevuai's (3298c34); add and remove from owners' bin/dns."""
 import os
 import sys
 import urllib.parse
@@ -37,15 +37,16 @@ got = call("getHosts").find(f".//{NS}DomainDNSGetHostsResult")
 hosts = [h.attrib for h in got.findall(NS + "host")]
 args = sys.argv[1:]
 email = got.get("EmailType")
-held = [h for h in hosts if [h["Type"], h["Name"]] == args[1:3]]
 if args[:1] == ["add"] and len(args) == 4:
-    if held:
-        sys.exit(f"{args[1]} {args[2]} has a record already")
+    if any([h["Type"], h["Name"], h["Address"]] == args[1:4] for h in hosts):
+        sys.exit(f"{' '.join(args[1:4])} is there already")
     hosts.append({"Type": args[1], "Name": args[2], "Address": args[3], "TTL": "300"})
-elif args[:1] == ["remove"] and len(args) == 3:
-    if not held:
-        sys.exit(f"{args[1]} {args[2]} has no record")
-    hosts = [h for h in hosts if h not in held]
+elif args[:1] == ["remove"] and len(args) in (3, 4):
+    gone = [h for h in hosts if [h["Type"], h["Name"]] == args[1:3]
+            and (len(args) == 3 or args[3] in h["Address"])]
+    if len(gone) != 1:
+        sys.exit(f"{len(gone)} records match, not one")
+    hosts.remove(gone[0])
 elif args[:1] == ["mail"] and len(args) == 2:
     hosts, email = [h for h in hosts if h["Type"] != "MX"], "FWD"
 elif args:
