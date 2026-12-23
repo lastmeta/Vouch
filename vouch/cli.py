@@ -120,9 +120,36 @@ def relay(at=None):
         raise Down(f"Vouch's relay does not answer at {where}: {e}")
 
 
+def refused(event):
+    """Why the signer's own list keeps event from being sent, None when it does not: what an
+    identity must never publish, said before the relay keeps it for good. The list is the file
+    VOUCH_REFUSE names ("" for none), else ~/.config/vouch/refuse where there is one: a line a
+    regex, read without case, then after a tab the one topic that may say it; # opens a comment.
+    Matched on the content, title and summary, their white space one space; a profile (kind 0)
+    names itself and is not matched."""
+    named = os.environ.get("VOUCH_REFUSE")
+    path = Path(named) if named else Path.home() / ".config/vouch/refuse"
+    if event["kind"] == 0 or named == "" or not (named or path.exists()):
+        return None
+    if not path.exists():
+        return f"VOUCH_REFUSE names {named}, which is not there"
+    topic = nostr.tag(event, "d") if event["kind"] == store.WIKI else next(
+        (t[1].split(":", 2)[-1] for t in event["tags"] if t[0] == "A" and len(t) > 1), None)
+    said = [t[1] for t in event["tags"] if t[0] in ("title", "summary") and len(t) > 1]
+    text = " ".join(" ".join([*said, event["content"]]).split())
+    for line in path.read_text().splitlines():
+        pattern, _, allowed = line.partition("\t")
+        if not pattern.strip() or pattern.startswith("#") or (allowed and allowed == topic):
+            continue
+        if found := re.search(pattern, text, re.IGNORECASE):
+            return f"refused by {path}: it says {found[0]!r}"
+
+
 @waited
 def publish(event):
     """An event sent to the relay (NIP-01's EVENT), its OK's message once it is kept."""
+    if why := refused(event):
+        raise Error(why)
     with relay() as ws:
         ws.send(json.dumps(["EVENT", event], ensure_ascii=False))
         while True:

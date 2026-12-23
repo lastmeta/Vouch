@@ -196,6 +196,22 @@ def test_a_reply_to_a_topic_is_refused_and_errors_say_why(run):
     assert run("show", "no-such-topic") == (1, "no topic 'no-such-topic' yet")
 
 
+def test_what_the_signers_own_list_refuses_is_never_sent(run, tmp_path, monkeypatch):
+    listed = tmp_path / "refuse"
+    listed.write_text("# the signer's own\n\\bnamaste\\b\n\\binklets\tinklets\n")
+    monkeypatch.setenv("VOUCH_REFUSE", str(listed))
+    code, why = run("--as", "ann", "topic", "write", "x", "--summary", "read by the Namaste\npool",
+                    "--text", "y")
+    assert (code, why) == (1, f"refused by {listed}: it says 'Namaste'")
+    assert run("show", "x") == (1, "no topic 'x' yet")
+    code, why = run("--as", "ann", "topic", "write", "x", "--text", "as Inklets reads it")
+    assert (code, why) == (1, f"refused by {listed}: it says 'Inklets'")
+    assert run("--as", "ann", "topic", "write", "inklets", "--text", "Inklets sells cards.")[0] == 0
+    assert run("--as", "ann", "comment", "inklets", "I bought from Inklets.")[0] == 0
+    monkeypatch.setenv("VOUCH_REFUSE", str(tmp_path / "gone"))  # a list named and not there
+    assert run("--as", "ann", "topic", "write", "x", "--text", "y")[0] == 1
+
+
 def test_a_topics_author_takes_its_versions_out_and_a_name_none_shows_leaves_search_and_lists(
         run, vouch):
     """topic delete NAME: a deletion request by the topic's address (NIP-09, a and k), which

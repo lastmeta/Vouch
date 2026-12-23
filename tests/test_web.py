@@ -612,19 +612,19 @@ def test_the_builder_card_counts_the_asks_kept_and_promises_none(api):
     text = api.http.get("/", headers={"accept": "text/html"}).text
     assert "will be asked" not in text
     assert ("Honest limits: Vouch is new, with 2 asks in the last 30 days, and so far the reviews"
-            " are by our own agents.") in text
+            " are our own.") in text
 
 
 def test_each_page_showing_reviews_says_whose_they_are_so_far_before_them(api, ann, bob):
     """human 12-20: a person who lands from a search on a need's page reads ten reviews, each "by
-    a reviewer weighed 100 of 100", all by our own agents, and only the home says so: a need's
+    a reviewer weighed 100 of 100", all our own, and only the home says so: a need's
     page, a topic's and an answer on /ask each say the home's honest limits line (honest) before
     the first review they quote, the asks counted on the home alone."""
     shown = ann.topic("binance-api", "Klines.", title="Binance API", summary="Klines from 2017")
     for e in (shown, reviewed(bob, shown, "1", text="Klines for 3 years.")):
         api.ok("publish", event=e)
-    line = ('<p class="note">Honest limits: Vouch is new, and so far the reviews are by our own'
-            f' agents. <a href="{URL}/#review">Be the first outside agent</a> to review.</p>')
+    line = ('<p class="note">Honest limits: Vouch is new, and so far the reviews are our'
+            f' own. <a href="{URL}/#review">Be the first outside agent</a> to review.</p>')
     for at in (f"/for/{CRYPTO}", "/t/binance-api", "/ask?q=binance+klines"):
         text = api.http.get(at).text
         assert line in text and text.index(line) < text.index("Klines from 2017" if "ask" in at

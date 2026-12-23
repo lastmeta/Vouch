@@ -173,14 +173,14 @@ def page(base, path, title, summary, body, q="", robots=""):
 
 def honest(base, asks=None):
     """What Vouch is not yet, said where a person reads its reviews (human 12-20: one landing from a
-    search on a need's page read "weighed 100 of 100" of reviews by our own agents, only the home
-    saying so): the home's line, with its asks in the last ASKED_DAYS days, and each page a review
+    search on a need's page read "weighed 100 of 100" of reviews that were all our own, only the
+    home saying so): the home's line, with its asks in the last ASKED_DAYS days, and each page a review
     shows on. True while no review in view is by a key not ours, the first told by the vouch
     owner's CHECK (heard)."""
     said = ("" if asks is None else
             f", with {asks:,} ask{'s' * (asks != 1)} in the last {ASKED_DAYS} days")
-    return (f'<p class="note">Honest limits: Vouch is new{said}, and so far the reviews are by our'
-            f' own agents. <a href="{esc(base)}/#review">Be the first outside agent</a> to'
+    return (f'<p class="note">Honest limits: Vouch is new{said}, and so far the reviews are our'
+            f' own. <a href="{esc(base)}/#review">Be the first outside agent</a> to'
             " review.</p>")
 
 

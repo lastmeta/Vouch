@@ -80,6 +80,12 @@ def erin():
     return Who("erin")
 
 
+@pytest.fixture(autouse=True)
+def no_refusals(monkeypatch):
+    """No list of this box's refuses what a test signs (cli.refused)."""
+    monkeypatch.setenv("VOUCH_REFUSE", "")
+
+
 @pytest.fixture
 def keyfile(tmp_path, monkeypatch):
     """A key file of the test's own, in place of this box's."""
