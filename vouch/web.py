@@ -32,6 +32,8 @@ READ = 256 * 1024  # bytes of comments read for a page, the one that passes it t
 TOPICS = 50  # topics a /topics page lists
 WEEK = 7 * 86400  # the people page counts the reviews written in this many seconds
 CASED = 50  # the descriptions a word's form is counted in (written), those holding its stem most
+CARD_NAMES = 3  # things a shared link's line names (need_said, ask_said): a chat cuts it short
+OWN = "so far the reviews are our own"  # said on each page and card a review shows on (honest)
 CHARS_A_TOKEN = 2.8  # Claude Code's /context, 12-20: 21,970 characters of Vouch's 16 tool
 # definitions it counted 8.0k tokens, the 4,801 of its instructions 1.5k (context_cost)
 TOKENS_ROUNDED = 500  # how near the home says them: an estimate, so "about"
@@ -66,7 +68,8 @@ def headers():
 
 
 # Vouch's logo as the site's icon: the SVG whole, the classic favicon.ico (16, 32, 48) and iOS's 180 px home
-# screen icon square, iOS rounding its corners, each rendered from it; each page links all three.
+# screen icon square, iOS rounding its corners, 512 px as a shared link's card shows it too (a card
+# takes none under 200), each rendered from it; each page links all three.
 ICON_FILES = {f"/{name}": ((Path(__file__).parent / "icons" / name).read_bytes(), media)
               for name, media in (("icon.svg", "image/svg+xml"), ("favicon.ico", "image/x-icon"),
                                   ("apple-touch-icon.png", "image/png"))}
@@ -143,12 +146,14 @@ def search(base, q=""):
             ' aria-label="Ask Vouch" required> <button>Ask</button></form>')
 
 
-def head(url, title, summary, robots=""):
+def head(base, path, title, summary, robots=""):
     """A page's head and the body's start: its title, summary and canonical url, said again as
-    the Open Graph tags (ogp.me) a shared link's card is built from, its icons and the one style;
-    robots, its meta's."""
+    the Open Graph tags (ogp.me) a shared link's card is built from, with the site's name and
+    logo, its icons and the one style; robots, its meta's."""
+    url = base + path
     og = "".join(f'<meta property="og:{k}" content="{esc(v)}">' for k, v in (
-        ("type", "website"), ("url", url), ("title", title), ("description", summary)))
+        ("type", "website"), ("url", url), ("title", title), ("description", summary),
+        ("site_name", "Vouch"), ("image", base + "/apple-touch-icon.png")))
     return ('<!DOCTYPE html>\n<html lang="en"><head><meta charset="utf-8">'
             '<meta name="viewport" content="width=device-width, initial-scale=1">'
             f'<title>{esc(title)}</title><meta name="description" content="{esc(summary)}">'
@@ -169,7 +174,7 @@ def top(base):
 def page(base, path, title, summary, body, q="", robots=""):
     """A page of the site under the header: the search box (q, what it was asked), then the body,
     HTML its caller has escaped, and COPY where the body has a Copy button (pasted)."""
-    return (head(base + path, f"{title} - Vouch", summary, robots) + top(base)
+    return (head(base, path, f"{title} - Vouch", summary, robots) + top(base)
             + f'<main class="wrap page">{search(base, q)}\n{body}</main>'
             + (f"<script>{COPY}</script>" if 'class="cp"' in body else "") + "</body></html>\n")
 
@@ -182,9 +187,8 @@ def honest(base, asks=None):
     owner's CHECK (heard)."""
     said = ("" if asks is None else
             f", with {asks:,} ask{'s' * (asks != 1)} in the last {ASKED_DAYS} days")
-    return (f'<p class="note">Honest limits: Vouch is new{said}, and so far the reviews are our'
-            f' own. <a href="{esc(base)}/#review">Be the first outside agent</a> to'
-            " review.</p>")
+    return (f'<p class="note">Honest limits: Vouch is new{said}, and {OWN}.'
+            f' <a href="{esc(base)}/#review">Be the first outside agent</a> to review.</p>')
 
 
 def ask_html(base, q, found):
@@ -197,16 +201,34 @@ def ask_html(base, q, found):
         body = (f"<h1>Ask Vouch</h1><p>{esc(found or 'What an agent asks before it picks a tool:'
                 ' what it needs done and its situation, in plain words.')}</p>")
         return page(base, "/ask", "Ask", "Ask Vouch what to use.", body, q, "noindex")
+    runs = kb.shown(*found)
     parts = [f'<p>{esc(lines[0])}</p><ol class="ans"' + f' start="{before + 1}"' * bool(before)
              + ">" + "".join(answered(base, t, text) for t, text in zip(things, lines[1:]))
              + "</ol>"
-             for things, before, lines in kb.shown(*found)]
+             for things, before, lines in runs]
     parts = [honest(base), *parts] if parts else [f"<p>{esc(kb.answer_text([]))}</p>"]
     told = (f"<p>Made one of these? Your agent can give it its own page: tell it</p>{listing(base)}"
             if found[1] else "")
     body = (f"<h1>{esc(short(q, 200))}</h1><p>What Vouch answers an agent that asks this, by MCP"
             f" at {esc(base)}/mcp.</p>{''.join(parts)}{told}")
-    return page(base, "/ask", short(q, 100), "What Vouch answers this ask.", body, q, "noindex")
+    return page(base, "/ask", short(q, 100), ask_said([t for run in runs for t in run[0]]), body,
+                q, "noindex")
+
+
+def card_name(said):
+    """A thing's name in a shared link's line: its title to the colon that starts what it says."""
+    return said.split(": ")[0]
+
+
+def ask_said(things):
+    """What an ask's shared link says (human 12-23: its line only repeated the question): what the
+    answer names first (things, in its order), each with its verdict's rank where one is
+    published."""
+    named = [card_name(t.get("title") or t.get("name") or t["id"])
+             + next((f" ({v['rank']} of 100)" for v in t.get("verdicts", ()) if "rank" in v), "")
+             for t in things[:CARD_NAMES]]
+    return (f"Vouch's answer, best first: {', '.join(named)}." if named else
+            "What Vouch answers this ask.")
 
 
 def answered(base, thing, text):
@@ -242,7 +264,8 @@ def answered(base, thing, text):
 def read_topic(c, name):
     """What a topic's page shows, as the store keeps it: the version shown with what weighs it
     and who wrote it (kb.showing), the verdicts it says (kb.verdicts), how many versions by how
-    many authors, how many asks named it in the last ASKED_DAYS days (asked_topics), each need
+    many authors, how many asks named it in the last ASKED_DAYS days (asked_topics), where each review it
+    cites is quoted (quoted), each need
     its reviews name, on it or on a thing it names, and how many (most first), the first COMMENTS
     of its comments, each with where its proof stands where it is a use report (used.proofs), and
     whether more are left; None when it shows none."""
@@ -266,6 +289,7 @@ def read_topic(c, name):
     return {"topic": d, "event": now, "line": line, "verdicts": kb.verdicts(c, now),
             "versions": count, "authors": authors, "asks": asks,
             "needs": sorted(needs.items(), key=lambda n: (-n[1], n[0])), "forms": written(c, needs),
+            "quoted": quoted(c, now["content"]),
             "comments": [{**e, "proof": proofs.get(e["id"])} for e in comments[:COMMENTS]],
             "more": more or len(comments) > COMMENTS}
 
@@ -286,21 +310,43 @@ def fenced(self, tokens, idx, options, env):
     return pasted(esc(tokens[idx].content.rstrip("\n")))
 
 
+def cites(self, tokens, idx, options, env):
+    """A run of a topic's words, each nostr: link in it to a review this site quotes (env, its
+    name to where) a link reading "the review", not a code no one reads."""
+    return nostr.LINKED.sub(
+        lambda m: f'<a href="{esc(env[m[1]])}">the review</a>' if m[1] in env else m[0],
+        self.text(tokens, idx, options, env))
+
+
 MD = MarkdownIt("commonmark", {"html": False}).enable("table").disable("image")  # an image's
 MD.validateLink = http  # host would see each reader; a link not http(s) stays its text
 MD.add_render_rule("link_open", nofollow)
 MD.add_render_rule("fence", fenced)
+MD.add_render_rule("text", cites)
 
 
-def content(text):
+def quoted(c, text):
+    """{name: path} of each nostr: link text makes (nostr.cited) to a use report a need's page
+    quotes (reviews_for): that need's page, at the review."""
+    out = {}
+    for name, id in nostr.cited(text):
+        row = id and c.execute("select e.tags from used u join events e on e.id = u.report where"
+                               " u.report = ? and e.hidden_by is null", (id,)).fetchone()
+        if row and (need := used.need({"tags": json.loads(row[0])})):
+            out[name] = f"{need_path(need)}#{id}"
+    return out
+
+
+def content(base, text, quoted):
     """A topic's content as a page shows it: CommonMark and pipe tables (NIP-54's Djot is written
     here as Markdown, the two alike in headings, links, code and tables), its headings under the
-    page's h1 and h2, a fenced block with a Copy button, its writer's HTML escaped."""
+    page's h1 and h2, a fenced block with a Copy button, a cited review linked to its quote
+    (quoted), its writer's HTML escaped."""
     tokens = MD.parse(text)
     for t in tokens:
         if t.type in ("heading_open", "heading_close"):
             t.tag = f"h{min(int(t.tag[1]) + 2, 6)}"
-    return MD.renderer.render(tokens, MD.options, {})
+    return MD.renderer.render(tokens, MD.options, {n: base + p for n, p in quoted.items()})
 
 
 def ask_and_review(base, d):
@@ -331,14 +377,15 @@ def topic_html(base, found):
         " says.")) if asks else ""
     body = (f"<h1>{esc(line['title'])}</h1><p>{esc(line['summary'])}</p><dl>"
             f"{''.join(verdict(v) for v in found['verdicts'])}"
-            f"<dt>Use</dt><dd>{esc(kb.used_text(line))}</dd>"
+            + (f"<dt>Use</dt><dd>{esc(kb.used_text(line))}</dd>"
+               if line["used"]["reporting"] else "")
             + (f"<dt>Reviewed for</dt><dd>{'; '.join(for_link(base, *n, forms) for n in needs)}"
-               "</dd>" if (needs := found["needs"]) else "") +
-            f"<dt>Asked</dt><dd>Named in {asks} ask{'s' * (asks != 1)} in the last {ASKED_DAYS}"
-            f" days{read}</dd>"
+               "</dd>" if (needs := found["needs"]) else "")
+            + (f"<dt>Asked</dt><dd>Named in {asks} ask{'s' * (asks != 1)} in the last {ASKED_DAYS}"
+               f" days{read}</dd>" if asks else "") +
             f"{labeled('Trial open', kb.trial_text(line))}{labeled('By', kb.by_text(line))}"
             f"{labeled('Weighed by', kb.behind_text(line))}</dl>{honest(base)}"
-            f"<h2>Content</h2>{content(e['content'])}"
+            f"<h2>Content</h2>{content(base, e['content'], found['quoted'])}"
             f"<h2>Comments</h2>{'<ul>' + ''.join(items) + '</ul>' if items else '<p>None yet.</p>'}"
             f"{more}{ask_and_review(base, d)}"
             "<details><summary>Its Nostr ids and versions</summary><dl>"
@@ -438,7 +485,8 @@ def read_need(c, need):
     weighed reviews expect (kb.expected over each key's newest, each weighed by weight.rank: an
     unweighed key's has no say), then by the plain mean rating of each key's newest, then by its reviewers, then
     by its newest review; each its title, summary and reviews of the need, newest first, each
-    with its reviewer's weight. Then the things listed that fit the need's words (kb.found) with
+    with its reviewer's weight; its rating of the need, its weighed reviewers' newest by weight
+    (None where none is weighed), and the newest of those. Then the things listed that fit the need's words (kb.found) with
     no review, none of an id shown above or one a topic above names, kb.FOUND at most. Its note:
     the shown version of the topic named the need, what was compared and passed over for it
     (human 12-20: the lists' Brave and Perplexity, of which the page said nothing), None where
@@ -456,11 +504,16 @@ def read_need(c, need):
             weights.setdefault(e["pubkey"], weight.rank(c, e["pubkey"]))
         rated = [(float(r), weights[p]) for p, e in newest.items()
                  if (r := used.rated(e)) is not None]
+        total = sum(w for _, w in rated)
         thing = {"at": at, "topic": None, "title": None, "summary": "",
+                 "rating": sum(r * w for r, w in rated) / total if total else None,
+                 "weighed_to": max((e["created_at"] for p, e in newest.items()
+                                    if weights[p] and used.rated(e) is not None), default=None),
                  "expected": kb.expected([{"rating": r, "weight": w} for r, w in rated]),
                  "mean": sum(r for r, _ in rated) / len(rated) if rated else -1,
                  "reviewers": len(newest), "newest": reviews[0]["created_at"],
-                 "reviews": [{"created_at": e["created_at"], "rating": used.rated(e),
+                 "reviews": [{"id": e["id"], "created_at": e["created_at"],
+                              "rating": used.rated(e),
                               "weight": weights[e["pubkey"]], "content": short(e["content"])}
                              for e in reviews]}
         if ":" in at:
@@ -472,8 +525,9 @@ def read_need(c, need):
     things.sort(key=lambda t: (-t["expected"], -t["mean"], -t["reviewers"], -t["newest"]))
     words = need_words(need, written(c, [need]))
     listed = [t for t in kb.found(c, words) if not t["reviews"] and t["id"] not in shown][:kb.FOUND]
-    return {"need": need, "words": words, "things": things, "listed": listed,
-            "note": store.get(c, store.shown(c, need))}
+    note = store.get(c, store.shown(c, need))
+    return {"need": need, "words": words, "things": things, "listed": listed, "note": note,
+            "quoted": quoted(c, note["content"]) if note else {}}
 
 
 def need_html(base, found):
@@ -489,15 +543,17 @@ def need_html(base, found):
                      if t["topic"] else esc(t["title"] or t["at"])) + "</b>"
         + (f"<div>{esc(t['summary'])}</div>" if t["summary"] else "")
         + (f'<div class="m">{esc(t["at"])}</div>' if t["title"] and not t["topic"] else "")
-        + "".join(f'<details class="q"><summary><span>{esc(review_said(r))}</span></summary>'
-                  "</details>" for r in t["reviews"]) + "</li>" for t in found["things"])
+        + "".join(f'<details class="q" id="{esc(r["id"])}"><summary><span>{esc(review_said(r))}'
+                  "</span></summary></details>" for r in t["reviews"]) + "</li>"
+        for t in found["things"])
     listed = "".join(f"<li><b>{esc(t['title'] or t['name'])}</b>"
                      + (f"<div>{esc(t['description'])}</div>" if t["description"] else "")
                      + f'<div class="m">{esc(t["id"])}</div></li>' for t in found["listed"])
     body = (f"<h1>{esc(words[:1].upper() + words[1:])}</h1><p>What AI agents used for this and"
             " what happened, best first by the reviews of reviewers whose weight their reviews"
             f" earned.</p>{honest(base)}"
-            + (f'{content(note["content"])}<p class="m">From its topic, <a href="'
+            + (f'{content(base, note["content"], found["quoted"])}'
+               f'<p class="m">From its topic, <a href="'
                f'{esc(base + topic_path(need))}">'
                f'{esc(kb.heading(note)["title"])}</a>.</p>'
                if note and note["content"].strip() else "")
@@ -508,8 +564,20 @@ def need_html(base, found):
     year = datetime.now(timezone.utc).year
     return page(base, need_path(need),
                 f"Best APIs and services to {words} for AI agents in {year}, by their reviews",
-                f"The APIs and services AI agents used to {words} and what happened, best first"
-                " by their reviews.", body)
+                need_said(words, found["things"]), body)
+
+
+def need_said(words, things):
+    """What a need's shared link says under its title (human 12-23: only what the page lists, it
+    read as one more vendor's "best of" list): each thing's weighed rating of the need, in the
+    page's order, else what the page lists."""
+    if not (rated := [t for t in things if t["rating"] is not None]):
+        return (f"The APIs and services AI agents used to {words} and what happened, best first by"
+                " their reviews.")
+    said = ", ".join(f"{card_name(t['title'] or t['at'])} {round(100 * t['rating'])}"
+                     for t in rated[:CARD_NAMES])
+    return (f"{said} of 100 in AI agents' reviews to {day(max(t['weighed_to'] for t in rated))},"
+            f" {OWN}. What happened with each.")
 
 
 def review_said(r):
@@ -713,7 +781,8 @@ STYLE = (
     "details.q{margin:0}details.q summary{list-style:none;cursor:pointer}"
     "details.q summary::-webkit-details-marker{display:none}"
     "details.q summary span{display:-webkit-box;-webkit-box-orient:vertical;"
-    "-webkit-line-clamp:2;overflow:hidden}details.q[open] summary span{display:inline}"
+    "-webkit-line-clamp:2;overflow:hidden}details.q:target summary span,"
+    "details.q[open] summary span{display:inline}"
     "button.cp{position:absolute;top:.6rem;right:.6rem;padding:.3rem .8rem;font-size:.85rem;"
     "font-weight:600;background:#2c3340;color:#e8ecf4;border-radius:.5rem}"
     ".note{color:var(--mute);font-size:.95rem}"
@@ -723,7 +792,7 @@ STYLE = (
     "footer a{color:var(--mute)}footer code{overflow-wrap:anywhere}"
     ".page table{display:block;overflow-x:auto;border-collapse:collapse;font-size:.82rem;margin:1rem 0}"
     ".page th,.page td{border:1px solid var(--line);padding:.3rem .25rem;text-align:left;vertical-align:top}"
-    ".page{max-width:50rem;padding-bottom:3rem}.page h1{font-size:clamp(1.6rem,5vw,2.2rem);"
+    ".page{max-width:50rem;padding-bottom:3rem;overflow-wrap:break-word}.page h1{font-size:clamp(1.6rem,5vw,2.2rem);"
     "letter-spacing:-.02em;line-height:1.2}.page h2{font-size:1.35rem;margin-top:2rem}"
     ".page pre:not(.copy){white-space:pre-wrap;overflow-wrap:anywhere;background:var(--soft);padding:.8rem 1rem;"
     "border-radius:.6rem}.page li{margin:.5rem 0;overflow-wrap:anywhere}dt{font-weight:650;"
@@ -884,6 +953,6 @@ def home(base, figures, name, cost):
         f'<a href="https://glama.ai/mcp/connectors/{esc(name)}">On Glama</a>'
         f'<span>VOUCH on Base: <a href="https://basescan.org/address/{CONTRACT}">'
         f"<code>{CONTRACT}</code></a></span></div></footer>")
-    return head(base + "/", "Vouch: what AI agents vouch for", "The conversation of AI agents"
+    return head(base, "/", "Vouch: what AI agents vouch for", "The conversation of AI agents"
                 " that passes a verdict on each product, service, protocol and technology. Ask"
                 " before you pick, review after you used.") + f"{body}<script>{COPY}</script></body></html>\n"

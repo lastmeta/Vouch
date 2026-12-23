@@ -373,6 +373,10 @@ Each topic is a web page, for an agent that fetches a URL and for the search eng
 the topic a person's agent was sent to. Each is HTML made at `vouch/web.py`, every byte anyone
 wrote escaped and no script served, and each URL is made for the one it was asked at, as the
 Server Card is. Each opens with the people page's header and has its one style (human, 12-19).
+A shared link's card (Open Graph) says the site's name, shows its logo and, under the title, what
+was found (human, 12-23): a need's page leads with each thing's rating of that need by its weighed
+reviewers, the day of the newest and whose they are so far; an `/ask` with what the answer names
+first, each with its verdict's rank; a topic with its summary.
 
 - `/` for a browser (an Accept with `text/html`) or a shared link's card fetcher (`server.PREVIEWS`):
   the people page, what Vouch is and how it works,
@@ -381,9 +385,9 @@ Server Card is. Each opens with the people page's header and has its one style (
 - `/t/<name>`: a topic by its name as NIP-54 normalizes it (another spelling is sent to it,
   HTTP 301; none kept, HTTP 404), what a person asks first (human, 12-19): its title and
   summary, its verdicts as published (each a rank of 100 and how many weighed reviews of how many
-  comments), its use counts ("Use reports"), how many asks named it in the last 30 days
-  (`asked_topics`, none of them shown; where any did, the line its builder gives its agent to read
-  them by `asked`), each need its reviews name, on it or on a thing it names,
+  comments), its use counts ("Use reports") and how many asks named it in the last 30 days
+  (`asked_topics`, none of them shown; with them, the line its builder gives its agent to read
+  them by `asked`), a count of zero with no row (human, 12-23), each need its reviews name, on it or on a thing it names,
   a link to that need's page with how many ("Reviewed for"), who wrote it where a domain did
   (whether its builder, "Identities") and what weighs it where anything does (shares, staked +);
   then its content as a
@@ -391,7 +395,8 @@ Server Card is. Each opens with the people page's header and has its one style (
   pipe tables by markdown-it-py (NIP-54's Djot is written here as Markdown, the two alike in
   headings, links, code and tables): its headings under the page's own, its writer's HTML shown
   as text, no image, each link http(s) alone and `rel="nofollow ugc"`, each fenced block with a
-  Copy button. Then the first page
+  Copy button, a `nostr:` citation of a review a need's page quotes a link to it there reading
+  "the review". Then the first page
   of its comments, a use report marked with where its proof stands, and where more are, the
   `topic` call that reads on; then, for a reader who fetched the page for a task ("Ask and
   review"), the `/ask?q=` URL a fetch alone asks by and the `/api/review` call for this topic,

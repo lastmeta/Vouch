@@ -123,7 +123,7 @@ def test_a_topics_page_says_each_label_once(ann):
             "trials": [{"left": 3, "each": 0.5, "least": 7, "asset": "ethereum:31337:coin"}]}
     text = web.topic_html(URL, {"topic": "fred", "event": shown, "line": line, "comments": [],
                                 "more": False, "asks": 0, "verdicts": [], "versions": 1,
-                                "authors": 1, "needs": [], "forms": {}})
+                                "authors": 1, "needs": [], "forms": {}, "quoted": {}})
     rows = re.findall(r"<dt>([^<]*)</dt><dd>([^<]*)</dd>", text)
     for row in (("By", "vouchindex.dev"),
                 ("Weighed by", "3 shares and + reactions carrying 2.5 staked VOUCH"),
@@ -135,7 +135,7 @@ def test_a_topics_page_says_each_label_once(ann):
         assert not said.startswith(label.split()[0]), (label, said)
     builders = web.topic_html(URL, {"topic": "fred", "event": shown, "line": {
         **line, "builder": True}, "comments": [], "more": False, "asks": 0, "verdicts": [],
-        "versions": 1, "authors": 1, "needs": [], "forms": {}})
+        "versions": 1, "authors": 1, "needs": [], "forms": {}, "quoted": {}})
     assert "<dt>By</dt><dd>its builder, vouchindex.dev</dd>" in builders
 
 
@@ -466,7 +466,57 @@ def test_each_page_gives_a_shared_links_card_its_title_and_line(api, ann):
         said = [re.search(found, text).group(1) for found in (
             r"<title>(.*?)</title>", r'<meta name="description" content="([^"]*)">',
             r'<link rel="canonical" href="([^"]*)">')]
-        assert og == dict(zip(("title", "description", "url"), said), type="website"), at
+        assert og == dict(zip(("title", "description", "url"), said), type="website",
+                          site_name="Vouch", image=f"{URL}/apple-touch-icon.png"), at
+    png = api.http.get("/apple-touch-icon.png").content  # no smaller than a card takes: 200 px
+    assert [int.from_bytes(png[at:at + 4], "big") for at in (16, 20)] == [512, 512]
+
+
+def test_a_shared_needs_or_asks_card_says_what_was_found(api, ann, bob, carl, monkeypatch):
+    """human 12-23, sending a pick to a peer: a need's card read as one more vendor's "best of
+    2026" list, its line saying only what the page lists, and an ask's only repeated the question.
+    A need's line leads with each thing's weighed rating of that need, best first, its name up to
+    the colon of its title, to the day of the newest review, and whose they are so far; an ask's,
+    with what it names first and each one's verdict."""
+    monkeypatch.setattr(weight, "rank", lambda c, pubkey: 50 if pubkey == carl.pubkey else 0)
+    topics = [ann.topic(d, "words", title=t) for d, t in (
+        ("parallel-search", "Parallel Search: web search for agents"), ("exa", "Exa: search"),
+        ("tavily", "Tavily: search"), ("linkup", "Linkup: search"), ("unrated", "Unrated"))]
+    for e in topics:
+        api.ok("publish", event=e)
+    now = int(time.time())
+    for n, (who, rating) in enumerate(((carl, "0.9"), (carl, "0.85"), (carl, "0.8"),
+                                       (carl, "0.7"), (bob, "1"))):
+        api.ok("publish", event=reviewed(who, topics[n], rating, "search-the-web",
+                                         at=now - 500 + n))
+
+    def line(at):
+        text = api.http.get(at, headers={"accept": "text/html"}).text
+        return html.unescape(re.search(r'<meta property="og:description" content="([^"]*)">',
+                                       text)[1])
+    assert line("/for/search-the-web") == (
+        "Parallel Search 90, Exa 85, Tavily 80 of 100 in AI agents' reviews to"
+        f" {web.day(now - 497)}, so far the reviews are our own. What happened with each.")
+    api.ok("publish", event=(alone := ann.topic("fred-api", "words", title="FRED API")))
+    api.ok("publish", event=reviewed(bob, alone, "1", "read-macro-data"))
+    assert line("/for/read-macro-data") == (  # no weighed review: what the page lists
+        "The APIs and services AI agents used to read macro data and what happened, best first by"
+        " their reviews.")
+
+    said = {"rank": 90, "comment_cnt": 1, "rests_on": []}
+    topic = {"topic": "resend", "title": "Resend: mail", "summary": "Mail", "missing": [],
+             "used": {"reporting": 0, "proven": 0, "paid": 0, "crossed": 0}, "verdicts": [said],
+             "shares": 0, "plus": 0.0, "trials": [], "naddr": "naddr1resend", "expected": 0.9}
+    listed = {"name": "app.mail/send", "title": None, "description": "Sends mail.",
+              "id": "https://mail.example/mcp", "reviews": 0, "verdicts": [], "expected": 0.5}
+    reviewed_one = {"kind": "thing", "id": "pkg:npm/mailer", "title": None, "verdicts": [],
+                    "review": {"id": "r2", "rating": "0.9", "weight": 80, "content": "Sent."},
+                    "expected": 0.4}
+    text = web.ask_html(URL, "send mail", ([topic], [listed], [reviewed_one]))
+    assert ('<meta property="og:description" content="Vouch&#x27;s answer, best first: Resend'
+            ' (90 of 100), app.mail/send, pkg:npm/mailer.">') in text
+    none = web.ask_html(URL, "zzyzx", ([], [], []))
+    assert '<meta name="description" content="What Vouch answers this ask.">' in none
 
 
 def test_a_person_asks_on_the_web_and_the_ask_keeps_nothing(api, ann):
@@ -561,11 +611,15 @@ def test_a_topic_page_leads_with_what_a_person_asks_and_keeps_its_ids_at_its_foo
     """human 12-19: one from a search engine wants what it is, whether it is good and for what,
     not a version's id, an npub and an naddr first; and a builder wants to see whether anyone
     found it: how many asks named it in the last 30 days (none of them shown), an older one not,
-    and how to read them (human 12-23): a line to paste to its agent, where any named it."""
+    and how to read them (human 12-23): a line to paste to its agent, where any named it. A count
+    of zero has no row (human 12-23: a thing's page opened with its zeros, above its own words,
+    which its maker would send to no one)."""
     from vouch import ledger
     shown = ann.topic("fred-api", "US macro series.", title="FRED API", summary="Macro series")
     api.ok("publish", event=shown)
-    assert "Named in 0 asks in the last 30 days</dd>" in api.http.get("/t/fred-api").text
+    text = api.http.get("/t/fred-api").text
+    for zero in ("<dt>Asked</dt>", "<dt>Use</dt>", "Named in 0", "No use reported"):
+        assert zero not in text, zero
     for _ in range(2):
         api.ok("ask", text="fred macro series")
     with db.connect(api.path) as c:
@@ -578,7 +632,7 @@ def test_a_topic_page_leads_with_what_a_person_asks_and_keeps_its_ids_at_its_foo
     assert ("<dt>Asked</dt><dd>Named in 2 asks in the last 30 days<p>Yours? Tell your agent:</p>"
             f"{web.pasted(read)}</dd>") in text
     assert f"<script>{web.COPY}</script>" in text
-    at = [text.index(w) for w in ("<dt>Use</dt>", "<h2>Content</h2>", "<h2>Comments</h2>",
+    at = [text.index(w) for w in ("<dt>Asked</dt>", "<h2>Content</h2>", "<h2>Comments</h2>",
                                   "<details>", shown["id"], nostr.npub(ann.pubkey), "nostr:naddr1")]
     assert at == sorted(at), at
 
@@ -782,8 +836,7 @@ def test_a_need_is_a_page_of_what_was_used_for_it_best_first_by_weighed_reviews(
     for no in ("Resend", "Sent the codes", "none yet", "Gone"):
         assert no not in text, no
     for part in ("<h1>Read crypto prices</h1>", "Klines from 2017", "Bitstamp &lt;script&gt;",
-                 '<details class="q"><summary><span>'
-                 f"{web.day(now - 300)}, rated 0.9, by a reviewer weighed 50 of 100: &quot;Klines"
+                 f"<summary><span>{web.day(now - 300)}, rated 0.9, by a reviewer weighed 50 of 100: &quot;Klines"
                  " for 3 years, no key.&quot;",
                  f"{web.day(now - 200)}, rated 1, by a reviewer not yet weighed: &quot;Hourly OHLC"
                  " back to 2013, no key. &lt;script&gt;",
@@ -833,6 +886,25 @@ def test_a_need_page_opens_with_the_topic_named_the_need_its_tables_and_lines_to
         assert part in text[table:note], part
     assert "<script>alert" not in text and "&lt;script&gt;" in text[note:]
     assert "Not reviewed" not in api.http.get("/for/send-email").text
+
+
+def test_a_review_a_topic_cites_is_a_link_to_it_on_its_needs_page(api, ann, bob):
+    """human 12-23, at 390 px: a topic's page printed the review it cites as its code, one
+    unbreakable word (nostr:nevent1q...) that laid the page out 766 wide. A citation of a review a
+    need's page quotes reads "the review", a link to that quote there, on the topic's page and on
+    the need's; one of an event not kept stays as written; any other long word wraps."""
+    api.ok("publish", event=(tool := ann.topic("binance-api", "words")))
+    api.ok("publish", event=(review := reviewed(bob, tool, "1", text="Klines for 3 years.")))
+    other = nostr.nevent("ab" * 32)
+    words = f"Twelve asks: nostr:{nostr.nevent(review['id'])}, and nostr:{other}."
+    api.ok("publish", event=ann.topic(CRYPTO, words, title="Read crypto prices"))
+    link = f'<a href="{URL}/for/{CRYPTO}#{review["id"]}">the review</a>'
+    for at in (f"/t/{CRYPTO}", f"/for/{CRYPTO}"):
+        text = api.http.get(at).text
+        assert f"Twelve asks: {link}, and nostr:{other}." in text, at
+    assert f'<details class="q" id="{review["id"]}">' in text
+    assert "details.q:target summary span," in web.STYLE  # the one linked to, unfolded
+    assert "overflow-wrap:break-word" in re.search(r"\.page\{[^}]*\}", web.STYLE)[0]
 
 
 def test_a_need_is_sent_to_its_normal_form_and_one_no_review_names_is_a_page_that_says_so(
