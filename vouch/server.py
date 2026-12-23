@@ -239,7 +239,8 @@ def calls(relay):
             raise Refused('invalid: an ask is a kind 1 note tagged ["t","vouch"] and ["t","ask"]')
         await _publish(event)
         if not (got := await relay.read(kb.answer_of, event["id"])):
-            raise Refused("invalid: its author deleted this ask (NIP-09)")
+            raise Refused("invalid: no answer in view: its author deleted this ask, or Vouch"
+                          " its answer (NIP-09); send the words as text")
         return {"ask": event["id"], "text": got["answer"]["content"], **got}
 
     async def search(

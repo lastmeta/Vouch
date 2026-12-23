@@ -729,13 +729,26 @@ def test_a_refusal_says_why_both_ways(api, ann):
     assert r.status_code == 400
 
 
+NO_ANSWER = ("invalid: no answer in view: its author deleted this ask, or Vouch its answer"
+             " (NIP-09); send the words as text")
+
+
 def test_a_signed_ask_its_author_deleted_is_refused_not_answered(api, ann):
     ask = ann.ask("which macro data?")
     assert api.api("publish", {"event": ann.sign(5, "", [["e", ask["id"]]])})[0] == 200
     for _ in range(2):  # kept hidden, then a duplicate
         assert api.api("ask", {"event": ask}) == (
-            400, {"error": "invalid: its author deleted this ask (NIP-09)"})
-    assert api.tool("ask", event=ask) == ("invalid: its author deleted this ask (NIP-09)", True)
+            400, {"error": NO_ANSWER})
+    assert api.tool("ask", event=ask) == (NO_ANSWER, True)
+
+
+def test_an_ask_whose_answer_vouch_took_back_reads_as_unanswered(api, ann):
+    ask = ann.ask("which macro data?")
+    was = api.api("publish", {"event": ask})[1]["vouch"]["answer"]
+    assert api.api("publish", {"event": VOUCH.sign(5, "", [["e", was["id"]]])})[0] == 200
+    assert api.api("thread", {"id": ask["id"]})[1]["vouch"] is None
+    assert "vouch" not in api.api("publish", {"event": ask})[1]
+    assert api.api("ask", {"event": ask}) == (400, {"error": NO_ANSWER})
 
 
 def test_a_body_utf8_cannot_write_is_refused(api, ann):

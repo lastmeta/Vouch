@@ -639,13 +639,14 @@ def named(answer):
 
 
 def answer_of(c, ask_id):
-    """Vouch's answer to an ask and the topics it served, as kept; None if it has none."""
+    """Vouch's answer to an ask and the topics it served, as kept; None if it has none in
+    view."""
     row = c.execute("select answer from answered where ask = ?", (ask_id,)).fetchone()
-    if not row:
+    if not (row and (answer := store.get(c, row["answer"]))):  # none made, or taken back
         return None
     served = c.execute("select version, score from served where ask = ? order by rank",
                        (ask_id,)).fetchall()
-    return {"answer": store.get(c, row["answer"]),
+    return {"answer": answer,
             "topics": [judged(c, v, r["score"]) for r in served
                        if (v := store.get(c, r["version"]))]}
 
