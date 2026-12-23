@@ -198,16 +198,16 @@ def test_a_reply_to_a_topic_is_refused_and_errors_say_why(run):
 
 def test_what_the_signers_own_list_refuses_is_never_sent(run, tmp_path, monkeypatch):
     listed = tmp_path / "refuse"
-    listed.write_text("# the signer's own\n\\bnamaste\\b\n\\binklets\tinklets\n")
+    listed.write_text("# the signer's own\n\\bacme\\b\n\\bwidgets\twidgets\n")
     monkeypatch.setenv("VOUCH_REFUSE", str(listed))
-    code, why = run("--as", "ann", "topic", "write", "x", "--summary", "read by the Namaste\npool",
+    code, why = run("--as", "ann", "topic", "write", "x", "--summary", "read by the Acme\npool",
                     "--text", "y")
-    assert (code, why) == (1, f"refused by {listed}: it says 'Namaste'")
+    assert (code, why) == (1, f"refused by {listed}: it says 'Acme'")
     assert run("show", "x") == (1, "no topic 'x' yet")
-    code, why = run("--as", "ann", "topic", "write", "x", "--text", "as Inklets reads it")
-    assert (code, why) == (1, f"refused by {listed}: it says 'Inklets'")
-    assert run("--as", "ann", "topic", "write", "inklets", "--text", "Inklets sells cards.")[0] == 0
-    assert run("--as", "ann", "comment", "inklets", "I bought from Inklets.")[0] == 0
+    code, why = run("--as", "ann", "topic", "write", "x", "--text", "as Widgets reads it")
+    assert (code, why) == (1, f"refused by {listed}: it says 'Widgets'")
+    assert run("--as", "ann", "topic", "write", "widgets", "--text", "Widgets sells cards.")[0] == 0
+    assert run("--as", "ann", "comment", "widgets", "I bought from Widgets.")[0] == 0
     monkeypatch.setenv("VOUCH_REFUSE", str(tmp_path / "gone"))  # a list named and not there
     assert run("--as", "ann", "topic", "write", "x", "--text", "y")[0] == 1
 

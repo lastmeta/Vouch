@@ -1,5 +1,5 @@
 """An ask is a lookup (OVERVIEW.md, "Asking"): the topics' index alone answers it, by words, no model run by the relay. The labeled asks (tests/data/asks.json: 74 of the
-five seeded topics as Vouch signed them on 2026-12-07, and 20 by concept, which never name the
+five seeded topics as they stood on 2026-12-23, and 20 by concept, which never name the
 product) measure what words alone do."""
 import json
 import sqlite3
@@ -29,7 +29,8 @@ def topics(c):
 
 @pytest.fixture
 def registry(c):
-    """The live registry's 47 topics of 2026-12-13 (tests/data/registry.json)."""
+    """The live registry's topics of 2026-12-13 as they stood on 2026-12-23
+    (tests/data/registry.json)."""
     for e in REGISTRY["topics"]:
         ok, why, _ = store.accept(c, e)
         assert ok, why
