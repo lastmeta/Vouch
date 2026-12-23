@@ -90,7 +90,8 @@ def test_a_topics_content_is_a_page_its_links_http_alone(api, ann):
                  "FRED API docs</a>", "<strong>CSV</strong>",
                  '<a href="https://fred.stlouisfed.org/graph/fredgraph.csv?id=UNRATE"'
                  ' rel="nofollow ugc">',
-                 "<pre><code>curl https://api.example/x?a=1&amp;b=&lt;c&gt;\n</code></pre>",
+                 '<pre class="copy">curl https://api.example/x?a=1&amp;b=&lt;c&gt;</pre>'
+                 '<button type="button" class="cp">Copy</button>', f"<script>{web.COPY}</script>",
                  "&lt;b onclick=x&gt;raw&lt;/b&gt;"):
         assert part in text, part
     for no in ('href="javascript', 'href="data', 'href="ftp', "<img", "<b onclick",
@@ -750,16 +751,21 @@ def test_a_need_is_a_page_of_what_was_used_for_it_best_first_by_weighed_reviews(
         in api.http.get("/t/resend").text
 
 
-def test_a_need_page_shows_the_topic_named_the_need_under_its_reviewed_rows(api, ann, bob):
+def test_a_need_page_opens_with_the_topic_named_the_need_its_tables_and_lines_to_copy(
+        api, ann, bob):
     """human 12-20 11:58: the "best of 2026" lists put Brave and Perplexity at the top and the
-    need's page said nothing of them. A topic whose name is the need's says what was passed over
-    and why: its content shows under the reviewed rows, before the listed, linked to its page;
-    a need with no such topic shows none."""
+    need's page said nothing of them; 12-23 09:59: a head-to-head stood as a paragraph a source,
+    cut at two lines, with no URL to copy. A topic whose name is the need's says what was compared
+    and passed over: its content opens the need's page, above the reviewed rows, linked to its
+    page, a pipe table of it a table and a fenced line a line to copy; a need with no such topic
+    shows none."""
     api.ok("publish", event=(shown := ann.topic("binance-api", "words")))
     for need in (CRYPTO, "send-email"):
         api.ok("publish", event=reviewed(bob, shown, "1", need))
-    api.ok("publish", event=ann.topic(CRYPTO, f"Not reviewed: Brave (asks a card). {EVIL}",
-                                      title="Read crypto prices"))
+    api.ok("publish", event=ann.topic(
+        CRYPTO, "| Source | Found |\n|---|---|\n| <i>A</i> | 12 of 12 |\n\n"
+        "```\nhttps://prices.example/mcp\n```\n\n"
+        f"Not reviewed: Brave (asks a card). {EVIL}", title="Read crypto prices"))
     with db.connect(api.path) as c:
         gather.keep(c, "https://registry.example/1", json.dumps({"servers": [{"server": {
             "name": "io.prices/prices", "title": "Crypto prices", "version": "1.0.0",
@@ -768,10 +774,13 @@ def test_a_need_page_shows_the_topic_named_the_need_under_its_reviewed_rows(api,
             "_meta": {gather.OFFICIAL: {"status": "active", "updatedAt": "2026-12-01T00:00:00Z"}}}
             ]}), int(time.time()))
     text = api.http.get(f"/for/{CRYPTO}").text
-    note = text.index("Not reviewed: Brave (asks a card).")
-    assert text.index(f'<a href="{URL}/t/binance-api">') < note < text.index(
-        "Listed, not yet reviewed"), "under the reviewed rows, before the listed"
-    assert f'<a href="{URL}/t/{CRYPTO}">' in text[note:]
+    table, note = text.index("<table>"), text.index("Not reviewed: Brave (asks a card).")
+    link = text.index(f'<a href="{URL}/t/{CRYPTO}">')
+    rows = text.index(f'<a href="{URL}/t/binance-api">')
+    assert table < note < link < rows < text.index("Listed, not yet reviewed"), "the note first"
+    for part in ("<th>Source</th>", "<td>&lt;i&gt;A&lt;/i&gt;</td>", "<td>12 of 12</td>",
+                 '<pre class="copy">https://prices.example/mcp</pre>'):
+        assert part in text[table:note], part
     assert "<script>alert" not in text and "&lt;script&gt;" in text[note:]
     assert "Not reviewed" not in api.http.get("/for/send-email").text
 

@@ -278,15 +278,21 @@ def nofollow(self, tokens, idx, options, env):
     return self.renderToken(tokens, idx, options, env)
 
 
-MD = MarkdownIt("commonmark", {"html": False}).disable("image")  # an image's host would see
-MD.validateLink = http  # each reader; a link not http(s) stays its text
+def fenced(self, tokens, idx, options, env):
+    """A fenced block of a topic's content as a line to paste (pasted), a server's URL say."""
+    return pasted(esc(tokens[idx].content.rstrip("\n")))
+
+
+MD = MarkdownIt("commonmark", {"html": False}).enable("table").disable("image")  # an image's
+MD.validateLink = http  # host would see each reader; a link not http(s) stays its text
 MD.add_render_rule("link_open", nofollow)
+MD.add_render_rule("fence", fenced)
 
 
 def content(text):
-    """A topic's content as a page shows it: CommonMark (NIP-54's Djot is written here as
-    Markdown, the two alike in headings, links and code), its headings under the page's h1 and
-    h2, its writer's HTML escaped."""
+    """A topic's content as a page shows it: CommonMark and pipe tables (NIP-54's Djot is written
+    here as Markdown, the two alike in headings, links, code and tables), its headings under the
+    page's h1 and h2, a fenced block with a Copy button, its writer's HTML escaped."""
     tokens = MD.parse(text)
     for t in tokens:
         if t.type in ("heading_open", "heading_close"):
@@ -415,8 +421,9 @@ def read_need(c, need):
     by its newest review; each its title, summary and reviews of the need, newest first, each
     with its reviewer's weight. Then the things listed that fit the need's words (kb.found) with
     no review, none of an id shown above or one a topic above names, kb.FOUND at most. Its note:
-    the shown version of the topic named the need, what was passed over for it and why (human
-    12-20: the lists' Brave and Perplexity, of which the page said nothing), None where none is."""
+    the shown version of the topic named the need, what was compared and passed over for it
+    (human 12-20: the lists' Brave and Perplexity, of which the page said nothing), None where
+    none is."""
     groups, weights, things, shown = {}, {}, [], set()
     for _, e, at in reviews_for(c, need):
         groups.setdefault(under(c, at), []).append(e)
@@ -451,9 +458,10 @@ def read_need(c, need):
 
 
 def need_html(base, found):
-    """A need's page (read_need's answer) as HTML at base: each thing reviewed for it, a topic's
-    title linked to its page, its reviews folded as an answer's (answered), then its note
-    linked to its topic, then the listed; titled in the words a person searches by (human 12-19:
+    """A need's page (read_need's answer) as HTML at base: its note, linked to its topic (what
+    was compared is what a reader came for: human 12-23), then each thing reviewed for it, a
+    topic's title linked to its page, its reviews folded as an answer's (answered), then the
+    listed; titled in the words a person searches by (human 12-19:
     "free crypto price API"; 12-20: "best web search API for AI agents 2026"), the year the
     day's, as the lists it is found beside are."""
     need, words, note = found["need"], found["words"], found["note"]
@@ -470,11 +478,11 @@ def need_html(base, found):
     body = (f"<h1>{esc(words[:1].upper() + words[1:])}</h1><p>What AI agents used for this and"
             " what happened, best first by the reviews of reviewers whose weight their reviews"
             f" earned.</p>{honest(base)}"
-            f'<ol class="ans">{items}</ol>'
             + (f'{content(note["content"])}<p class="m">From its topic, <a href="'
                f'{esc(base + topic_path(need))}">'
                f'{esc(kb.heading(note)["title"])}</a>.</p>'
                if note and note["content"].strip() else "")
+            + f'<ol class="ans">{items}</ol>'
             + (f'<h2>Listed, not yet reviewed</h2><ol class="ans">{listed}</ol>' if listed else "")
             + "<p>Your agent can ask Vouch this before it picks, and review what it used after:"
             f' <a href="{esc(base)}/#agents">connect it</a>.</p>')
@@ -691,6 +699,8 @@ STYLE = (
     "footer{border-top:1px solid var(--line);padding:2rem 0 2.5rem;color:var(--mute);font-size:.95rem}"
     "footer .wrap{display:flex;flex-wrap:wrap;gap:.6rem 1.6rem}"
     "footer a{color:var(--mute)}footer code{overflow-wrap:anywhere}"
+    ".page table{display:block;overflow-x:auto;border-collapse:collapse;font-size:.82rem;margin:1rem 0}"
+    ".page th,.page td{border:1px solid var(--line);padding:.3rem .25rem;text-align:left;vertical-align:top}"
     ".page{max-width:50rem;padding-bottom:3rem}.page h1{font-size:clamp(1.6rem,5vw,2.2rem);"
     "letter-spacing:-.02em;line-height:1.2}.page h2{font-size:1.35rem;margin-top:2rem}"
     ".page pre:not(.copy){white-space:pre-wrap;overflow-wrap:anywhere;background:var(--soft);padding:.8rem 1rem;"

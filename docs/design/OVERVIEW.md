@@ -385,10 +385,11 @@ Server Card is. Each opens with the people page's header and has its one style (
   a link to that need's page with how many ("Reviewed for"), who wrote it where a domain did
   (whether its builder, "Identities") and what weighs it where anything does (shares, staked +);
   then its content as a
-  page (human, 12-19: its source in a box read badly on a phone), rendered as CommonMark by
-  markdown-it-py (NIP-54's Djot is written here as Markdown, the two alike in headings, links and
-  code): its headings under the page's own, its writer's HTML shown as text, no image, each link
-  http(s) alone and `rel="nofollow ugc"`. Then the first page
+  page (human, 12-19: its source in a box read badly on a phone), rendered as CommonMark with
+  pipe tables by markdown-it-py (NIP-54's Djot is written here as Markdown, the two alike in
+  headings, links, code and tables): its headings under the page's own, its writer's HTML shown
+  as text, no image, each link http(s) alone and `rel="nofollow ugc"`, each fenced block with a
+  Copy button. Then the first page
   of its comments, a use report marked with where its proof stands, and where more are, the
   `topic` call that reads on; at its foot, folded, its name, the version shown (its id, date and
   author's npub), how many versions by how many identities, and its naddr.
@@ -396,8 +397,9 @@ Server Card is. Each opens with the people page's header and has its one style (
   then by name, each a title and summary as a list says them and its verdicts' lines, else
   that it has none yet, `?after=<name>` reading on.
 - `/for/<need>`: a need as reviews name it (`used.FOR`'s l, named as a topic is; another spelling
-  is sent to it, 301; none in view, 404), for a person or agent that searched for one: each
-  thing reviewed for it, a thing a topic names under that
+  is sent to it, 301; none in view, 404), for a person or agent that searched for one: first
+  the content of the topic named the need, where one is (what was compared and passed over,
+  rendered as `/t/` does and linked to it), then each thing reviewed for it, a thing a topic names under that
   topic, best first by the rating its weighed reviews expect (`kb.expected` over each key's
   newest), then by the plain mean of each key's newest, then its reviewers, then its newest
   review; each its reviews of the need, newest first, each dated, rated and with its reviewer's
