@@ -27,8 +27,8 @@ shipped; the ledger is test VOUCH again and the contract stays.
 
 ## The box
 
-`vouchindex.dev`, on Hetzner's `apps`, one box every app of ours moves to, ordered by the vouch
-owner (its tree, Live). `box.sh` reaches the box `known_hosts` pins.
+`vouchindex.dev`, on Hetzner's `apps`, a box other apps share. `box.sh` reaches
+the box `known_hosts` pins.
 
 ## The front
 
@@ -111,8 +111,8 @@ and removes the rest, with dangling images and build cache unused for a day; the
 The NIP-11 document over HTTPS on the domain, http and www sent there, a REQ over wss answered to
 its EOSE, `/api/ask` answering (its ask not kept, `keep` false), `/mcp` listing its tools,
 `/topics` answering as a page and `/robots.txt` naming the sitemap (Caddy passes every path to
-web), web running the tag's image, the box's disk under 80% full, and `vouch.admin check` in web quiet. ✓ or ✗ each, exit 1 on any ✗. The vouch
-owner's daily CHECK runs it with `-q`.
+web), web running the tag's image, the box's disk under 80% full, and `vouch.admin check` in web
+quiet. ✓ or ✗ each (`-q`: the ✗ alone), exit 1 on any ✗.
 
 ## If a check fails
 
@@ -131,9 +131,9 @@ backup it made before it, the newest (`vouch.admin restore`), roll back:
 which signs its answers and the seeded topics; without it the relay refuses to start
 (`keys.UNMADE`). `OUR_ADDRESSES`, the address the box sees from the dev box (`deploy/box.sh 'echo
 ${SSH_CLIENT%% *}'`; more, comma-separated): a call from it counts as ours and its free ask is not
-kept (OVERVIEW.md, "Calls counted"), where the dev box's agents walk and ask Vouch; the vouch
-owner's daily check says when the box sees another. Edit it on the box; a ship keeps all but TAG. A change takes effect at `docker
-compose up -d web`. `/root/vouch/.env.pds` (mode 600), made by setup.sh as Bluesky's installer makes
+kept (OVERVIEW.md, "Calls counted"), so the dev box's walks and asks are not read as another's.
+The address can change: edit it on the box; a ship keeps all but TAG. A change takes effect at
+`docker compose up -d web`. `/root/vouch/.env.pds` (mode 600), made by setup.sh as Bluesky's installer makes
 it: the PDS's JWT secret, its admin password (`createInviteCode` and the admin's calls) and its PLC
 rotation key. Without it compose refuses every service: a ship is refused at its backup and what ran
 starts again (up.sh).
@@ -167,10 +167,10 @@ Its undo: `mcp-publisher status --status deleted dev.vouchindex/vouch <version>`
 
 The box keeps its newest 3 in `/shared/vouch/backups` (`VOUCH_KEEP`, compose.yml's backup), one
 each day and one before each deploy: each is a whole copy of a store `relay.GROWTH` lets grow 576 MB
-a day, so more would fill its disk before check-live's 80% can say so. Off the box, a daily check
-pulls the newest, when newer, into the dev box's `/shared/vouch-live/backups` (the newest holds
-every event, so one between looks is not pulled), the history: the newest 7, all but the newest 2
-with `events.db` gzipped, the oldest going while they take more than 10 GB of its shared disk. It
+a day, so more would fill its disk before check-live's 80% can say so. Off the box, a run a day of
+`deploy/pull-backups.sh` pulls the newest, when newer, into the dev box's
+`/shared/vouch-live/backups` (the newest holds every event, so one between looks is not pulled), the
+history: the newest 7, all but the newest 2 with `events.db` gzipped, the oldest going while they take more than 10 GB of its shared disk. It
 says when one went so, or the newest there is over 26 hours old:
 
     deploy/pull-backups.sh
@@ -183,7 +183,7 @@ The box lost: a new one (A new box), shipped, then the newest backup put back on
 
 Bluesky's PDS (compose.yml's pds) is in none of those: the same pull copies its volume,
 `vouch_pds-data`, on the box (deploy/pds-copy.py: each SQLite file by SQLite's online backup) into
-`/shared/vouch-live/pds/pds-<time>.tar.gz`, readable by this box's owner alone, as the account's
+`/shared/vouch-live/pds/pds-<time>.tar.gz`, in a folder its own user alone reads, as the account's
 signing keys are in it; kept only with its account database in it, the newest 7. `.env.pds` stays on
 the box as `.env` does (Secrets): a move takes the file along. On a new box, shipped, the newest
 copy put in the volume:

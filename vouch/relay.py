@@ -214,8 +214,8 @@ class Relay:
         # the relay asks domains (checks)
         self.pubkey = nostr.pubkey(secret)
         self.ours = {address(a.strip()) for a in os.environ.get("OUR_ADDRESSES", "").split(",")
-                     if a.strip()}  # our own addresses (deploy/RUNBOOK.md), where this box's
-        # agents walk and ask Vouch: a call from one counts as ours (counted.calls), its free ask
+                     if a.strip()}  # our own addresses (deploy/RUNBOOK.md), where the dev box's
+        # walks and asks come from: a call from one counts as ours (counted.calls), its free ask
         # is not kept (keep)
         self.listeners = set()  # each WebSocket held (Connection), once accepted
         self.writes, self.calls = Buckets("events", *WRITES), Buckets("requests", *CALLS)

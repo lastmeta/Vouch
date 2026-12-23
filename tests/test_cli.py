@@ -250,7 +250,7 @@ def test_a_topics_author_takes_its_versions_out_and_a_name_none_shows_leaves_sea
 
 def test_a_call_rate_limited_waits_out_the_seconds_vouch_names_on_wait(tmp_path, keyfile,
                                                                       monkeypatch, capsys):
-    """Agents behind one address share its bucket (this box's agents, 12-13): with --wait, before
+    """Agents behind one address share its bucket (12-13): with --wait, before
     or after the call, a refusal's `again in N s` is waited out and the call sent again, said on
     stderr; without it the call fails at once, saying --wait waits it out."""
     monkeypatch.setattr(relay, "WRITES", (1, 2))
@@ -276,7 +276,7 @@ def test_a_call_rate_limited_waits_out_the_seconds_vouch_names_on_wait(tmp_path,
 
 def test_a_call_while_vouch_is_down_a_moment_goes_again_on_wait(tmp_path, keyfile, monkeypatch,
                                                                  capsys):
-    """A ship restarts Vouch (this box's agents met its 502s, 12-13): with --wait a call Vouch
+    """A ship restarts Vouch, its calls answered 502 meanwhile (12-13): with --wait a call Vouch
     does not answer, or answers 5xx, goes again after 1, 2, 4 ... seconds, at most DOWN_WAIT
     seconds in all (truncated exponential backoff), said on stderr; a signed event sent again
     is the same event. Without --wait it fails at once."""

@@ -121,7 +121,7 @@ def test_the_clis_calls_count_by_the_name_vouchs_own_clients_take(vouch, keyfile
 
 def test_a_call_from_our_own_address_counts_as_ours_and_its_free_ask_is_not_kept(tmp_path,
                                                                                  monkeypatch):
-    """This box's agents walk Vouch in a browser and ask it from its address (OUR_ADDRESSES,
+    """A browser walks Vouch, or a client asks it, from an address of our own (OUR_ADDRESSES,
     deploy/RUNBOOK.md), which counts no client's name for ours: each call from it counts as one
     of ours (counted.OURS), its client's name after it, and its free ask is answered but not
     kept, so the counts and the asks kept are of agents not ours. The address is still not kept."""

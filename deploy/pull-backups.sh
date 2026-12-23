@@ -5,7 +5,7 @@
 # holds every event (a store of 877 MB on 12-14, when eight were pulled in a day of ships). The box
 # keeps its newest 3, the history is here: the newest 7, the newest 2 as read and each older one's
 # events.db gzipped, a quarter of its size, the oldest going while they take more than 10 GB of the
-# dev box's shared disk, the newest always kept. Run each day by the dev box's daily check. A line
+# dev box's shared disk, the newest always kept. For a run a day on the dev box. A line
 # for the backup pulled (-q: none); a line and exit 1 when the box does not answer, the pull fails,
 # the newest here is older than vouch.admin's 26 hours (admin.BACKUP_S), or the 10 GB took one: a
 # store past 3 GB, which outgrows this history. A pull killed leaves its .part folder, gone an hour

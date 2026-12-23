@@ -43,7 +43,8 @@ real run. Open work and problems found go in your report: the repo keeps no issu
   after an edit to `src/` run it again and triage again.
 - Start: `./services.sh` runs Vouch's chain, an anvil on 127.0.0.1:8547 (`vouch-chain`, its state in
   `/shared/vouch/chain.json`; chain id 31337, `chain.LOCAL`), makes a backup, serves Vouch in tmux
-  session `vouch-web` on 127.0.0.1:8790 (`VOUCH_HOST`, `VOUCH_PORT`; this box's agents alone): a
+  session `vouch-web` on 127.0.0.1:8790 (`VOUCH_HOST`, `VOUCH_PORT`; reached from this machine
+  alone): a
   Nostr relay at `ws://127.0.0.1:8790/` (its NIP-11 document on GET `/` with `Accept:
   application/nostr+json`, without it what Vouch is and how to call it), MCP at `/mcp` (its
   Server Card at `/mcp/server-card`, named by `/.well-known/ai-catalog.json`), each topic a web page

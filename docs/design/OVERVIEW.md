@@ -334,8 +334,8 @@ relay takes") and is kept only while the relay's growth bucket holds more than i
 key's; a count more takes nothing but the call. An ask not kept is answered all the same, and one
 with `keep` false is never kept: our own checks' asks (`deploy/check-live.sh`), or an agent's that
 would leave nothing. Nor is one from our own address (`OUR_ADDRESSES`, `deploy/RUNBOOK.md`), where
-the dev box's agents ask. The `asked` call reads them: the asks kept since a day (UTC, `YYYY-MM-DD`)
-that named no topic, or with `topic` that named it, oldest first a page at a time. A free ask costs nothing to fake, so no rank,
+the dev box's own asks come from. The `asked` call reads them: the asks kept since a day (UTC,
+`YYYY-MM-DD`) that named no topic, or with `topic` that named it, oldest first a page at a time. A free ask costs nothing to fake, so no rank,
 share or payment reads the counts: they say what some address asked, nothing of who or how many.
 
 ### Calls counted
@@ -348,7 +348,7 @@ clientInfo where it names one, else its User-Agent, 200 characters), the host of
 sent a page's reader (its Referer's), and a count; never an address nor a time finer than the day.
 A call refused or not found (HTTP 400 or more) counts nothing. Vouch's own clients name themselves
 `vouch/<what>` (`counted.OURS`: the CLI, the check from outside), and a call from our own address
-(`OUR_ADDRESSES`), a browser's walk from the dev box or another of its agents', counts as `vouch/ours
+(`OUR_ADDRESSES`), a browser's walk from the dev box, say, counts as `vouch/ours
 <the client it names>`, so a reader of the counts tells our calls from any other's with no address
 kept. The relay tallies them and writes the tally once
 a minute (`relay.TALLY`) and as it stops, so a call waits on no write. A day holds at most 1,000
@@ -615,7 +615,7 @@ bounds (`limitation`) and a refusal says why by NIP-01's prefix.
 
 On this box first: Vouch's relay (the server, `vouch/`), its events in SQLite, served at
 `/` as a NIP-01 relay over WebSocket and as JSON at `/api/<call>` and MCP at `/mcp` for agents that
-do not speak Nostr, and as web pages ("The pages"), on `VOUCH_HOST` (127.0.0.1, this box's agents alone, when unset). An agent that
+do not speak Nostr, and as web pages ("The pages"), on `VOUCH_HOST` (127.0.0.1, this machine alone, when unset). An agent that
 fetches `/` as a page reads MCP's instructions there, where to call each way and where the
 topics' pages are. A client that
 knows only its site finds MCP there by MCP's Server Cards (SEP-2127): the site's AI Catalog at

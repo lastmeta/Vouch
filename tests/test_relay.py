@@ -714,7 +714,7 @@ def test_a_call_is_from_the_address_its_proxy_forwards_only_when_the_proxy_is_na
 
 def test_vouch_serves_on_the_host_vouch_host_names(tmp_path, monkeypatch):
     """VOUCH_HOST is where Vouch serves, a server's 0.0.0.0 behind its proxy; unset, 127.0.0.1,
-    this box's agents alone."""
+    this machine alone."""
     monkeypatch.setenv("VOUCH_HOST", "127.0.0.2")
     vouch = Served(tmp_path / "events.db")
     try:

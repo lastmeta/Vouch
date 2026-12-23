@@ -1026,7 +1026,7 @@ def _tool(fn):
 
 def settings(**how):
     """uvicorn's settings for Vouch as services.sh and a server's deploy serve it: on VOUCH_HOST,
-    127.0.0.1 (this box's agents alone) when unset, at VOUCH_PORT; a call's address the one its
+    127.0.0.1 (this machine alone) when unset, at VOUCH_PORT; a call's address the one its
     proxy forwards (X-Forwarded-For) only from a proxy FORWARDED_ALLOW_IPS names (uvicorn reads
     it), so with none named no caller says whose it is. how: uvicorn's own, over these."""
     return {"host": os.environ.get("VOUCH_HOST") or "127.0.0.1", "port": port(),

@@ -161,9 +161,9 @@ def pds_copy(path):
 
 def test_the_pds_is_pulled_whole_each_sqlite_file_by_its_online_backup(tmp_path):
     """Bluesky's PDS, the home of Vouch's own account there, has no copy off the box but this
-    pull's: its volume, copied on the box, lands here whole, readable by this box's owner alone (its
-    signing keys are in it). Each SQLite file by SQLite's online backup, so a row still in its WAL
-    is in the copy; the WAL and shared-memory files left out, and blocks/tempt, the uploads'
+    pull's: its volume, copied on the box, lands here whole, in a folder its own user alone
+    reads (its signing keys are in it). Each SQLite file by SQLite's online backup, so a row
+    still in its WAL is in the copy; the WAL and shared-memory files left out, and blocks/tempt, the uploads'
     staging; the rest as it is."""
     import sqlite3
     d = stand_in_box(tmp_path)
