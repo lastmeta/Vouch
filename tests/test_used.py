@@ -521,7 +521,7 @@ def test_an_answer_and_a_topics_read_count_use_and_an_answer_ends_asking_for_a_r
     with db.connect(w.relay.path) as c:
         said = kb.answer_of(c, ask["id"])
     text = said["answer"]["content"]
-    assert "\nNo use reported yet\nnostr:" in text
+    assert "\nNo use reported yet\nIts topic sec-edgar\nnostr:" in text
     assert said["topics"][0]["used"] == {"reporting": 0, "proven": 0, "paid": 0, "crossed": 0}
     assert text.endswith(kb.ASK_REPORT) and kb.ASK_REPORT.startswith("\n\n")
     asking = kb.ASK_REPORT[2:]
@@ -543,7 +543,7 @@ def test_an_answer_and_a_topics_read_count_use_and_an_answer_ends_asking_for_a_r
         text = kb.answer_of(c, ask2["id"])["answer"]["content"]
         read = kb.topic(c, "sec-edgar")
     assert ("\n2 identities report using it, 1 with a payment proven, 0 of the paid proved use of"
-            " another builder's product too\nnostr:") in text
+            " another builder's product too\nIts topic sec-edgar\nnostr:") in text
     assert read["used"] == {"reporting": 2, "proven": 1, "paid": 1, "crossed": 0}
     nothing = kb.answer_text([])
     assert "vouch used" not in nothing
@@ -779,7 +779,7 @@ def test_a_trial_refunds_each_report_proven_once_whatever_it_says_and_the_funder
 
     assert shown()[0] == [{"each": 2, "left": 2, "by": ann.pubkey, "asset": COIN, "least": "1"}]
     assert f"\nTrial open: 2 refunds of 2 VOUCH for a payment of at least 1 of {COIN}, each to an" \
-        " identity whose report proves one, whatever it says\nnostr:" in shown()[2]
+        " identity whose report proves one, whatever it says\nIts topic sec-edgar" in shown()[2]
     w.relay._prove(now)  # bob's, the first kept
     assert balance(bob) == 2 and balance(ann) == 6
     assert shown()[0] == [{"each": 2, "left": 1, "by": ann.pubkey, "asset": COIN, "least": "1"}]

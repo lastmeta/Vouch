@@ -456,12 +456,13 @@ def reviewed(c, source, name):
         f" +e.kind = {COMMENT} and e.hidden_by is null", (source, name)).fetchone()[0]
 
 
-def answer_text(topics, listed=(), reviewed=()):
+def answer_text(topics, listed=(), reviewed=(), linked=False):
     """Vouch's answer as it reads: a line for what it says, then of each topic, best first, a
     line with its title and summary, one with the ask's words it lacks where it lacks one
     (match's missing), one with who wrote it where a domain did (by_text), one
     with what weighs it where anything does (behind_text), its verdicts' (verdict_lines), one with its use
-    (used_text) and its link; then the listed things found (found), a line saying them, and of
+    (used_text) and the name to read and review it by, in an answer kept as an event (linked) its
+    Nostr link too; then the listed things found (found), a line saying them, and of
     each a line with its title, name and description, one with its reviews and its id and its
     verdicts'; then the things found by their reviews (by_reviews), a line saying them, and of
     each a line with what it is, its id or topic to review it by, its verdicts' and the review's
@@ -470,7 +471,7 @@ def answer_text(topics, listed=(), reviewed=()):
     reviews rate best first, then what holds the ask's own words, whichever index holds it
     (aggregated search: Arguello et al., A Methodology for Evaluating Aggregated Search Results,
     ECIR 2011); no topic, that said last."""
-    paras = ["\n".join(lines) for _, _, lines in shown(topics, listed, reviewed)]
+    paras = ["\n".join(lines) for _, _, lines in shown(topics, listed, reviewed, linked)]
     if not topics:
         paras.append("Vouch's knowledge base has no topic for this yet. Ask again in other words,"
                       " as a builder of it would say what it does and how it works, or build it and"
@@ -482,11 +483,11 @@ MORE = ("topic", "topics"), ("thing listed", "things listed"), (
     "thing found by its reviews", "things found by their reviews")  # a run's line past its first
 
 
-def shown(topics, listed=(), reviewed=()):
+def shown(topics, listed=(), reviewed=(), linked=False):
     """An answer's runs (runs) as it shows them, each (its things, how many of its block go
     before it, its lines): its block's line saying them where the run is its first, else how many
     more of it, below what is above; then a line each, numbered on through its block."""
-    lines = topic_lines(topics), listed_lines(listed), reviewed_lines(reviewed)
+    lines = topic_lines(topics, linked), listed_lines(listed), reviewed_lines(reviewed)
     return [(things, before, [lines[k][0] if not before else
                               f"{len(things)} more {MORE[k][len(things) > 1]}, below what is above"
                               " by weighed reviews of your need, then by match:",
@@ -549,11 +550,12 @@ def review_line(r):
     return f'{rated} by a reviewer weighed {r["weight"]} of 100: "{r["content"]}"'
 
 
-def topic_lines(topics):
+def topic_lines(topics, linked=False):
     """The lines of an answer saying its topics (answer_text)."""
     lines = [f"Vouch's knowledge base has {len(topics)} topic{'s' * (len(topics) > 1)} for this,"
              " best first by weighed reviews of your need, then by match. These share your"
-             " words: judge by their summaries, and ask again in other words if none fits."]
+             " words: judge by their summaries, and ask again in other words if none fits. Its"
+             " topic name reads it (topic) and reviews it (review)."]
     for n, t in enumerate(topics, 1):
         missing = (f"Missing: {', '.join(t['missing'])}"
                    f"{f' and {more} more' if (more := t['missed'] - len(t['missing'])) else ''}"
@@ -561,7 +563,8 @@ def topic_lines(topics):
         head = (f"\n{n}. {t['title']}: {t['summary']}", missing, by_text(t), behind_text(t))
         lines.append("\n".join(filter(None, head))
                      + "".join(map(verdict_lines, t.get("verdicts", ())))
-                     + f"\n{used_text(t)}{trial_text(t)}\nnostr:{t['naddr']}")
+                     + f"\n{used_text(t)}{trial_text(t)}\nIts topic {t['topic']}"
+                     + (f"\nnostr:{t['naddr']}" if linked else ""))
     return lines
 
 
@@ -618,7 +621,7 @@ def answer(c, ask, secret, now=None, found=None):
     relay's, matched before it kept the ask); kept with each topic's score (answer_of)."""
     now = int(time.time()) if now is None else now
     topics, listed, reviewed = answering(c, ask["content"]) if found is None else found
-    made = nostr.sign(secret, 1, answer_text(topics, listed, reviewed), [
+    made = nostr.sign(secret, 1, answer_text(topics, listed, reviewed, linked=True), [
         ["e", ask["id"], "", "root", ask["pubkey"]],
         *(["p", p] for p in dict.fromkeys([ask["pubkey"], *(t["author"] for t in topics)])),
         ["t", "vouch"], *(["a", f"{WIKI}:{t['author']}:{t['topic']}"] for t in topics),

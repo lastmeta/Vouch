@@ -263,19 +263,22 @@ def test_a_topic_published_then_asked_for_by_text_by_event_and_read(api, ann, bo
         **kb.card(fred), "plus": 0, "shares": 0, "used": NONE, "trials": []}}
     unsigned = api.ok("ask", text="where do I get US macro series?")
     assert unsigned["ask"] is None and unsigned["answer"] is None
-    assert [t["topic"] for t in unsigned["topics"]] == ["fred-api"]
+    assert unsigned["topics"] == [{"topic": "fred-api", "title": "FRED API"}]  # the text says more
     assert unsigned["text"].startswith("Vouch's knowledge base has 1 topic")
+    assert "\nIts topic fred-api\n" in unsigned["text"] + "\n" and "nostr:" not in unsigned["text"]
     assert api.api("search", {"query": "where do I get US macro series?", "kinds": [1]}) \
         == (200, {"events": []})  # an unsigned ask is not kept
     ask = bob.ask("US macro series for a model?")
     signed = api.ok("ask", event=ask)
     assert signed["ask"] == ask["id"] and signed["answer"]["pubkey"] == VOUCH.pubkey
-    assert [t["version"] for t in signed["topics"]] == [fred["id"]]
+    assert signed["topics"] == unsigned["topics"]
+    assert f"\nIts topic fred-api\nnostr:{kb.card(fred)['naddr']}" in signed["text"]
     status, same = api.api("ask", {"event": ask})  # again: the answer kept
     assert status == 200 and same == signed
     thread = api.ok("thread", id=nostr.note(ask["id"]))
     assert thread["root"] == ask and thread["replies"][0]["id"] == signed["answer"]["id"]
-    assert thread["vouch"]["topics"] == signed["topics"]
+    [whole] = thread["vouch"]["topics"]  # a thread keeps each card whole
+    assert whole["version"] == fred["id"] and whole["summary"] == "US macro series"
     topic = api.ok("topic", name="FRED API")
     assert topic["shown"]["version"] == fred["id"] and topic["shown"]["plus"] == 0
     assert api.api("topic", {"name": "FRED API"}) == (200, topic)
@@ -288,8 +291,8 @@ def test_an_ask_names_after_its_topics_the_listed_things_its_words_match(api, tm
     with db.connect(tmp_path / "events.db") as c:
         gather.read(c, Source(page([SPEECH])), now=T)
     said = api.ok("ask", text="air conditioner prices", keep=False)
-    assert said["topics"] == [] and [f["name"] for f in said["listed"]] == [
-        "ac.compare/air-conditioners"]
+    assert said["topics"] == [] and said["listed"] == [
+        {"id": "https://compare.ac/api/mcp", "name": "ac.compare/air-conditioners"}]
     assert ("\n1. compare.ac (ac.compare/air-conditioners): US air conditioners in stock, with dated"
             " store prices.\nNot yet reviewed: its id https://compare.ac/api/mcp\n") in said["text"]
     assert said["text"].endswith(kb.ASK_REPORT) and "reviews it (review)" in said["text"]
@@ -1152,8 +1155,8 @@ def test_an_ask_by_text_names_after_the_listed_things_those_its_weighed_reviews_
         for e in (by.sign(30382, "", [["d", ann.pubkey], ["rank", "80"]], at), mine):
             assert store.accept(c, e)[0]
     found = api.ok("ask", text="trims whitespace csv", keep=False)
-    assert found["topics"] == [] and found["listed"] == [] and [
-        (t["id"], t["review"]["id"]) for t in found["reviewed"]] == [(left["id"], mine["id"])]
+    assert found["topics"] == [] and found["listed"] == [] and found["reviewed"] == [
+        {"kind": "thing", "id": left["id"], "review": {"id": mine["id"]}}]
     assert f"Review it by its id pkg:npm/left-pad\nRated 0.9 by a reviewer weighed 80 of 100: " \
         f'"{said}"' in found["text"] and "reviews it (review)" in found["text"]
     assert found["text"].startswith("1 thing found by what its weighed reviews say, best first by")

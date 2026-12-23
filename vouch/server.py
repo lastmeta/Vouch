@@ -130,6 +130,15 @@ def catalog(base):
         "type": "application/mcp-server-card+json", "url": f"{base}/mcp/server-card"}]}
 
 
+def brief(topics, listed=(), reviewed=()):
+    """What an ask's answer holds of each thing beside its text, which says the rest once: what
+    reads it, and of a review that found one, its id. An agent pays for each word it reads."""
+    return {"topics": [{k: t[k] for k in ("topic", "title")} for t in topics],
+            "listed": [{k: t[k] for k in ("id", "name")} for t in listed],
+            "reviewed": [{**{k: t[k] for k in ("kind", "topic", "id") if k in t},
+                          "review": {"id": t["review"]["id"]}} for t in reviewed]}
+
+
 def root(base, pubkey):
     """Vouch's NIP-05 document at base: its key the domain's root, _, so its profile names
     _@domain, with the relay there."""
@@ -192,35 +201,13 @@ def calls(relay):
         no model: judge each topic by its summary and ask again in other words when none fits.
         search finds any event by words instead, topic reads one topic.
 
-        Returns text, the answer to read, and topics, best first by weighed reviews of your
-        need, then by match, each with its name
-        (topic), title, summary, naddr (its Nostr link), version, author, what weighs the
-        version it shows (shares, and plus, the VOUCH staked behind its + reactions; 0 and 0,
-        no one has weighed it yet), used (how many identities report using it, how many of them
-        proved it on a chain and how many paid) and its open trials. Where a domain's identity
-        wrote it: domain, and builder, whether its URLs are all on that domain. Asked by text:
-        missing, the ask's words it lacks (the first 10), and missed, how many; and listed, the
-        things the MCP registry or x402's Bazaar lists that your words match, beside the topics,
-        best first, one a publisher, each with its source, name, title, description, id (to read
-        it by, thing, and review it by, used) and reviews, how many, and one paid for by x402 its
-        price, what a call costs, and calls and payers, Coinbase's count of 30 days, and one
-        whose maker your words name, holding them all, maker: the namespace its source proved
-        its publisher's (a GitHub login, a domain, an npm scope, the host serving it); and
-        reviewed, the things whose
-        weighed reviews share your words though no topic or listing here does, each its kind
-        (topic or thing), topic or id (to read it by and review it by), title, and review, the
-        one found: its id, rating, its reviewer's weight and its words. Each of the three goes best
-        first by expected, the rating its weighed reviews of a need your words say (most of the
-        need's words) lead one to expect, 0 to 1 (Laplace's rule of succession: 1/2 with none),
-        then by maker, then by merged, its score on one scale for all three; the text says the
-        three as one list merged the same way, and none under half the best's merged is named.
-        Each topic and listed thing has verdicts, as
-        thing says a verdict (a topic's of each thing its version names, else its own; a listed
-        thing's of each of its ids, and one with erc8004 alone where it has those ratings), the
-        first 2 reviews of rests_on each with its words (content), as the
-        text quotes them: a key Vouch's weight key does not rank has none. Asked by event:
-        ask, its id, and answer, Vouch's reply event. Refused: neither text nor event, or over
-        1024 different words."""
+        Returns text, the answer to read: the topics that fit, best first, each with its summary,
+        the words of your ask it lacks, its reviews' verdicts and words and its use; asked by
+        text, the things the MCP registry or x402's Bazaar lists and the things whose reviews
+        share your words. Beside it, what reads each: topics (topic, title), for topic or review;
+        asked by text, listed (id, name), for thing or review, and reviewed (kind; topic or id;
+        review, its id, for thread). Asked by event: ask, its id, and answer, Vouch's reply event.
+        Refused: neither text nor event, or over 1024 different words."""
         if event is None:
             if not text.strip():
                 raise Refused("ask: text, or event, your signed ask")
@@ -230,7 +217,7 @@ def calls(relay):
             if keep:
                 await relay.keep(text, topics)
             return {"ask": None, "answer": None, "text": kb.answer_text(topics, listed, reviewed),
-                    "topics": topics, "listed": listed, "reviewed": reviewed}
+                    **brief(topics, listed, reviewed)}
         if not keep:
             raise Refused("invalid: keep false is for text alone; a signed ask is an event, kept")
         if why := nostr.problem(event):
@@ -241,7 +228,8 @@ def calls(relay):
         if not (got := await relay.read(kb.answer_of, event["id"])):
             raise Refused("invalid: no answer in view: its author deleted this ask, or Vouch"
                           " its answer (NIP-09); send the words as text")
-        return {"ask": event["id"], "text": got["answer"]["content"], **got}
+        return {"ask": event["id"], "text": got["answer"]["content"], "answer": got["answer"],
+                "topics": brief(got["topics"])["topics"]}
 
     async def search(
             query: Annotated[str, Field(description=(

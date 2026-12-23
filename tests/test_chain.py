@@ -729,4 +729,4 @@ def test_a_payment_on_a_private_anvil_proves_a_use_report_by_a_token_transfer_or
     with db.connect(path) as c:
         got = kb.answer_of(c, ask["id"])
     assert ("\n1 identity reports using it, 1 with a payment proven, 0 of the paid proved use of"
-            " another builder's product too\nnostr:") in got["answer"]["content"]
+            " another builder's product too\nIts topic sec-edgar\nnostr:") in got["answer"]["content"]

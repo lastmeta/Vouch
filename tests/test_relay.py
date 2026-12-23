@@ -1072,12 +1072,12 @@ def test_what_a_topic_shows_is_kept_as_each_event_that_can_change_it_is_and_an_a
             assert client.publish(e)[2:] == [True, ""], e
 
     def shown():
-        """The version fred shows, as an ask by text alone names it."""
+        """The version fred shows, as an ask by text alone names it: by its title."""
         [named] = call("ask", text="FRED macro rates series")["topics"]
-        return named["version"]
+        return {"FRED": a["id"], "FRED, bob's": b["id"]}[named["title"]]
 
     a = ann.topic("fred", "FRED macro series rates", title="FRED", at=next(at))
-    b = bob.topic("fred", "FRED macro series rates, bob's", title="FRED", at=next(at))
+    b = bob.topic("fred", "FRED macro series rates, bob's", title="FRED, bob's", at=next(at))
     kept(a)
     assert shown() == a["id"]  # a version, a topic's first
     kept(b)
@@ -1110,7 +1110,7 @@ def test_what_a_topic_shows_is_kept_as_each_event_that_can_change_it_is_and_an_a
     del computed[:]
     ask = carl.ask("FRED macro rates series", next(at))
     kept(ask)
-    assert [t["version"] for t in call("ask", event=ask)["topics"]] == [b["id"]]
+    assert [t["title"] for t in call("ask", event=ask)["topics"]] == ["FRED, bob's"]
     view = call("topic", name="fred")
     assert view["shown"]["version"] == shown() == b["id"] and view["shown"]["shares"] == 0
     assert not computed
