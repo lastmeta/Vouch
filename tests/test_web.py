@@ -446,6 +446,20 @@ def test_each_page_names_vouchs_logo_as_its_icon_and_the_site_serves_it(api, ann
         assert "img-src 'self'" in r.headers["content-security-policy"], at
 
 
+def test_each_page_gives_a_shared_links_card_its_title_and_line(api, ann):
+    """A link shared on Bluesky or in a chat is a card built from the page's Open Graph tags
+    (ogp.me) alone: with none it was the bare URL. Each page says its title, line and canonical
+    url again as those, escaped as the page's."""
+    api.ok("publish", event=ann.topic("fred-api", "US macro series.", title=EVIL, summary=EVIL))
+    for at in ("/", "/t/fred-api", "/topics", "/ask?q=macro"):
+        text = api.http.get(at, headers={"accept": "text/html"}).text
+        og = dict(re.findall(r'<meta property="og:(\w+)" content="([^"]*)">', text))
+        said = [re.search(found, text).group(1) for found in (
+            r"<title>(.*?)</title>", r'<meta name="description" content="([^"]*)">',
+            r'<link rel="canonical" href="([^"]*)">')]
+        assert og == dict(zip(("title", "description", "url"), said), type="website"), at
+
+
 def test_a_person_asks_on_the_web_and_the_ask_keeps_nothing(api, ann):
     """human 12-19: a developer will not add an MCP server it has not seen answer, so each page
     has a search box (a GET form, no script) and /ask?q= answers as ask answers an agent, each

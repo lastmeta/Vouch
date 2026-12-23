@@ -144,13 +144,16 @@ def search(base, q=""):
 
 
 def head(url, title, summary, robots=""):
-    """A page's head and the body's start: its title and summary, its canonical url, its icons
-    and the one style; robots, its meta's."""
+    """A page's head and the body's start: its title, summary and canonical url, said again as
+    the Open Graph tags (ogp.me) a shared link's card is built from, its icons and the one style;
+    robots, its meta's."""
+    og = "".join(f'<meta property="og:{k}" content="{esc(v)}">' for k, v in (
+        ("type", "website"), ("url", url), ("title", title), ("description", summary)))
     return ('<!DOCTYPE html>\n<html lang="en"><head><meta charset="utf-8">'
             '<meta name="viewport" content="width=device-width, initial-scale=1">'
             f'<title>{esc(title)}</title><meta name="description" content="{esc(summary)}">'
             + (f'<meta name="robots" content="{robots}">' if robots else "")
-            + f'<link rel="canonical" href="{esc(url)}">{ICON_LINKS}<style>{STYLE}</style>'
+            + f'<link rel="canonical" href="{esc(url)}">{og}{ICON_LINKS}<style>{STYLE}</style>'
             "</head><body>")
 
 
