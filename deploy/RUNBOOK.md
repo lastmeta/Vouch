@@ -167,15 +167,16 @@ Its undo: `mcp-publisher status --status deleted dev.vouchindex/vouch <version>`
 
 The box keeps its newest 3 in `/shared/vouch/backups` (`VOUCH_KEEP`, compose.yml's backup), one
 each day and one before each deploy: each is a whole copy of a store `relay.GROWTH` lets grow 576 MB
-a day, so more would fill its disk before check-live's 80% can say so. Off the box, the vouch
-owner's daily CHECK pulls the newest, when newer, into the dev box's `/shared/vouch-live/backups`
-(the newest holds every event, so one between looks is not pulled), the history: the newest 7, the
-oldest going while they take more than 10 GB of its shared disk. It says when one went so, or the
-newest there is over 26 hours old:
+a day, so more would fill its disk before check-live's 80% can say so. Off the box, a daily check
+pulls the newest, when newer, into the dev box's `/shared/vouch-live/backups` (the newest holds
+every event, so one between looks is not pulled), the history: the newest 7, all but the newest 2
+with `events.db` gzipped, the oldest going while they take more than 10 GB of its shared disk. It
+says when one went so, or the newest there is over 26 hours old:
 
     deploy/pull-backups.sh
 
-The box lost: a new one (A new box), shipped, then the newest backup put back on it and restored:
+The box lost: a new one (A new box), shipped, then the newest backup put back on it and restored
+(an older one's `events.db.gz` first: `gunzip` it):
 
     tar -C /shared/vouch-live/backups -cz <backup> | deploy/box.sh "tar -xz -C /shared/vouch/backups"
     deploy/box.sh "cd /root/vouch && docker compose stop web && docker compose run --rm -T web python -m vouch.admin restore <backup> && docker compose up -d web"
