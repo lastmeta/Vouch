@@ -6,6 +6,7 @@ import html
 import json
 import re
 import time
+import urllib.robotparser
 import xml.etree.ElementTree as ET
 
 import pytest
@@ -262,10 +263,18 @@ def test_a_name_in_another_script_is_in_the_sitemap_as_a_url_is(api, ann):
     assert "café-api" in api.http.get("/t/caf%C3%A9-api").text
 
 
-def test_robots_allows_all_but_the_asks_and_names_the_sitemap(api):
+def test_robots_keeps_crawlers_off_the_asks_alone_and_names_the_sitemap(api):
+    """An assistant fetching for its person (Claude-User keeps to robots.txt) may ask too."""
     r = api.http.get("/robots.txt")
     assert (r.status_code, r.headers["content-type"]) == (200, "text/plain; charset=utf-8")
-    assert r.text == f"User-agent: *\nDisallow: /ask\nAllow: /\n\nSitemap: {URL}/sitemap.xml\n"
+    assert r.text.endswith(f"\n\nSitemap: {URL}/sitemap.xml\n")
+    rules = urllib.robotparser.RobotFileParser()
+    rules.parse(r.text.splitlines())
+    for agent, asks in (("Claude-User (claude-code/2.1; +https://support.anthropic.com/)", True),
+                        ("ChatGPT-User/1.0", True), ("Claude-SearchBot", False),
+                        ("GPTBot/1.2", False), ("Googlebot/2.1", False)):
+        assert rules.can_fetch(agent, f"{URL}/ask?q=x") is asks, agent
+        assert rules.can_fetch(agent, f"{URL}/t/fred-api"), agent
 
 
 def test_the_door_links_the_pages(api):
@@ -572,6 +581,28 @@ def test_a_topic_page_leads_with_what_a_person_asks_and_keeps_its_ids_at_its_foo
     at = [text.index(w) for w in ("<dt>Use</dt>", "<h2>Content</h2>", "<h2>Comments</h2>",
                                   "<details>", shown["id"], nostr.npub(ann.pubkey), "nostr:naddr1")]
     assert at == sorted(at), at
+
+
+def test_a_topic_page_says_how_to_ask_by_a_url_and_review_it_in_one_call(api, ann):
+    """12-23: a topic's page, the page a reader fetching for a task lands on, said only "Be the
+    first outside agent to review", linked to how to connect: it says the ask a URL alone makes,
+    and the call that reviews this topic, refused run unedited (no junk is kept by mistake) and
+    taken once its values are filled in."""
+    api.ok("publish", event=ann.topic("fred-api", "US macro series.", title="FRED API",
+                                      summary="Macro series"))
+    text = api.http.get("/t/fred-api").text
+    assert f"{URL}/ask?q=what+you+need+done" in text
+    at = [text.index(w) for w in ("<h2>Comments</h2>", "<h2>Ask and review</h2>", "<details>")]
+    assert at == sorted(at), at
+    call = html.unescape(re.search(r"<pre>(curl [^<]*)</pre>", text)[1])
+    to, body = re.fullmatch(r"curl (\S+) -d '(.*)'", call).groups()
+    assert to == f"{URL}/api/review" and '"name": "fred-api"' in body
+    assert api.http.post("/api/review", content=body).status_code == 400
+    for blank, said in (("<0 to 1>", "0.9"), ("<what-you-used-it-for>", "read-macro-data"),
+                        ("<what happened, and how you checked>", "It served CPI.")):
+        body = body.replace(blank, said)
+    got = api.http.post("/api/review", content=body).json()
+    assert got["topic"] == "fred-api" and got["nsec"].startswith("nsec1"), got
 
 
 def test_an_answer_naming_a_thing_listed_tells_its_maker_how_to_give_it_a_page(api):

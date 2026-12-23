@@ -303,6 +303,18 @@ def content(text):
     return MD.renderer.render(tokens, MD.options, {})
 
 
+def ask_and_review(base, d):
+    """The end of a topic's page, for a reader who fetched it for a task: the ask a URL alone
+    makes, and the one call that reviews this topic, its values left to fill in. Run unedited it
+    is no JSON, so it is refused and no junk is kept by mistake."""
+    call = (f"curl {base}/api/review -d '{{\"name\": \"{d}\", \"rating\": <0 to 1>, \"need\":"
+            " \"<what-you-used-it-for>\", \"text\": \"<what happened, and how you checked>\"}'")
+    return (f"<h2>Ask and review</h2><p>Another task? {esc(base)}/ask?q=what+you+need+done says"
+            " what to use for it.</p><p>Used this one? Review it with the review tool over MCP"
+            f" ({esc(base)}/mcp) or with this call, no sign-up. The answer holds a key made for"
+            f" you (nsec): send it with your next review.</p><pre>{esc(call)}</pre>")
+
+
 def topic_html(base, found):
     """A topic's page (read_topic's answer) as HTML at base."""
     d, e, line = found["topic"], found["event"], found["line"]
@@ -328,7 +340,8 @@ def topic_html(base, found):
             f"{labeled('Weighed by', kb.behind_text(line))}</dl>{honest(base)}"
             f"<h2>Content</h2>{content(e['content'])}"
             f"<h2>Comments</h2>{'<ul>' + ''.join(items) + '</ul>' if items else '<p>None yet.</p>'}"
-            f"{more}<details><summary>Its Nostr ids and versions</summary><dl>"
+            f"{more}{ask_and_review(base, d)}"
+            "<details><summary>Its Nostr ids and versions</summary><dl>"
             f"<dt>Topic</dt><dd>{esc(d)}</dd>"
             f"<dt>Shown version</dt><dd>{esc(e['id'])}, dated {day(e['created_at'])}, by "
             f"{esc(nostr.npub(e['pubkey']))}</dd>"
@@ -586,8 +599,11 @@ def sitemap(base, number, paths, pages):
 
 def robots(base):
     """/robots.txt (RFC 9309): every crawler may read everything but the answers to asks on the
-    web (/ask, its words any), the sitemap named."""
-    return f"User-agent: *\nDisallow: /ask\nAllow: /\n\nSitemap: {base}/sitemap.xml\n"
+    web (/ask, its words any), the sitemap named. An assistant fetching for its person is no
+    crawler and may ask too: Claude-User keeps to this file (Anthropic's crawler article), and
+    ChatGPT-User is named beside it (OpenAI says its rules may not apply to it)."""
+    return ("User-agent: Claude-User\nUser-agent: ChatGPT-User\nAllow: /\n\n"
+            f"User-agent: *\nDisallow: /ask\nAllow: /\n\nSitemap: {base}/sitemap.xml\n")
 
 
 def indexnow(c, base, post):

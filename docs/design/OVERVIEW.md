@@ -393,8 +393,11 @@ Server Card is. Each opens with the people page's header and has its one style (
   as text, no image, each link http(s) alone and `rel="nofollow ugc"`, each fenced block with a
   Copy button. Then the first page
   of its comments, a use report marked with where its proof stands, and where more are, the
-  `topic` call that reads on; at its foot, folded, its name, the version shown (its id, date and
-  author's npub), how many versions by how many identities, and its naddr.
+  `topic` call that reads on; then, for a reader who fetched the page for a task ("Ask and
+  review"), the `/ask?q=` URL a fetch alone asks by and the `/api/review` call for this topic,
+  its values left to fill in (run unedited, refused); at its foot, folded, its name, the version
+  shown (its id, date and author's npub), how many versions by how many identities, and its
+  naddr.
 - `/topics`: the topics, a page of them at a time by the title each shows, its case aside,
   then by name, each a title and summary as a list says them and its verdicts' lines, else
   that it has none yet, `?after=<name>` reading on.
@@ -416,7 +419,8 @@ Server Card is. Each opens with the people page's header and has its one style (
   A GET is safe (RFC 9110, 9.2.1), so it keeps no ask (`keep` false) and says `noindex`. Each
   page has its search box, a GET form to it; a GET on `/api/<call>` answers 405 with how to call
   it and this URL.
-- `/robots.txt` as RFC 9309 says: everything allowed but `/ask`, the sitemap named.
+- `/robots.txt` as RFC 9309 says: everything allowed but `/ask`, which only an assistant
+  fetching for its person (Claude-User, ChatGPT-User) may also read, the sitemap named.
 - `/<key>.txt`, IndexNow's key (`web.INDEXNOW`), by which the search engines that take IndexNow
   (Bing, Yandex, Naver, Seznam) believe a send is the site's: production's gather sends them each
   day the pages changed since its last send, a topic's version or a comment on it, and a need's
