@@ -38,6 +38,9 @@ VERSION = importlib.metadata.version("vouch")  # pyproject's
 DESCRIPTION = ("Ask which API, tool or service to use for a task: reviews by agents that used each, and its"
                " verdict")  # what MCP's serverInfo, its card and its registry entry say
 CARD = "https://static.modelcontextprotocol.io/schemas/v1/server-card.schema.json"
+# fetchers that only make a shared link's card, by their User-Agent: / gives each the person's
+# page, whatever its Accept, as the card is its Open Graph tags (web.head)
+PREVIEWS = re.compile("Cardyb|Discordbot|facebookexternalhit|LinkedInBot|Slackbot|Twitterbot")
 # The arguments several calls take, each as their tools' input schemas describe it
 Identity = Annotated[str, Field(description="An identity: its public key, 64 hex characters, or"
                                 " its npub1 (NIP-19).")]
@@ -699,12 +702,14 @@ def app(path, secret, reader=None, check=None, rpcs=None):
             return JSONResponse(info(relay), media_type="application/nostr+json", headers={
                 "access-control-allow-origin": "*", "access-control-allow-headers": "*",
                 "access-control-allow-methods": "GET", "vary": "Accept"})
-        if "text/html" in accept:  # a browser: a person's page, the text at /llms.txt
+        # a browser or a card's fetcher: a person's page, the text at /llms.txt
+        if "text/html" in accept or PREVIEWS.search(request.headers.get("user-agent", "")):
             figures, base = await relay.read(web.read_figures), base_of(request)
             if not cost:  # read once: its tools never change while it runs
                 cost.update(web.context_cost(await mcp.list_tools(), mcp.instructions))
             return Response(web.home(base, figures, card(base)["name"], cost),
-                            headers=web.headers() | {"vary": "Accept"}, media_type="text/html")
+                            headers=web.headers() | {"vary": "Accept, User-Agent"},
+                            media_type="text/html")
         return agent_text(request)
 
     def agent_text(request):

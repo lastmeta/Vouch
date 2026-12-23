@@ -374,7 +374,8 @@ the topic a person's agent was sent to. Each is HTML made at `vouch/web.py`, eve
 wrote escaped and no script served, and each URL is made for the one it was asked at, as the
 Server Card is. Each opens with the people page's header and has its one style (human, 12-19).
 
-- `/` for a browser (an Accept with `text/html`): the people page, what Vouch is and how it works,
+- `/` for a browser (an Accept with `text/html`) or a shared link's card fetcher (`server.PREVIEWS`):
+  the people page, what Vouch is and how it works,
   what moves (the things listed, the reviews of the last 7 days, the newest's day), how each
   client connects and what leaves the machine; `explain.<domain>`, its first home, sends there.
 - `/t/<name>`: a topic by its name as NIP-54 normalizes it (another spelling is sent to it,

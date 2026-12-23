@@ -1156,6 +1156,20 @@ def test_the_landing_page_links_its_glama_connector_listing(api):
     assert f'href="https://glama.ai/mcp/connectors/{name}"' in r.text
 
 
+def test_a_link_card_fetcher_at_the_root_reads_the_page(api):
+    """Bluesky's card service sends no Accept (asked of it 12-23), so the card of a shared home
+    link was the agent text under its bare URL. A fetcher that only makes a link's card, named by
+    its User-Agent, gets the page and its Open Graph tags."""
+    for agent in ("Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; Bluesky"
+                  " Cardyb/1.1; +mailto:support@bsky.app) Chrome/W.X.Y.Z Safari/537.36",
+                  "Slackbot-LinkExpanding 1.0 (+https://api.slack.com/robots)",
+                  "facebookexternalhit/1.1", "Twitterbot/1.0"):
+        r = api.http.get("/", headers={"user-agent": agent, "accept": "*/*"})
+        assert r.headers["content-type"] == "text/html; charset=utf-8", agent
+        assert '<meta property="og:title"' in r.text, agent
+        assert r.headers["vary"] == "Accept, User-Agent", agent
+
+
 def test_a_browser_at_the_root_reads_a_page_and_an_agent_the_text_as_before(api):
     """vouchindex.dev had no homepage a person could read. A browser (an Accept that
     includes text/html) gets the landing page, with the MCP URL and a link to /llms.txt for an LLM
