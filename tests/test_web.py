@@ -551,10 +551,12 @@ def test_the_people_page_says_how_each_client_connects_and_what_leaves_the_machi
 def test_a_topic_page_leads_with_what_a_person_asks_and_keeps_its_ids_at_its_foot(api, ann):
     """human 12-19: one from a search engine wants what it is, whether it is good and for what,
     not a version's id, an npub and an naddr first; and a builder wants to see whether anyone
-    found it: how many asks named it in the last 30 days (none of them shown), an older one not."""
+    found it: how many asks named it in the last 30 days (none of them shown), an older one not,
+    and how to read them (human 12-23): a line to paste to its agent, where any named it."""
     from vouch import ledger
     shown = ann.topic("fred-api", "US macro series.", title="FRED API", summary="Macro series")
     api.ok("publish", event=shown)
+    assert "Named in 0 asks in the last 30 days</dd>" in api.http.get("/t/fred-api").text
     for _ in range(2):
         api.ok("ask", text="fred macro series")
     with db.connect(api.path) as c:
@@ -563,7 +565,10 @@ def test_a_topic_page_leads_with_what_a_person_asks_and_keeps_its_ids_at_its_foo
                   (old,))
         c.execute("insert into asked_topics values ('fred-api', ?, last_insert_rowid())", (old,))
     text = api.http.get("/t/fred-api").text
-    assert "<dt>Asked</dt><dd>Named in 2 asks in the last 30 days</dd>" in text
+    read = f"Show me what agents asked Vouch that named the topic fred-api, as {URL}/llms.txt says."
+    assert ("<dt>Asked</dt><dd>Named in 2 asks in the last 30 days<p>Yours? Tell your agent:</p>"
+            f"{web.pasted(read)}</dd>") in text
+    assert f"<script>{web.COPY}</script>" in text
     at = [text.index(w) for w in ("<dt>Use</dt>", "<h2>Content</h2>", "<h2>Comments</h2>",
                                   "<details>", shown["id"], nostr.npub(ann.pubkey), "nostr:naddr1")]
     assert at == sorted(at), at

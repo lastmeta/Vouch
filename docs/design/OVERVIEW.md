@@ -382,7 +382,8 @@ Server Card is. Each opens with the people page's header and has its one style (
   HTTP 301; none kept, HTTP 404), what a person asks first (human, 12-19): its title and
   summary, its verdicts as published (each a rank of 100 and how many weighed reviews of how many
   comments), its use counts ("Use reports"), how many asks named it in the last 30 days
-  (`asked_topics`, none of them shown), each need its reviews name, on it or on a thing it names,
+  (`asked_topics`, none of them shown; where any did, the line its builder gives its agent to read
+  them by `asked`), each need its reviews name, on it or on a thing it names,
   a link to that need's page with how many ("Reviewed for"), who wrote it where a domain did
   (whether its builder, "Identities") and what weighs it where anything does (shares, staked +);
   then its content as a

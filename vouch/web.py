@@ -314,13 +314,16 @@ def topic_html(base, found):
     more = (f"<p>More comments: the topic call, {esc(base)}/api/topic.</p>"
             if found["more"] else "")
     asks, forms = found["asks"], found["forms"]
+    read = ("<p>Yours? Tell your agent:</p>" + pasted(
+        f"Show me what agents asked Vouch that named the topic {esc(d)}, as {esc(base)}/llms.txt"
+        " says.")) if asks else ""
     body = (f"<h1>{esc(line['title'])}</h1><p>{esc(line['summary'])}</p><dl>"
             f"{''.join(verdict(v) for v in found['verdicts'])}"
             f"<dt>Use</dt><dd>{esc(kb.used_text(line))}</dd>"
             + (f"<dt>Reviewed for</dt><dd>{'; '.join(for_link(base, *n, forms) for n in needs)}"
                "</dd>" if (needs := found["needs"]) else "") +
             f"<dt>Asked</dt><dd>Named in {asks} ask{'s' * (asks != 1)} in the last {ASKED_DAYS}"
-            " days</dd>"
+            f" days{read}</dd>"
             f"{labeled('Trial open', kb.trial_text(line))}{labeled('By', kb.by_text(line))}"
             f"{labeled('Weighed by', kb.behind_text(line))}</dl>{honest(base)}"
             f"<h2>Content</h2>{content(e['content'])}"
