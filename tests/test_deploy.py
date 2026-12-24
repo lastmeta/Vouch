@@ -216,3 +216,10 @@ def test_the_pds_copies_kept_are_the_newest_7_as_the_backups(tmp_path):
     assert r.returncode == 0, r.stdout + r.stderr
     kept = sorted(p.name for p in d["pds"].iterdir())
     assert len(kept) == 7 and kept[:6] == old[-6:]
+
+
+def test_web_never_holds_the_weight_keys_secret():
+    """The weight key's secret is never where Vouch serves (weight.KEY): web reads the whole of
+    .env, whose second key is gather's alone, so its environment blanks it."""
+    web = (DEPLOY / "compose.yml").read_text().split("\n  web:\n")[1].split("\n  backup:\n")[0]
+    assert 'env_file: .env' in web and '\n      VOUCH_KEY_WEIGHT: ""' in web

@@ -61,6 +61,7 @@ services:
       # X-Forwarded-For believed from the front alone (server.settings): a call's address is the
       # rightmost not of it, the one Caddy adds, whatever a client or another app sent
       FORWARDED_ALLOW_IPS: *front
+      VOUCH_KEY_WEIGHT: ""  # .env's other key, gather's alone: never where Vouch serves
     networks:
       # a service's name alone answers for every app's on front, so the front's site names this
       front: {aliases: [vouch-web]}

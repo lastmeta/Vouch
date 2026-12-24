@@ -22,7 +22,7 @@ from eth_utils import is_checksum_address
 from websockets.exceptions import WebSocketException
 from websockets.sync.client import connect
 
-from vouch import PUBLIC, chain, counted, kb, keys, ledger, nostr, relay_url, store
+from vouch import PUBLIC, chain, counted, kb, keys, ledger, nip05, nostr, relay_url, store
 from vouch import used as usage
 
 TIMEOUT = 60  # seconds a call may take
@@ -273,10 +273,7 @@ def react(args):
 
 def comment(args):
     _, secret = signer(args)
-    now = post(url(), "topic", {"name": args.name})["shown"]["event"]
-    at, kind, by = nostr.address(now), str(kb.WIKI), now["pubkey"]
-    tags = [["A", at], ["K", kind], ["P", by], ["a", at], ["e", now["id"], "", by], ["k", kind],
-            ["p", by]]
+    tags = usage.on_topic(post(url(), "topic", {"name": args.name}))
     return {"id": sent(secret, kb.COMMENT, args.text, tags)["id"]}
 
 
@@ -285,9 +282,12 @@ def payee(text):
     pays it on the same chain (used.paid)."""
     where, _, token = text.rpartition(":") if text.count(":") > 1 else (text, "", "")
     chain_id, address = usage.onchain(where, "an address", 40)
+    checksummed(where.partition(":")[2])
     tag = ["i", "ethereum:%d:address:%s" % (chain_id, address)]
-    return tag + (["ethereum:%d:address:%s" % usage.onchain(f"{chain_id}:{token}", "a token", 40)]
-                  if token else [])
+    if token:
+        tag.append("ethereum:%d:address:%s" % usage.onchain(f"{chain_id}:{token}", "a token", 40))
+        checksummed(token)
+    return tag
 
 
 def least(text):
@@ -356,10 +356,7 @@ def profile(args):
     _, secret = signer(args)
     me = {"identity": nostr.pubkey(secret)}
     was = (got := post(url(), "profile", me))["profile"]
-    try:
-        said = dict(json.loads(was["content"])) if was else {}
-    except (ValueError, TypeError):  # another client's, not a JSON object
-        said = {}
+    said = (was and nip05.json_object(was["content"])) or {}  # another client's may be no object
     if not (given := {k: v for k in PROFILE if (v := getattr(args, k)) is not None}):
         return {**got, "id": was and was["id"], "profile": said}
     said |= given
@@ -373,7 +370,7 @@ def identity(text):
     """A pubkey from a name in the key file, a hex pubkey or an npub."""
     if nostr.HEX64.fullmatch(text):
         return text
-    if text.startswith("npub1"):
+    if text.removeprefix("nostr:").startswith("npub1"):
         return nostr.decode(text)["pubkey"]
     if not (secret := keys.secret(text, make=False)):
         raise Error(f"no identity {text!r}: a name in the key file, a hex pubkey or an npub")
@@ -400,17 +397,21 @@ def whose(args):
 
 
 def address(args):
-    """The address named, else the signer's own. Named in mixed case, its case is EIP-55's
-    checksum, which a character mistyped fails: refused, as a withdraw to it is not undone."""
+    """The address named, else the signer's own."""
     if not (a := args.address):
         return keys.identity("", signer(args)[1])["address"]
     if not re.fullmatch(r"0x[0-9a-fA-F]{40}", a):
-        why = "0x and 40 hex characters"
-    elif a[2:] not in (a[2:].lower(), a[2:].upper()) and not is_checksum_address(a):
-        why = "its mixed case fails EIP-55's checksum: a character mistyped?"
-    else:
-        return a
-    raise Error(f"{a!r} is not an address: {why}")
+        raise Error(f"{a!r} is not an address: 0x and 40 hex characters")
+    return checksummed(a)
+
+
+def checksummed(a):
+    """a, an address a caller typed, 0x and 40 hex characters. In mixed case its case is EIP-55's
+    checksum, which a character mistyped fails: refused, as money sent there is not got back."""
+    if a[2:] not in (a[2:].lower(), a[2:].upper()) and not is_checksum_address(a):
+        raise Error(f"{a!r} is not an address: its mixed case fails EIP-55's checksum: a character"
+                    " mistyped?")
+    return a
 
 
 def on_chain(pubkey):
@@ -626,7 +627,7 @@ def parser():
     p.set_defaults(run=show)
     p = calls.add_parser("search", parents=[waits], help="which events match your words, best"
                          " first (NIP-50), each a line: a topic's version its topic, title and"
-                         " summary, another its content's first 192 characters; show reads one")
+                         f" summary, another its content's first {kb.LISTED} characters; show reads one")
     p.add_argument("query")
     p.add_argument("--kind", type=int, action="append", dest="kinds",
                    help="only this kind (30818 the topics' versions); again for more")

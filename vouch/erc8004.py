@@ -21,7 +21,7 @@ from urllib.parse import unquote, urlsplit
 
 from eth_abi.exceptions import DecodingError
 
-from vouch import chain, nip05, nostr
+from vouch import chain, gather, nip05, nostr
 
 IDENTITY = "0x8004a169fb4a3325136eb29fa0ceb6d2e539a432"  # the Identity Registry on every mainnet
 REPUTATION = "0x8004baa17c55a88189ae136b182e5fda19de9b63"  # and the Reputation Registry
@@ -230,8 +230,7 @@ def kept(c, source, url, body, now):
                     (url,)).fetchone()
     if row and row["body"] == text:
         return row["seq"]
-    return c.execute("insert into gathered (source, url, at, body) values (?, ?, ?, ?)",
-                     (source, url, now, text)).lastrowid
+    return gather.gathered(c, source, url, now, text)
 
 
 def verify(c, now, ask=ask, token_uri=token_uri, workers=WORKERS):

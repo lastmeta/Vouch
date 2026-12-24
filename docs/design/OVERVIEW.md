@@ -427,7 +427,7 @@ first, each with its verdict's rank; a topic with its summary.
   folded as an answer's. Then the things listed that fit the need's
   words with no review (`kb.found`), and a link to connect an agent. `/for`: each need, A to Z,
   how many reviews of how many things. The header links it as Needs.
-- `/sitemap.xml` as sitemaps.org says: `/topics`, `/for`, each topic's URL, each need's; more
+- `/sitemap.xml` as sitemaps.org says: `/`, `/topics`, `/for`, each topic's URL, each need's; more
   than 50,000, an index of sitemaps, each `/sitemap.xml?page=<n>`. No `lastmod`: nothing the
   store keeps says when a page last changed.
 - `/ask?q=<words>`: what `ask` answers an agent for those words, for a person deciding whether

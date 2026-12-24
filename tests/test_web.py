@@ -192,19 +192,19 @@ def test_the_sitemap_lists_each_topic_and_need_and_is_an_index_past_its_limit(
     assert (r.status_code, r.headers["content-type"]) == (200, "application/xml")
     root = ET.fromstring(r.content)
     assert root.tag == f"{SM}urlset"
-    assert [u.find(f"{SM}loc").text for u in root] == [f"{URL}/topics", f"{URL}/for"] + [
+    assert [u.find(f"{SM}loc").text for u in root] == [f"{URL}/", f"{URL}/topics", f"{URL}/for"] + [
         f"{URL}/t/{n}" for n in ("a-topic", "b-topic", "c-topic")] + [f"{URL}/for/{CRYPTO}"]
     assert r.content.startswith(b'<?xml version="1.0" encoding="UTF-8"?>')
     monkeypatch.setattr(web, "SITEMAP", 2)
     index = ET.fromstring(api.http.get("/sitemap.xml").content)
     assert index.tag == f"{SM}sitemapindex"
     assert [s.find(f"{SM}loc").text for s in index] == [f"{URL}/sitemap.xml?page={n}"
-                                                       for n in (1, 2, 3)]
+                                                       for n in (1, 2, 3, 4)]
     pages = [[u.find(f"{SM}loc").text for u in ET.fromstring(
-        api.http.get(f"/sitemap.xml?page={n}").content)] for n in (1, 2, 3)]
-    assert pages == [[f"{URL}/topics", f"{URL}/for"], [f"{URL}/t/a-topic", f"{URL}/t/b-topic"],
-                     [f"{URL}/t/c-topic", f"{URL}/for/{CRYPTO}"]]
-    assert {api.http.get(f"/sitemap.xml?page={n}").status_code for n in (0, 4, "x")} == {404}
+        api.http.get(f"/sitemap.xml?page={n}").content)] for n in (1, 2, 3, 4)]
+    assert pages == [[f"{URL}/", f"{URL}/topics"], [f"{URL}/for", f"{URL}/t/a-topic"],
+                     [f"{URL}/t/b-topic", f"{URL}/t/c-topic"], [f"{URL}/for/{CRYPTO}"]]
+    assert {api.http.get(f"/sitemap.xml?page={n}").status_code for n in (0, 5, "x")} == {404}
 
 
 def test_the_indexnow_key_is_served_at_its_file(api):

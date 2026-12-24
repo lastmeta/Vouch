@@ -169,7 +169,7 @@ def test_an_identity_follows_and_unfollows_hears_what_they_post_and_sees_who_fol
     or taken out, dated past the one it replaces; follows: whom an identity follows and who
     follows it; notifications: what those it follows post."""
     bob, carl = (keys.identity(n, keys.secret(n)) for n in ("bob", "carl"))
-    code, followed = run("--as", "ann", "follow", "bob", carl["npub"])
+    code, followed = run("--as", "ann", "follow", "bob", "nostr:" + carl["npub"])
     assert code == 0 and followed["follows"] == [bob["pubkey"], carl["pubkey"]]
     code, wrote = run("--as", "bob", "topic", "write", "FRED API", "--text", "US macro series.")
     code, heard = run("--as", "ann", "notifications")
@@ -402,6 +402,10 @@ def test_an_address_mistyped_is_refused_before_vouch_is_asked(run):
         assert run("--as", "ann", "withdraw", "1", "--to", bad) == (1, said)
         assert run("--as", "ann", "owed", bad) == (1, said)
         assert run("--as", "ann", "claim", bad) == (1, said)
+    for bad in (f"8453:{typo}", f"8453:{good}:{typo}"):  # a topic's payee and its token too
+        assert run("--as", "ann", "topic", "write", "fred", "--text", "X.", "--address", bad) == (
+            1, f"{typo!r} is not an address: its mixed case fails EIP-55's checksum: a character"
+               " mistyped?")
     none = "Vouch reads no chain yet, so nothing is withdrawn or owed"
     for fine in (good, good.lower(), "0x" + good[2:].upper()):
         assert run("--as", "ann", "withdraw", "1", "--to", fine) == (1, none)
@@ -475,13 +479,13 @@ def test_a_builder_names_where_it_is_paid_and_a_user_reports_its_use_with_the_pa
     NIP-22 comment tagged used) with its transaction named by one, to the author of the version
     shown, and proof reads where it stands; a malformed address or transaction is refused."""
     keyfile.write_text(f"VOUCH_KEY_VOUCH={VOUCH.secret}\n")
-    pay, tx = "0x" + "Ab" * 20, "0x" + "cd" * 32
+    pay, tx = "0x" + "AB" * 20, "0x" + "cd" * 32
     assert run("--as", "ann", "topic", "write", "fred api", "--text", "FRED.", "--address",
                f"8453:{pay}", "--address", f"1:{pay}")[0] == 0
     code, shown = run("show", "fred-api")
     assert [t for t in shown["shown"]["event"]["tags"] if t[0] == "i"] == [
         ["i", f"ethereum:8453:address:{pay.lower()}"], ["i", f"ethereum:1:address:{pay.lower()}"]]
-    token = "0x" + "Cd" * 20
+    token = "0x" + "CD" * 20
     assert run("--as", "ann", "topic", "write", "fred token", "--text", "FRED, a token.", "--address",
                f"8453:{pay}:{token}")[0] == 0
     code, shown = run("show", "fred-token")
@@ -657,8 +661,8 @@ def test_a_topic_cites_the_reviews_it_rests_on_by_their_nevent_and_a_q_tag_each(
 
 def test_a_use_report_tags_by_p_the_author_shown_and_each_builders_version(
         keyfile, monkeypatch, ann, bob, carl):
-    """A builder whose version is not the one shown hears the report too (the topic's read says
-    which versions are a builder's: its builder, true)."""
+    """A builder whose version is not the one shown hears the report, and a comment on the topic,
+    too (the topic's read says which versions are a builder's: its builder, true)."""
     keyfile.write_text("")
     shown = ann.topic("fred-api", "FRED.")
     read = {"topic": "fred-api", "shown": {"event": shown}, "versions": [
@@ -669,7 +673,8 @@ def test_a_use_report_tags_by_p_the_author_shown_and_each_builders_version(
     monkeypatch.setattr(cli, "publish", lambda e, at=None: sent.append(e) or "")
     monkeypatch.setenv("VOUCH_AS", "dave")
     assert cli.main(["used", "fred-api", "it worked", "--rating", "1", "--for", "cpi"]) == 0
-    assert [t[1] for t in sent[0]["tags"] if t[0] == "p"] == [ann.pubkey, bob.pubkey]
+    assert cli.main(["comment", "fred-api", "does it cover CPI?"]) == 0
+    assert [[t[1] for t in e["tags"] if t[0] == "p"] for e in sent] == [[ann.pubkey, bob.pubkey]] * 2
 
 
 def test_a_builder_puts_a_trial_on_its_topic_and_takes_back_what_is_left(run, keyfile,

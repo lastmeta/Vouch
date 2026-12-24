@@ -34,7 +34,6 @@ PAID_S = TIMELY_S + nostr.FUTURE_S  # a day's pay is credited this long past its
 MAX_EVENT = 4096  # the bytes of a money event at most, as its id hashes it (nostr.serialized): its
 # kind's tags make it 0.8 KB at most, a back of a topic whose name is 255 bytes
 NO_CHAIN = "Vouch reads no chain yet, so nothing is withdrawn or owed"
-PAYEE = re.compile(r"ethereum:([0-9]+):address:(0x[0-9a-f]{40})")  # NIP-73's EVM address, an i tag
 LEVELS = 10  # of patience diff, a fork's words matched to its parent's (kept): Bazaar's bound
 
 
@@ -838,7 +837,7 @@ def apply(led, w, e, day):
     elif kind == WITHDRAW:
         if not led.chain:
             return NO_CHAIN
-        to = PAYEE.fullmatch(nostr.tag(e, "i") or "")
+        to = used.ADDRESS.fullmatch(nostr.tag(e, "i") or "")
         if not to or to[1] != str(led.chain.id):
             return f"a withdraw names its address by an i tag, ethereum:{led.chain.id}:address:" \
                    "<hex, lowercase> (NIP-73)"

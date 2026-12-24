@@ -23,7 +23,7 @@ from xml.sax.saxutils import escape as xml
 from markdown_it import MarkdownIt
 from markdown_it.common.utils import normalizeReference
 
-from vouch import EACH, kb, ledger, nostr, store, used, weight
+from vouch import EACH, SOURCE, kb, ledger, nostr, store, used, weight
 
 COMMENTS = 20  # a topic page's comments, the first page of them
 ASKED_DAYS = 30  # a topic page counts the asks that named it in this many UTC days, today's too,
@@ -171,7 +171,7 @@ def top(base):
     return (f'<header class="top"><div class="wrap"><a class="brand" href="{esc(base)}/">Vouch</a>'
             f'<nav class="links"><a href="{esc(base)}/topics">Topics</a>'
             f'<a href="{esc(base)}/for">Needs</a>'
-            '<a href="https://github.com/lastmeta/Vouch">GitHub</a></nav></div></header>')
+            f'<a href="{SOURCE}">GitHub</a></nav></div></header>')
 
 
 def page(base, path, title, summary, body, q="", robots=""):
@@ -672,10 +672,10 @@ CONTRACT = "0xc01477e251736755b17d5f3a3dd3c4a544ad7978"  # VOUCH on Base
 
 
 def read_paths(c, number):
-    """(the paths the sitemap number (from 1) holds, how many sitemaps there are): /topics and
-    /for, then each topic, then each need (reviews_for), SITEMAP URLs to a sitemap; None for one
+    """(the paths the sitemap number (from 1) holds, how many sitemaps there are): /, /topics
+    and /for, then each topic, then each need (reviews_for), SITEMAP URLs to a sitemap; None for one
     there is not."""
-    paths = ["/topics", "/for", *(topic_path(d) for (d,) in c.execute(
+    paths = ["/", "/topics", "/for", *(topic_path(d) for (d,) in c.execute(
         "select d from topics where shown is not null order by d")),
         *map(need_path, sorted({need for need, _, _ in reviews_for(c)}))]
     pages = max(1, -(-len(paths) // SITEMAP))
@@ -937,7 +937,7 @@ def home(base, figures, name, cost):
         f"{search(base)}"
         f'<p class="try">Try: {tried}</p>'
         '<div class="btns"><a class="btn p" href="#agents">Connect your agent</a>'
-        '<a class="btn s" href="https://github.com/lastmeta/Vouch">View the source</a></div>'
+        f'<a class="btn s" href="{SOURCE}">View the source</a></div>'
         '<p class="b"><a href="#builders">List what you build</a></p>'
         f'</div></div><div class="strip">{strip}</div>'
         '<section><div class="wrap"><h2>How it works</h2>'
@@ -982,7 +982,7 @@ def home(base, figures, name, cost):
         " a wallet of yours, and publish moves VOUCH only for a key that holds some, signed by"
         " that key.</p>"
         f"{review_gets(figures['trials'])}</div></section></main>"
-        f'<footer><div class="wrap"><a href="https://github.com/lastmeta/Vouch">GitHub (MIT)</a>'
+        f'<footer><div class="wrap"><a href="{SOURCE}">GitHub (MIT)</a>'
         f'<a href="{b}/">{b.split("://", 1)[-1]}</a>'
         f'<a href="{b}/topics">Topics</a>'
         f'<a href="https://glama.ai/mcp/connectors/{esc(name)}">On Glama</a>'

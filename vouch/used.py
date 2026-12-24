@@ -148,6 +148,17 @@ def onchain(text, what, size):
     return int(chain_id), hexed.lower()
 
 
+def on_topic(read):
+    """The tags of a comment on a topic, a use report's too (NIP-22), of the topic as its call
+    answers it (read): its address the root and the parent, the version shown its e, and p the
+    author of that version and each builder's."""
+    now = read["shown"]["event"]
+    at, kind, by = nostr.address(now), str(store.WIKI), now["pubkey"]
+    authors = dict.fromkeys([by, *(v["author"] for v in read["versions"] if v.get("builder"))])
+    return [["A", at], ["K", kind], ["P", by], ["a", at], ["e", now["id"], "", by], ["k", kind],
+            *(["p", p] for p in authors)]
+
+
 def review(secret, name, text, rating, need, cost=(), tx="", *, event, topic):
     """A review signed by secret, as the command line's used and Vouch's review call sign one,
     and what it is on, {"thing": its id} or {"topic": its name}: a comment tagged used, its
@@ -179,11 +190,7 @@ def review(secret, name, text, rating, need, cost=(), tx="", *, event, topic):
     else:
         if (read := topic(name)) is None:
             raise LookupError(f"no topic {nostr.normalize(name)!r} yet")
-        now = read["shown"]["event"]
-        at, kind, by = nostr.address(now), str(store.WIKI), now["pubkey"]
-        authors = dict.fromkeys([by, *(v["author"] for v in read["versions"] if v.get("builder"))])
-        tags = [["A", at], ["K", kind], ["P", by], ["a", at], ["e", now["id"], "", by],
-                ["k", kind], *(["p", p] for p in authors), ["t", TAG], *said]
+        tags = [*on_topic(read), ["t", TAG], *said]
     e = nostr.sign(secret, store.COMMENT, text, [*tags, ["t", "vouch"]])
     return e, {"thing": at} if (at := nostr.tag(e, "I")) else {"topic": store.commented(e)}
 

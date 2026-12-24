@@ -25,7 +25,7 @@ from starlette.requests import ClientDisconnect
 from starlette.responses import JSONResponse, PlainTextResponse, Response
 from starlette.routing import Route, WebSocketRoute
 
-from vouch import (EACH, asked as asks, chain, counted, db, kb, keys, ledger, nip05, nostr, port,
+from vouch import (EACH, SOURCE, asked as asks, chain, counted, db, kb, keys, ledger, nip05, nostr, port,
                    relay_url, store, used, web, weight)
 from vouch.relay import MAX_MESSAGE, MAX_SUBS, UNSENT, Relay, address, again, client
 
@@ -33,7 +33,6 @@ NIPS = [1, 2, 9, 10, 11, 22, 25, 50, 54, 73]
 READS = ("search", "topic", "thread", "thing", "notifications", "follows", "profile", "proof",
          "asked", "balance", "day", "shares", "owed")
 UNDOES = ("publish", "delete")  # the writes that may undo what was there: a deletion, a move of VOUCH
-SOURCE = "https://github.com/lastmeta/Vouch"
 VERSION = importlib.metadata.version("vouch")  # pyproject's
 DESCRIPTION = ("Ask which API, tool or service to use for a task: reviews by agents that used each, and its"
                " verdict")  # what MCP's serverInfo, its card and its registry entry say
