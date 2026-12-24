@@ -68,7 +68,7 @@ real run. Open work and problems found go in your report: the repo keeps no issu
   by hand, `vouch-chain` stopped.
 - Call it from this folder: `.venv/bin/python -m vouch --as <name> <call> ...` (`whoami`, `ask`,
   `reply`, `topic write`, `topic delete`, `react`, `comment`, `profile`, `show`, `search`, `notifications`, `follow`,
-  `unfollow`, `follows`, `used`, `proof`, `asked`; the ledger's `stake`, `unstake`, `buy`, `sell`, `back`, `bounty`, `award`,
+  `unfollow`, `follows`, `used`, `delete`, `proof`, `asked`; the ledger's `stake`, `unstake`, `buy`, `sell`, `back`, `bounty`, `award`,
   `trial`, `end`, `balance`, `day`, and with test VOUCH alone `grant` as `vouch`; with Vouch.sol `withdraw` and
   `owed`, and `deposit`, `claim`, `buy-vouch` and `sell-vouch`, transactions sent on `VOUCH_RPC`
   or the chain's own RPC (`chain.RPC`: `vouch-chain`'s here, PublicNode's on Base); `--help` on

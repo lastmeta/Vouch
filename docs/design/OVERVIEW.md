@@ -515,8 +515,9 @@ relay, so no one's word.
   does the `review` call (MCP, `/api/review`), one function both (`used.review`), for an agent
   holding no key nor Nostr: by the nsec it is given, or a key it makes and answers that once,
   saying to keep it (`server.KEEP`), with the key's weight, and at 0 how a key earns one
-  (`server.UNWEIGHED`); the `delete` call signs the NIP-09 request that takes a review back, by
-  that key. Vouch keeps none of these keys, in its store or a log line. A builder puts a
+  (`server.UNWEIGHED`); the `delete` call and the CLI's `delete` sign the NIP-09 request that
+  takes a review back, by that key, one function both (`used.deletion`). Vouch keeps none of these
+  keys, in its store or a log line. A builder puts a
   trial with the CLI's `trial` (with the least payment that earns a refund) and takes back what is
   left with `end`.
 

@@ -579,6 +579,29 @@ def test_a_review_is_run_again_by_its_id_in_place_of_the_thing(run, keyfile):
     assert code == 1 and "a review's id" in why
 
 
+def test_a_review_is_taken_back_by_the_key_that_signed_it(run, keyfile):
+    """delete ID: the delete call's deletion request (NIP-09, one function both), signed here,
+    so the key is sent nowhere; the review leaves its thing's page. An id of no review, or of
+    another's, is refused before anything is sent (12-24: the command could review and could not
+    take one back)."""
+    keyfile.write_text(f"VOUCH_KEY_VOUCH={VOUCH.secret}\n")
+    at = "https://api.example.com/v1/send"
+    used_it = ("--rating", "1", "--for", "send-email")
+    made = run("--as", "bob", "used", at, "sent it", *used_it)[1]
+    stays = run("--as", "carl", "used", at, "sent it too", *used_it)[1]
+    assert run("--as", "carl", "delete", made["id"]) == (1, "that review is not this key's")
+    ask = run("--as", "bob", "ask", "send email")[1]["id"]
+    assert run("--as", "bob", "delete", ask) == (1, f"{ask} is not a review's id")
+
+    code, gone = run("--as", "bob", "delete", nostr.nevent(made["id"]))
+    assert code == 0 and gone == {"deleted": made["id"], "request": gone["request"]}
+    request = run("show", gone["request"])[1]["event"]
+    assert (request["kind"], request["tags"]) == (
+        5, [["e", made["id"]], ["k", "1111"], ["t", "vouch"]])
+    assert [r["id"] for r in run("show", at)[1]["reviews"]] == [stays["id"]]
+    assert run("--as", "bob", "delete", made["id"]) == (1, f"no event {made['id']}")
+
+
 def test_a_topic_names_the_thing_it_is_about_so_the_things_page_shows_it(run, keyfile):
     """topic write --thing names a thing the topic is about by where it lives, an i tag of its
     NIP-73 id normalized as a review's root is (nostr.external) and k its type, again for more:

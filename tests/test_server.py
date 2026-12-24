@@ -583,7 +583,7 @@ def test_a_review_is_taken_back_in_one_call_by_the_key_that_signed_it(api, tmp_p
     assert gone == {"deleted": made["id"], "request": gone["request"]}
     request = api.ok("thread", id=gone["request"])["event"]
     assert (request["kind"], request["pubkey"]) == (5, made["identity"])
-    assert request["tags"] == [["e", made["id"]], ["k", "1111"]]
+    assert request["tags"] == [["e", made["id"]], ["k", "1111"], ["t", "vouch"]]
     assert made["id"] not in [r["id"] for r in api.ok("thing", id=at)["reviews"]]
     assert api.api("thread", {"id": made["id"]})[0] == 404
     assert "sent it" not in api.http.get("/for/send-email").text

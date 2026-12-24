@@ -188,6 +188,21 @@ def review(secret, name, text, rating, need, cost=(), tx="", *, event, topic):
     return e, {"thing": at} if (at := nostr.tag(e, "I")) else {"topic": store.commented(e)}
 
 
+def deletion(secret, id, *, event):
+    """The deletion request (NIP-09: e, and k its kind) that takes the review id names back,
+    signed by secret, its author's, as the command line's delete and Vouch's delete call sign
+    one. event(id) reads it, None when none is kept. LookupError: none kept; ValueError: not a
+    review, or another key's."""
+    if (was := event(id)) is None:
+        raise LookupError(f"no review {id}: none is kept by that id, or it is taken back")
+    if parse(was) is None:
+        raise ValueError(f"{id} is not a review's id")
+    if was["pubkey"] != nostr.pubkey(secret):
+        raise ValueError("that review is not this key's")
+    return nostr.sign(secret, 5, "",
+                      [["e", was["id"]], ["k", str(store.COMMENT)], ["t", "vouch"]])
+
+
 def asset(chain, token=None):
     """What a payment is in, as a trial's least and a proof name it: the chain's own coin, or
     the ERC-20 token at that address of the chain."""

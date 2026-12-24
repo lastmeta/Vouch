@@ -426,16 +426,16 @@ def calls(relay):
         keeps it, hidden (NIP-09). A copy someone already read stays theirs."""
         if not nsec:  # for none, nostr.secret would make a key
             raise Refused("delete: nsec, the key that signed it")
-        secret, of = _secret(nsec), _event_id(id)
-        if (was := await relay.read(store.get, of)) is None:
-            raise LookupError(f"no review {id}: none is kept by that id, or it is taken back")
-        if used.parse(was) is None:
-            raise Refused(f"invalid: {id} is not a review's id")
-        if was["pubkey"] != nostr.pubkey(secret):
-            raise Refused("invalid: that review is not this key's")
-        request = nostr.sign(secret, 5, "", [["e", of], ["k", str(store.COMMENT)]])
+        secret = _secret(nsec)
+
+        def signed(c):
+            return used.deletion(secret, id, event=lambda id: store.get(c, _event_id(id)))
+        try:
+            request = await relay.read(signed)
+        except ValueError as e:
+            raise Refused(f"invalid: {e}") from None
         await _publish(request)
-        return {"deleted": of, "request": request["id"]}
+        return {"deleted": nostr.tag(request, "e"), "request": request["id"]}
 
     def money(led):
         """Which VOUCH a call's amounts are: the contract's on its chain, or test VOUCH."""

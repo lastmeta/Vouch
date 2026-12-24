@@ -313,6 +313,15 @@ def used(args):
     return {"id": e["id"], **on}
 
 
+def take_back(args):
+    """The signer's review taken back by its deletion request (usage.deletion), signed here as
+    every call of this command is, so the key is sent nowhere."""
+    _, secret = signer(args)
+    request = usage.deletion(secret, args.id, event=event)  # event raises Vouch's 404
+    publish(request)
+    return {"deleted": nostr.tag(request, "e"), "request": request["id"]}
+
+
 def show(args):
     name = args.what
     if nostr.named(name):
@@ -585,6 +594,11 @@ def parser():
     p.add_argument("--tx", metavar="CHAIN:HASH", help="the transaction that paid it or called it,"
                    " as 8453:0x...: Vouch proves it against the builder's addresses")
     p.set_defaults(run=used)
+    p = calls.add_parser("delete", parents=[signs], help="take a review of yours back (a NIP-09"
+                         " deletion request by the key that signed it): it leaves every page and"
+                         " answer; the relay keeps it hidden")
+    p.add_argument("id", help="the review's id")
+    p.set_defaults(run=take_back)
     p = calls.add_parser("proof", parents=[waits],
                          help="where a use report stands: claim, paid, proven, not, or waiting")
     p.add_argument("id", help="the report's event id")
