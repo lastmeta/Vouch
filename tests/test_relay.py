@@ -337,7 +337,7 @@ def test_words_and_link_targets_are_read_as_the_regexes_read_them():
         for text in itertools.chain(short, longer):
             assert now(text) == was(text), repr(text)
     assert store.words("Which is best: site:example.com FRED's API, http://x.y/z or :rates: at"
-                       " 12:30?") == ["best", "fred", "api", "rates"]
+                       " 12:30?") == ["fred", "api", "rates"]
     assert store.unlinked("see [FRED](https://fred.stlouisfed.org/docs) and [x][1] (a](b c)\n"
                           "[1]: https://x.example/y  \nend") \
         == "see [FRED] and [x][1] (a](b c)\n]\nend"

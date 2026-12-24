@@ -116,6 +116,15 @@ def test_each_topic_named_says_the_asks_words_it_lacks_so_a_miss_reads_as_one(re
     assert ", industrial and 1 more\n" in kb.answer_text(found)
 
 
+def test_an_ask_for_the_best_or_top_one_is_answered_as_the_ask_without_the_word(registry):
+    """Every ask here asks for the best, so "best" and "top" name nothing a thing must hold:
+    production's "best web search API for my agent" of 12-24 said "Missing: best" on every row."""
+    plain = kb.match(registry, "SEC filings full text search")
+    assert plain and plain[0]["missing"] == []
+    for word in ("best", "Top"):
+        assert kb.match(registry, f"{word} SEC filings full text search") == plain
+
+
 def test_no_model_is_in_the_relay():
     assert not (Path(relay.__file__).parent / "near.py").exists()
     assert not hasattr(relay, "Turn") and not hasattr(relay, "ASKS")

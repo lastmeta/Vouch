@@ -23,16 +23,17 @@ COMMENT = 1111  # NIP-22's
 FOLLOWS = 3  # NIP-02's follow list: its p tags those its author follows, its newest its own
 POSTS = (1, COMMENT, WIKI)  # what one posts, which those following it read (notified): a note,
 # a comment, a topic's version
-# NLTK's English stop words (nltk_data, corpora/stopwords/english), the ones \w+ can yield: an
-# ask's question words (which, what, how, should) tell no topic apart
-STOP = set("""a about above after again against ain all am an and any are aren as at be because
-    been before being below between both but by can couldn d did didn do does doesn doing don down
+# NLTK's English stop words (nltk_data, corpora/stopwords/english), the ones \w+ can yield, and
+# best and top: an ask's question words (which, what, how, should) tell no topic apart, nor do
+# those two, every ask here asking for the best
+STOP = set("""a about above after again against ain all am an and any are aren as at be because been
+    before being below best between both but by can couldn d did didn do does doesn doing don down
     during each few for from further had hadn has hasn have haven having he her here hers herself
     him himself his how i if in into is isn it its itself just ll m ma me mightn more most mustn my
     myself needn no nor not now o of off on once only or other our ours ourselves out over own re s
     same shan she should shouldn so some such t than that the their theirs them themselves then
-    there these they this those through to too under until up ve very was wasn we were weren what
-    when where which while who whom why will with won wouldn y you your yours yourself
+    there these they this those through to too top under until up ve very was wasn we were weren
+    what when where which while who whom why will with won wouldn y you your yours yourself
     yourselves""".split())
 LINKED = re.compile(r"\]\([^)\s]*(\)?)|^\[[^\]\n]+\]:[ \t]*\S+[ \t]*$", re.M)  # a link's target,
 # and one no ) closes, so each is read once however many open (unlinked)
