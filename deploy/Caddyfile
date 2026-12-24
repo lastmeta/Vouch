@@ -14,6 +14,11 @@
 			write 1m
 		}
 	}
+	# A site with `tls { on_demand }` gets a name's certificate at its first handshake, only where
+	# this answers 200 to ?domain=<name>: TK Homes' own addresses (RUNBOOK.md, "The front").
+	on_demand_tls {
+		ask http://homekeep-app:3031/api/tls-ask
+	}
 }
 
 # Each site of Vouch's over HTTPS only, said to a client for a year (HSTS, RFC 6797), its subdomains
