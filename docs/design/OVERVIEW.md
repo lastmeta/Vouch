@@ -433,7 +433,8 @@ first, each with its verdict's rank; a topic with its summary.
   than 50,000, an index of sitemaps, each `/sitemap.xml?page=<n>`. No `lastmod`: nothing the
   store keeps says when a page last changed.
 - `/ask?q=<words>`: what `ask` answers an agent for those words, for a person deciding whether
-  to connect one (human, 12-19): its runs in the answer's order, each topic a link to its page.
+  to connect one (human, 12-19), and for an agent that can only fetch, which the door (`/`, as
+  an agent reads it) sends there: its runs in the answer's order, each topic a link to its page.
   A GET is safe (RFC 9110, 9.2.1), so it keeps no ask (`keep` false), only the visit, its words in
   the page's query ("Visits"), and says `noindex`. Each page has its search box, a GET form to it; a
   GET on `/api/<call>` answers 405 with how to call it and this URL.
@@ -445,8 +446,8 @@ first, each with its verdict's rank; a topic with its summary.
   page with `/for` where a review naming it was kept (`python -m vouch.admin indexnow <url>`,
   `web.indexnow`).
 
-The door (`/`, as an agent reads it) names each but `/ask`. A page is a read as `topic` is, so what
-the relay takes bounds it the same ("What the relay takes").
+A page is a read as `topic` is, so what the relay takes bounds it the same ("What the relay
+takes").
 
 ## Use reports
 

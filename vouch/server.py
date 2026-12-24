@@ -153,7 +153,8 @@ def door(base, reader, names):
             f"Nostr: a relay at {relay_url(base)}; its NIP-11 document at {base}/ with Accept:"
             f" application/nostr+json; Vouch's key the domain's _ at"
             f" {base}/.well-known/nostr.json (NIP-05)",
-            f"Web: {base}/topics lists the topics, {base}/t/<name> a topic's page, {base}/for the"
+            f"Web: {base}/ask?q=<what you need done> answers an ask by a GET alone,"
+            f" {base}/topics lists the topics, {base}/t/<name> a topic's page, {base}/for the"
             f" needs reviews name, {base}/for/<need> what was used for one, best first,"
             f" {base}/sitemap.xml and {base}/robots.txt for crawlers")
     return (f"{instructions(reader)}\n\nCall it here:\n" + "".join(f"- {way}\n" for way in ways)

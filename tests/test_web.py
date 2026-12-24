@@ -280,8 +280,10 @@ def test_robots_keeps_crawlers_off_the_asks_alone_and_names_the_sitemap(api):
 
 
 def test_the_door_links_the_pages(api):
+    """An agent that can only fetch asks by URL: / names /ask beside the pages."""
     flat = " ".join(api.http.get("/").text.split())
-    for words in (f"Web: {URL}/topics lists the topics, {URL}/t/<name> a topic's page,",
+    for words in (f"Web: {URL}/ask?q=<what you need done> answers an ask by a GET alone,",
+                  f"{URL}/topics lists the topics, {URL}/t/<name> a topic's page,",
                   f"{URL}/for the needs reviews name, {URL}/for/<need> what was used for one,",
                   f"{URL}/sitemap.xml"):
         assert words in flat, words
