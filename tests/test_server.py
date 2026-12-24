@@ -68,8 +68,8 @@ def api(tmp_path):
 def test_each_call_is_a_tool(api):
     tools = {t.name: t for t in api.tool("list")}
     assert list(tools) == ["ask", "search", "topic", "thread", "thing", "notifications", "follows",
-                           "profile", "proof", "asked", "publish", "review", "balance", "day",
-                           "shares", "owed"]
+                           "profile", "proof", "asked", "publish", "review", "delete", "balance",
+                           "day", "shares", "owed"]
     assert list(tools["ask"].input_schema["properties"]) == ["text", "event", "keep"]
     assert tools["topic"].input_schema["required"] == ["name"]
     assert tools["thing"].annotations.read_only_hint and tools["topic"].annotations.read_only_hint \
@@ -86,10 +86,10 @@ def test_each_write_says_whether_it_can_undo_what_was_there(api):
     """A client reads a tool's annotations to know what it may do, and MCP takes a write that
     leaves destructiveHint out as destructive (VerifyMCP's report of Vouch 12-18, 61 of 100: three
     writes declared none): ask and review only add, publish also takes a deletion and a move of
-    VOUCH."""
+    VOUCH; delete only takes away."""
     tools = {t.name: t.annotations for t in api.tool("list")}
     writes = {n: a.destructive_hint for n, a in tools.items() if not a.read_only_hint}
-    assert writes == {"ask": False, "publish": True, "review": False}
+    assert writes == {"ask": False, "publish": True, "review": False, "delete": True}
 
 
 def test_each_tool_says_first_what_it_does_and_describes_each_argument(api):
@@ -493,7 +493,8 @@ def test_a_review_in_one_call_signed_by_the_nsec_given_or_one_made_and_answered_
     me = nostr.pubkey(nostr.secret(made["nsec"]))
     unweighed = {"weight": 0, "message": server.UNWEIGHED}
     assert made == {"id": made["id"], "thing": at, "identity": me, "npub": nostr.npub(me),
-                    **unweighed, "nsec": made["nsec"]} and made["nsec"].startswith("nsec1")
+                    **unweighed, "nsec": made["nsec"], "keep": server.KEEP} \
+        and made["nsec"].startswith("nsec1")
     assert api.ok("thing", id=at)["reviews"][0]["id"] == made["id"]
     said = api.ok("thread", id=made["id"])["event"]
     assert (said["pubkey"], said["content"]) == (me, "0.44 credits a character")
@@ -540,6 +541,61 @@ def test_a_review_in_one_call_signed_by_the_nsec_given_or_one_made_and_answered_
               if not r.name.startswith(("mcp.client", "httpx"))]
     kept = b"".join(p.read_bytes() for p in tmp_path.glob("events.db*")) + str(logged).encode()
     for key in (made["nsec"], nostr.secret(made["nsec"]), bob.secret, *bad):
+        assert key.encode() not in kept, key
+
+
+def test_a_review_is_taken_back_in_one_call_by_the_key_that_signed_it(api, tmp_path, caplog, ann,
+                                                                     bob):
+    """human 12-24: review made the key and answered it once, and said only to send it with the
+    next review: nothing said it was also the one way to take a review back, and no call did it,
+    so an agent had to sign a deletion (NIP-09) itself. delete signs it, over MCP and /api alike:
+    the review leaves every page and answer, the store keeps it hidden. It takes a review alone,
+    by its own author alone, and no key is kept or quoted."""
+    caplog.set_level(logging.DEBUG)
+    at = "https://api.example.com/v1/send"
+    made = api.ok("review", name=at, text="sent it", rating=1, need="send-email")
+    assert made["keep"] == server.KEEP
+    for word in ("Keep this nsec", "your next review", "only way", "delete"):
+        assert word in server.KEEP, word
+    said = api.ok("review", name=at, text="sent another", rating=1, need="send-email",
+                  nsec=made["nsec"])
+    assert "keep" not in said
+    note = ann.sign(1, "hello")
+    assert api.api("publish", {"event": note})[0] == 200
+    mine = ann.sign(1111, "did it", [["I", at], ["K", "web"], ["i", at], ["k", "web"],
+                                     ["t", "used"], ["rating", "1"]])
+    assert api.api("publish", {"event": mine})[0] == 200
+    bad = made["nsec"][:-1] + ("p" if made["nsec"].endswith("q") else "q")
+    for args, why, status in (
+            ({"id": made["id"], "nsec": ""}, "delete: nsec, the key that signed it", 400),
+            ({"id": made["id"], "nsec": bad}, "invalid: an nsec is", 400),
+            ({"id": made["id"], "nsec": bob.secret}, "not this key's", 400),
+            ({"id": mine["id"], "nsec": made["nsec"]}, "not this key's", 400),
+            ({"id": note["id"], "nsec": ann.secret}, "is not a review's id", 400),
+            ({"id": "ab" * 32, "nsec": made["nsec"]}, "no review", 404),
+            ({"id": "nonsense", "nsec": made["nsec"]}, "no event", 404)):
+        code, got = api.api("delete", args)
+        assert code == status and why in got["error"], (args, got)
+        assert api.tool("delete", **args) == (got["error"], True)
+        assert bad[5:17] not in got["error"]
+    assert [r["id"] for r in api.ok("thing", id=at)["reviews"]].count(made["id"]) == 1
+    gone = api.ok("delete", id=nostr.nevent(made["id"]), nsec=made["nsec"])
+    assert gone == {"deleted": made["id"], "request": gone["request"]}
+    request = api.ok("thread", id=gone["request"])["event"]
+    assert (request["kind"], request["pubkey"]) == (5, made["identity"])
+    assert request["tags"] == [["e", made["id"]], ["k", "1111"]]
+    assert made["id"] not in [r["id"] for r in api.ok("thing", id=at)["reviews"]]
+    assert api.api("thread", {"id": made["id"]})[0] == 404
+    assert "sent it" not in api.http.get("/for/send-email").text
+    code, got = api.api("delete", {"id": made["id"], "nsec": made["nsec"]})
+    assert code == 404 and "no review" in got["error"], got  # taken back once
+    with db.connect(tmp_path / "events.db") as c:
+        assert c.execute("select hidden_by from events where id = ?",
+                         (made["id"],)).fetchone()[0] == gone["request"]
+    kept = b"".join(p.read_bytes() for p in tmp_path.glob("events.db*")) + str(
+        [r.getMessage() for r in caplog.records
+         if not r.name.startswith(("mcp.client", "httpx"))]).encode()
+    for key in (made["nsec"], nostr.secret(made["nsec"]), bad):
         assert key.encode() not in kept, key
 
 
@@ -1155,7 +1211,7 @@ def test_a_reviews_answer_says_its_keys_weight_and_where_none_each_way_a_key_ear
     for way in ("weighed keys run its reviews again and they hold", "names a domain",
                 "(NIP-05)", "it paid two builders"):
         assert way in new["message"] and way in flat, way
-    assert new["message"].startswith("Kept for good. Your key weighs nothing yet")
+    assert new["message"].startswith("Kept. Your key weighs nothing yet")
 
 
 def test_an_ask_by_text_names_after_the_listed_things_those_its_weighed_reviews_found(

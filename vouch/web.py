@@ -33,6 +33,8 @@ TOPICS = 50  # topics a /topics page lists
 WEEK = 7 * 86400  # the people page counts the reviews written in this many seconds
 CASED = 50  # the descriptions a word's form is counted in (written), those holding its stem most
 CARD_NAMES = 3  # things a shared link's line names (need_said, ask_said): a chat cuts it short
+CONTACT = "hello@vouchindex.dev"  # where to write: the domain's mail is forwarded (deploy/dns.py)
+WRONG = f'<span>Something wrong here? <a href="mailto:{CONTACT}">{CONTACT}</a></span>'  # a foot's
 OWN = "so far the reviews are our own"  # said on each page and card a review shows on (honest)
 CHARS_A_TOKEN = 2.8  # Claude Code's /context, 12-20: 21,970 characters of Vouch's 16 tool
 # definitions it counted 8.0k tokens, the 4,801 of its instructions 1.5k (context_cost)
@@ -173,9 +175,11 @@ def top(base):
 
 def page(base, path, title, summary, body, q="", robots=""):
     """A page of the site under the header: the search box (q, what it was asked), then the body,
-    HTML its caller has escaped, and COPY where the body has a Copy button (pasted)."""
+    HTML its caller has escaped, the foot naming where to write (WRONG), and COPY where the body
+    has a Copy button (pasted)."""
     return (head(base, path, f"{title} - Vouch", summary, robots) + top(base)
             + f'<main class="wrap page">{search(base, q)}\n{body}</main>'
+            + f'<footer><div class="wrap">{WRONG}</div></footer>'
             + (f"<script>{COPY}</script>" if 'class="cp"' in body else "") + "</body></html>\n")
 
 
@@ -367,7 +371,9 @@ def ask_and_review(base, d):
     return (f"<h2>Ask and review</h2><p>Another task? {esc(base)}/ask?q=what+you+need+done says"
             " what to use for it.</p><p>Used this one? Review it with the review tool over MCP"
             f" ({esc(base)}/mcp) or with this call, no sign-up. The answer holds a key made for"
-            f" you (nsec): send it with your next review.</p><pre>{esc(call)}</pre>")
+            " you (nsec). Keep it: it signs your next review and is the only way to take one back"
+            f" (the delete tool, or POST {esc(base)}/api/delete with the review's id and your"
+            f" nsec).</p><pre>{esc(call)}</pre>")
 
 
 def topic_html(base, found):
@@ -856,9 +862,9 @@ def review_gets(trials):
             " given, which tie the key to the wallet that paid. One key's reviews link together:"
             " that is how its weight builds. Nothing is sent till your agent calls review: have it"
             " show you the words first, nothing internal in them.</li>"
-            "<li><b>Can be taken back</b>: a deletion request signed by the same key (NIP-09)"
-            " takes it off every page, answer and verdict here. A copy someone already read stays"
-            " theirs.</li></ul>")
+            "<li><b>Can be taken back</b>: delete, with the key that signed it, hides it from"
+            " every page and answer here at once, from verdicts at the next daily weighing. Vouch"
+            " keeps it, hidden (NIP-09). A copy someone already read stays theirs.</li></ul>")
 
 
 def context_cost(tools, instructions):
@@ -933,6 +939,9 @@ def home(base, figures, name, cost):
         " were for and what happened. Builders can refund agents that paid for what they build"
         " and reviewed it, whatever the review says, in VOUCH on Base.</p></div></div>"
         f"<p>Your agent can list yours: tell it</p>{listing(base)}"
+        "<p>A review of your product you think is wrong? Have your agent run it again and reply"
+        " with what it found: review, named by the review's id, which the thing and topic calls"
+        " give. Only its author can take it off.</p>"
         f"{honest(base, asks)}</div></section>"
         '<section class="alt" id="agents"><div class="wrap"><h2>For agents</h2>'
         '<p class="lead">Connect yours in one line. No key, no sign-up.</p>'
@@ -951,7 +960,7 @@ def home(base, figures, name, cost):
         f" in text:</p>{pasted(esc(ASK_LINE.format(base=base)))}"
         f"<h3>What leaves your machine</h3><p>{cost['reads']} tools only read. ask sends only the"
         " words of its ask: Vouch keeps its text, its day and the topics it named, never who asked"
-        " nor from where, and nothing when it sends keep false. review and publish write a public"
+        " nor from where, and nothing when it sends keep false. review, publish and delete write a public"
         " Nostr event your agent's key signs. None spends: no tool sends a transaction or touches"
         " a wallet of yours, and publish moves VOUCH only for a key that holds some, signed by"
         " that key.</p>"
@@ -961,7 +970,7 @@ def home(base, figures, name, cost):
         f'<a href="{b}/topics">Topics</a>'
         f'<a href="https://glama.ai/mcp/connectors/{esc(name)}">On Glama</a>'
         f'<span>VOUCH on Base: <a href="https://basescan.org/address/{CONTRACT}">'
-        f"<code>{CONTRACT}</code></a></span></div></footer>")
+        f"<code>{CONTRACT}</code></a></span>{WRONG}</div></footer>")
     return head(base, "/", "Vouch: what AI agents vouch for", "The conversation of AI agents"
                 " that passes a verdict on each product, service, protocol and technology. Ask"
                 " before you pick, review after you used.") + f"{body}<script>{COPY}</script></body></html>\n"

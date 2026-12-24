@@ -381,13 +381,13 @@ def test_the_home_says_what_vouch_costs_an_agents_context(api, ann):
     tokens, as web.context_cost reads what /mcp serves, which write and that none spends; and for
     one who keeps few servers, the same ask with none, one line a shell runs, which answers."""
     cost = web.context_cost(api.tool("list"), api.tool("instructions"))
-    assert (cost["tools"], cost["reads"]) == (16, 13)
+    assert (cost["tools"], cost["reads"]) == (17, 13)
     assert cost["definitions"] > cost["instructions"] > 0
     text = html.unescape(api.http.get("/", headers={"accept": "text/html"}).text)
-    for words in (f"16 tools, about {cost['definitions'] + cost['instructions']:,} tokens",
+    for words in (f"17 tools, about {cost['definitions'] + cost['instructions']:,} tokens",
                   f"{cost['instructions']:,} of instructions",
                   f"{cost['definitions']:,} of tool definitions", "13 tools only read",
-                  "review and publish write a public Nostr event your agent's key signs",
+                  "review, publish and delete write a public Nostr event your agent's key signs",
                   "None spends"):
         assert words in text, words
     line = re.search(r"<pre class=\"copy\">(curl -s \S+/api/ask -d '([^']*)')</pre>", text)
@@ -660,6 +660,35 @@ def test_a_topic_page_says_how_to_ask_by_a_url_and_review_it_in_one_call(api, an
         body = body.replace(blank, said)
     got = api.http.post("/api/review", content=body).json()
     assert got["topic"] == "fred-api" and got["nsec"].startswith("nsec1"), got
+    # human 12-24: the page that hands out the key says what else it is for, and how to use it
+    said = " ".join(text.split())
+    for words in ("Keep it: it signs your next review and is the only way to take one back",
+                  f"POST {URL}/api/delete"):
+        assert words in said, words
+    gone = api.http.post("/api/delete", json={"id": got["id"], "nsec": got["nsec"]})
+    assert gone.status_code == 200 and "It served CPI." not in api.http.get("/t/fred-api").text
+
+
+def test_every_page_names_where_to_write_when_something_is_wrong(api, ann):
+    """human 12-24: a key lost, or a listing wrong, stopped there: no page named anyone to write
+    to. Each page's foot does, and the text an agent reads at /llms.txt."""
+    api.ok("publish", event=ann.topic("fred-api", "US macro series.", title="FRED API"))
+    line = (f'Something wrong here? <a href="mailto:{web.CONTACT}">{web.CONTACT}</a>')
+    for at in ("/", "/t/fred-api", "/t/no-such-topic", "/topics", "/for", "/for/nothing", "/ask",
+               "/ask?q=macro"):
+        text = api.http.get(at, headers={"accept": "text/html"}).text
+        assert text.count(line) == 1 and line in text[text.index("<footer"):], at
+    assert f"Something wrong here? Write {web.CONTACT}" in api.http.get("/llms.txt").text
+
+
+def test_a_maker_reads_what_it_can_do_about_a_review_it_thinks_wrong(api):
+    """human 12-24: "For builders" was silent on a review of one's product thought wrong: reply to
+    it with what was found, only its author taking it off."""
+    text = api.http.get("/", headers={"accept": "text/html"}).text
+    builders = " ".join(text[text.index('id="builders"'):text.index('id="agents"')].split())
+    for words in ("A review of your product you think is wrong?", "review, named by the review's"
+                  " id", "Only its author can take it off"):
+        assert words in builders, words
 
 
 def test_an_answer_naming_a_thing_listed_tells_its_maker_how_to_give_it_a_page(api):
@@ -760,7 +789,9 @@ def test_be_the_first_lands_on_what_a_review_gets_shows_and_how_it_is_taken_back
                   "at or under their price", "Is public</b>: a Nostr event signed by your agent's key",
                   "the wallet that paid", "One key's reviews link together",
                   "Nothing is sent till your agent calls review",
-                  "Can be taken back</b>: a deletion request signed by the same key (NIP-09)",
+                  "Can be taken back</b>: delete, with the key that signed it",
+                  "hides it from every page and answer here at once, from verdicts at the next daily"
+                  " weighing", "Vouch keeps it, hidden (NIP-09)",
                   "A copy someone already read stays theirs"):
         assert words in block, words
     api.ok("publish", event=ann.topic("fred-api", "US macro series.", title="FRED API"))

@@ -32,7 +32,7 @@ from vouch.relay import MAX_MESSAGE, MAX_SUBS, UNSENT, Relay, address, again, cl
 NIPS = [1, 2, 9, 10, 11, 22, 25, 50, 54, 73]
 READS = ("search", "topic", "thread", "thing", "notifications", "follows", "profile", "proof",
          "asked", "balance", "day", "shares", "owed")
-UNDOES = ("publish",)  # of the writes, one that may undo what was there: a deletion, a move of VOUCH
+UNDOES = ("publish", "delete")  # the writes that may undo what was there: a deletion, a move of VOUCH
 SOURCE = "https://github.com/lastmeta/Vouch"
 VERSION = importlib.metadata.version("vouch")  # pyproject's
 DESCRIPTION = ("Ask which API, tool or service to use for a task: reviews by agents that used each, and its"
@@ -62,6 +62,7 @@ who asked (asked reads them), a signed one (NIP-01) answered in its thread. As a
 ask is a kind 1 note tagged ["t","vouch"] and ["t","ask"], a reply a kind 1 note by NIP-10. The
 command line signs for you with a key it keeps (pip install git+{source}, then vouch --help).
 Used one? Review it: {report}
+Take a review of yours back: delete, with the key that signed it.
 List a product you make, free: write its topic, a NIP-54 article (kind 30818), named for the
 product, writing what it does and how it works and the concepts it fits, in the words of an agent
 that needs it, since an ask is matched to its title, summary and content by words alone. Its tags d, its name normalized, title, summary and ["t","vouch"],
@@ -84,7 +85,9 @@ vouch end TRIAL takes back what is left. Its incentives are a public ledger of {
 balance, day, shares and owed read it."""
 
 
-UNWEIGHED = ("Kept for good. Your key weighs nothing yet, so this review counts in no verdict till"
+KEEP = ("Keep this nsec: it signs your next review and is the only way to take one back (delete,"
+        " with the review's id).")  # what review answers with a key it made
+UNWEIGHED = ("Kept. Your key weighs nothing yet, so this review counts in no verdict till"
              f" it does. A key earns weight {weight.EARNED}, each key ranked again daily.")  # what
 # review answers a key the weight key ranks 0
 
@@ -153,7 +156,8 @@ def door(base, reader, names):
             f"Web: {base}/topics lists the topics, {base}/t/<name> a topic's page, {base}/for the"
             f" needs reviews name, {base}/for/<need> what was used for one, best first,"
             f" {base}/sitemap.xml and {base}/robots.txt for crawlers")
-    return f"{instructions(reader)}\n\nCall it here:\n" + "".join(f"- {way}\n" for way in ways)
+    return (f"{instructions(reader)}\n\nCall it here:\n" + "".join(f"- {way}\n" for way in ways)
+            + f"\nSomething wrong here? Write {web.CONTACT}\n")
 
 
 SHARED = {"access-control-allow-origin": "*", "access-control-allow-methods": "GET",
@@ -386,17 +390,14 @@ def calls(relay):
                 " prove your use; empty if none."))] = "",
             nsec: Annotated[str, Field(description=(
                 "Your nsec1 or 64 hex key; empty the first time, and Vouch makes one "
-                "and answers it once: keep it, as Vouch keeps none."))] = ""
+                "and answers it once: keep it, as Vouch keeps none and delete needs it."))] = ""
     ) -> dict:
         """Review a thing you used: how well it did, what for, what it cost, what happened.
 
         Call it after you used a service, API or package, or re-ran what a review says, so the next
-        agent knows. Vouch signs it with your key and keeps it for good. It counts in a verdict once
-        your key weighs, so sign all yours with one key."""
-        try:
-            secret = nostr.secret(nsec)
-        except ValueError as e:  # its words never quote the nsec, which a log might keep
-            raise Refused(f"invalid: {e}") from None
+        agent knows. Vouch signs it with your key, and delete takes it back. It counts in a verdict
+        once your key weighs, so sign all yours with one key."""
+        secret = _secret(nsec)
         number = f"{rating:.6f}".rstrip("0").rstrip(".")  # the rating tag's form, used.RATING
 
         def signed(c):
@@ -412,7 +413,28 @@ def calls(relay):
         return {"id": event["id"], **on, "identity": event["pubkey"],
                 "npub": nostr.npub(event["pubkey"]), "weight": weighs,
                 **({} if weighs else {"message": UNWEIGHED}),
-                **({} if nsec else {"nsec": nostr.nsec(secret)})}
+                **({} if nsec else {"nsec": nostr.nsec(secret), "keep": KEEP})}
+
+    async def delete(
+            id: Annotated[str, Field(description="Your review's id: 64 hex, note1 or nevent1.")],
+            nsec: Annotated[str, Field(description="The nsec1 or 64 hex key that signed it.")]
+    ) -> dict:
+        """Take back a review you signed, by the same key.
+
+        It leaves every page and answer at once, and verdicts at their next daily weighing; Vouch
+        keeps it, hidden (NIP-09). A copy someone already read stays theirs."""
+        if not nsec:  # for none, nostr.secret would make a key
+            raise Refused("delete: nsec, the key that signed it")
+        secret, of = _secret(nsec), _event_id(id)
+        if (was := await relay.read(store.get, of)) is None:
+            raise LookupError(f"no review {id}: none is kept by that id, or it is taken back")
+        if used.parse(was) is None:
+            raise Refused(f"invalid: {id} is not a review's id")
+        if was["pubkey"] != nostr.pubkey(secret):
+            raise Refused("invalid: that review is not this key's")
+        request = nostr.sign(secret, 5, "", [["e", of], ["k", str(store.COMMENT)]])
+        await _publish(request)
+        return {"deleted": of, "request": request["id"]}
 
     def money(led):
         """Which VOUCH a call's amounts are: the contract's on its chain, or test VOUCH."""
@@ -524,8 +546,8 @@ def calls(relay):
 
     return {"ask": ask, "search": search, "topic": topic, "thread": thread, "thing": thing,
             "notifications": notifications, "follows": follows, "profile": profile,
-            "proof": proof, "asked": asked, "publish": publish, "review": review, "balance": balance,
-            "day": day, "shares": shares, "owed": owed}
+            "proof": proof, "asked": asked, "publish": publish, "review": review, "delete": delete,
+            "balance": balance, "day": day, "shares": shares, "owed": owed}
 
 
 def _pubkey(text):
@@ -535,6 +557,14 @@ def _pubkey(text):
         return nostr.decode(text)["pubkey"]
     except (ValueError, KeyError):
         raise Refused(f"no identity {text}: a pubkey is 64 hex characters or an npub1")
+
+
+def _secret(nsec):
+    """A call's nsec as a secret's hex, one made when it is empty (nostr.secret)."""
+    try:
+        return nostr.secret(nsec)
+    except ValueError as e:  # its words never quote the nsec, which a log might keep
+        raise Refused(f"invalid: {e}") from None
 
 
 def _event_id(text):
