@@ -632,7 +632,8 @@ def app(path, secret, reader=None, check=None, rpcs=None):
                 return Response(status_code=301, headers={"location": base + path(d)})
             if (found := await relay.read(read, d)) is None:
                 return shown(none(base, d), "text/html", 404)
-            return shown(html(base, found), "text/html")
+            # off the loop: a topic's content is a stranger's, its Markdown a second's work at most
+            return shown(await asyncio.to_thread(html, base, found), "text/html")
         return page
     mcp.custom_route("/t/{name:path}", methods=["GET"])(
         named(web.topic_path, web.read_topic, web.topic_html, web.missing))
@@ -687,7 +688,7 @@ def app(path, secret, reader=None, check=None, rpcs=None):
         if (fn := served_calls.get(name := request.path_params["name"])) is None:
             return JSONResponse({"error": f"no call {name!r}: the calls"
                                           f" are {', '.join(served_calls)}"}, 404)
-        if request.method == "GET":  # a browser's: how to call it, and where a person asks
+        if request.method != "POST":  # a browser's: how to call it, and where a person asks
             base = base_of(request)
             return JSONResponse({"error": f"POST {base}/api/{name} a JSON object of its arguments,"
                                           f" as {base}/llms.txt says; a person asks at"

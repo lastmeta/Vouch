@@ -240,7 +240,7 @@ def found(c, text):
             named.append(listings[d])
     every, all_df = merged(c, said) if named else (0, {})
     makers = {r["doc"]: m for r in named if (m := gather.maker(r["source"], r["name"]))}
-    own = store.stemmed(c, list({w for _, w in makers.values()})) if makers else {}
+    own = store.stemmed(c, list({w for _, ws in makers.values() for w in ws})) if makers else {}
     cards = [{"source": r["source"], "name": r["name"],
               "title": r["title"] and listed(r["title"]),
               "description": listed(r["description"] or ""), "id": r["id"],
@@ -251,7 +251,7 @@ def found(c, text):
                       (r["source"], r["name"])) if (v := weight.shown(c, weight.THING, id))],
               **(lacks := lacking(asked, stem, tf[r["doc"]])),
               **({"maker": m[0]} if (m := makers.get(r["doc"])) and not lacks["missed"]
-                 and own.get(m[1]) in said else {}),
+                 and all(own.get(w) in said for w in m[1]) else {}),
               "merged": postings.bm25f(tf[r["doc"]], {col: r[f"words_{col}"] for col in FIELDS},
                                        every, mean, all_df)}
              for r in named]
@@ -795,11 +795,12 @@ def rerun(c, comments):
 
 def naming(c, at):
     """The shown versions of the topics that name a thing (its NIP-73 id) by an i tag, the most +
-    first: each its id and its topic's name, d."""
+    first, then the one its author wrote first (db.py's first, as a topic's versions tie), so no
+    later topic takes a thing by its name: each its id and its topic's name, d."""
     return c.execute(
         "select e.id, e.d from tags t join events e on e.id = t.event join topics p on p.d = e.d"
         " and p.shown = e.id where t.name = 'i' and t.value = ? and e.kind = ? order by e.plus"
-        " desc, e.d", (at, WIKI)).fetchall()
+        " desc, e.first, e.d", (at, WIKI)).fetchall()
 
 
 def thing(c, at, cursor="", most=math.inf):

@@ -311,7 +311,8 @@ Vouch's relay answers each ask it receives:
    sample size, Kish's), each block goes best first by it, then a listing by its maker named in
    the ask, holding every word of it, which says "By its maker" (`gather.maker`: the namespace
    its source proves its publisher's, a GitHub login, a domain, an npm scope or the host serving
-   it, named by the first word of its registrable domain's own label, the public suffix list's),
+   it, named by every word of its registrable domain's own label, the public suffix list's, but
+   those a maker adds after its name, `gather.ADDED`),
    a tie in the order above, and only then is cut to its 10 topics or 5 things (retrieve, rerank,
    cut to the page), each index handing its best 100 by words (`kb.RERANK`, a reranking's depth):
    so one proven good that its
@@ -402,7 +403,8 @@ first, each with its verdict's rank; a topic with its summary.
   pipe tables by markdown-it-py (NIP-54's Djot is written here as Markdown, the two alike in
   headings, links, code and tables): its headings under the page's own, its writer's HTML shown
   as text, no image, each link http(s) alone and `rel="nofollow ugc"`, each fenced block with a
-  Copy button, a `nostr:` citation of a review a need's page quotes a link to it there reading
+  Copy button, its first `web.SHOWN` characters (the page made off the server's loop: what a
+  stranger wrote bounds what it takes), a `nostr:` citation of a review a need's page quotes a link to it there reading
   "the review". Then the first page
   of its comments, a use report marked with where its proof stands, and where more are, the
   `topic` call that reads on; then, for a reader who fetched the page for a task ("Ask and
@@ -530,7 +532,7 @@ bounds (`limitation`) and a refusal says why by NIP-01's prefix.
 | A message's form | a text frame of JSON, no lone surrogate (`\ud800` unpaired), nested no deeper than Python reads | | `NOTICE` `invalid:`; HTTP 400 | UTF-8 |
 | An event's tags | 2,000, each one-letter one a row and an index entry beside it | `store.MAX_TAGS` | `invalid:` | strfry's `maxNumTags`, nostr-rs-relay's `max_event_tags` |
 | A review's fields | one rating, a decimal from 0 to 1 (at most 6 places); one need, a topic's name normalized, 255 bytes; one cost, an amount and a currency of 3 to 8 letters; a comment holding none kept as any | `used.problem`, `used.RATING`, `used.FOR`, `used.PRICE`, `used.CURRENCY` | `invalid:` | schema.org's reviewRating; NIP-32; NIP-99's price |
-| A topic's name, its `d` | 255 bytes, normalized as NIP-54 says, so an ask's name reads it | `nostr.NAMED`, `nostr.normalize` | `invalid:` | a NIP-19 `naddr` writes its length in one byte; NIP-54 |
+| A topic's name, its `d` | 255 bytes, never empty, normalized as NIP-54 says, so an ask's name reads it | `nostr.NAMED`, `nostr.normalize` | `invalid:` | a NIP-19 `naddr` writes its length in one byte; NIP-54 |
 | A title and a summary | kept whole; listed on one line, each run of whitespace a space, the first 192 characters and `...` after | `kb.LISTED` | | NIP-54's summary "for display in lists" (wikistr) |
 | A date | an event new to the relay within 15 minutes of now, behind as ahead; one kept, sent again, a duplicate however old | `nostr.FUTURE_S`, `ledger.TIMELY_S` | `invalid:` | NIP-11's `created_at_lower_limit` and `_upper_limit` |
 | A number | one it keeps and reads: a date from 0, a kind to 65535, shares and amounts in ASCII digits | `nostr.whole`, `store.LATEST` | `invalid:` | |

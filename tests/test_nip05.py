@@ -168,6 +168,23 @@ def test_a_domain_of_many_addresses_none_answering_is_given_timeout_for_them_all
         mute.close()
     assert time.monotonic() - began < 1.5  # ten TIMEOUTs are 3 s
 
+def test_an_address_that_hangs_leaves_the_next_its_time(domain, monkeypatch):
+    """The first of a domain's addresses, taking a connection and answering no TLS, held all of
+    TIMEOUT, so the next was never tried and its builder read as not its domain's: each address
+    but the last holds half of what is left at most."""
+    monkeypatch.setattr(nip05, "TIMEOUT", 4)
+    mute = socket.create_server(("127.0.0.2", domain.port))
+    looked_up = socket.getaddrinfo  # each connect's own lookup, of an address, stays real
+    monkeypatch.setattr(nip05.socket, "getaddrinfo", lambda host, *a, **k: [
+        (socket.AF_INET, socket.SOCK_STREAM, 6, "", (at, domain.port))
+        for at in ("127.0.0.2", "127.0.0.1")] if host == "localhost" else looked_up(host, *a, **k))
+    try:
+        assert nip05.get("localhost", "/x", port=domain.port, context=domain.context,
+                         outside=False) == b"{}"
+    finally:
+        mute.close()
+
+
 def test_the_relay_asks_a_domain_as_a_profile_names_it_and_again_a_day_after(
         domain, tmp_path, ann, bob):
     """A profile kept naming a domain's root waits to be asked; the relay asks it one at a time

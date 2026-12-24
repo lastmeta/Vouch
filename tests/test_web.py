@@ -5,9 +5,11 @@ import hashlib
 import html
 import json
 import re
+import threading
 import time
 import urllib.robotparser
 import xml.etree.ElementTree as ET
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
@@ -591,6 +593,7 @@ def test_a_get_on_a_call_says_how_to_call_it(api):
     why = r.json()["error"]
     assert f"POST {URL}/api/ask a JSON object of its arguments" in why
     assert f"{URL}/ask?q=" in why
+    assert api.http.head("/api/ask").status_code == 405  # a probe's HEAD is its GET's
     assert api.http.get("/api/nope").status_code == 404
 
 
@@ -966,3 +969,69 @@ def test_for_lists_each_need_a_to_z_its_reviews_and_things(api, ann, bob, carl):
         assert part in text, part
     assert text.index("read-crypto-data") < text.index(CRYPTO)
     assert f'<a href="{URL}/for">Needs</a>' in api.http.get("/topics").text
+
+
+def test_a_topics_long_content_is_cut_and_rendered_off_the_loop(api, ann, monkeypatch):
+    """A topic of "[*" 62,000 times, within what the relay keeps, took 18 s to render on the
+    event loop, /robots.txt asked meanwhile waiting as long: a page renders off the loop, and of
+    a content past web.SHOWN characters, five times the longest topic kept, says where the rest
+    is."""
+    api.ok("publish", event=ann.topic("big", "word " * 9000 + "THE END", title="Big"))
+    entered, free, render = threading.Event(), threading.Event(), web.content
+
+    def slow(*args):
+        entered.set()
+        assert free.wait(20), "the page rendered on the loop, holding every other request"
+        return render(*args)
+    monkeypatch.setattr(web, "content", slow)
+    with ThreadPoolExecutor(1) as pool:
+        asked = pool.submit(api.http.get, "/t/big")
+        assert entered.wait(20)
+        assert api.http.get("/robots.txt").status_code == 200
+        free.set()
+        page = asked.result().text
+    assert "THE END" not in page and f"{URL}/api/topic" in page
+    assert f"past its first {web.SHOWN:,} characters" in page
+
+
+def test_a_reviewed_things_topic_is_the_one_written_first_not_first_by_name(api, ann, bob, carl):
+    """A stranger's topic "0-mailer" naming a reviewed thing took its place on the need's page
+    from "sendgrid", written before it, by its name alone: of topics naming a thing with no share
+    or + between them, the one written first."""
+    url = "https://api.sendgrid.com/v3/mail/send"
+    for who, name, title in ((ann, "sendgrid", "SendGrid"), (bob, "0-mailer", "CheapMailer")):
+        api.ok("publish", event=who.topic(name, "Sends mail.", title=title, more=[["i", url]]))
+    api.ok("publish", event=reviewed(carl, url, "1", "send-email"))
+    page = api.http.get("/for/send-email").text
+    assert f"{URL}/t/sendgrid" in page and "0-mailer" not in page
+
+
+def test_an_answers_reviewed_topic_is_its_title_linked_and_no_fragment(api):
+    """A topic an ask finds by its reviews' words alone is a line "Title (topic x)", which /ask
+    cut as "Title: summary" and showed as "topic x)"."""
+    review = {"id": "r2", "rating": "0.9", "weight": 80, "content": "Sent 10k receipts."}
+    found = {"kind": "topic", "id": "fred", "topic": "fred-api", "title": "FRED API",
+             "verdicts": [], "review": review, "expected": 0.5}
+    text = web.ask_html(URL, "us series", ([], [], [found]))
+    assert f'<li><b><a href="{URL}/t/fred-api">FRED API</a></b><div class="m">' in text
+    assert "topic fred-api)" not in text
+
+
+def test_the_home_counts_no_review_taken_back(api, ann, bob):
+    shown = ann.topic("fred-api", "US macro series.", title="FRED API")
+    api.ok("publish", event=shown)
+    said = comment(bob, shown, "it did the job", [["t", "used"]])
+    api.ok("publish", event=said)
+    api.ok("publish", event=bob.sign(5, "", [["e", said["id"]]]))
+    with db.connect(api.path) as c:
+        figures = web.read_figures(c)
+    assert (figures["week"], figures["newest"]) == (0, None)
+
+
+def test_a_topic_with_no_name_is_refused(api, ann):
+    """A 30818 with no d tag, titled past every other, emptied /topics: its empty name reads as
+    "after none", and no URL names its page."""
+    status, said = api.api("publish", {"event": ann.sign(30818, "x", [["title", "\U0010ffff"]])})
+    assert status == 400 or said.get("ok") is False, (status, said)
+    api.ok("publish", event=ann.topic("fred-api", "US macro series.", title="FRED API"))
+    assert "FRED API" in api.http.get("/topics").text

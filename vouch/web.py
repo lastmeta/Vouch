@@ -244,7 +244,8 @@ def answered(base, thing, text):
     head, title = lines[0], thing.get("title") or ""
     if thing.get("topic") and thing.get("kind", "topic") == "topic" and head.startswith(title):
         name = f'<a href="{esc(base + topic_path(thing["topic"]))}">{esc(title)}</a>'
-        said = head[len(title) + 2:]  # past its ": "
+        # past its ": "; one found by its reviews says "(topic x)" instead, which the link does
+        said = head[len(title) + 2:] if head.startswith(": ", len(title)) else ""
     else:  # a thing listed, its name or id first
         name, _, said = head.partition(": ")
         name = esc(name)
@@ -325,6 +326,9 @@ MD.add_render_rule("fence", fenced)
 MD.add_render_rule("text", cites)
 
 
+SHOWN = 32_000  # characters of a topic's content a page renders: five times the longest kept 12-24
+
+
 def quoted(c, text):
     """{name: path} of each nostr: link text makes (nostr.cited) to a use report a need's page
     quotes (reviews_for): that need's page, at the review."""
@@ -341,12 +345,17 @@ def content(base, text, quoted):
     """A topic's content as a page shows it: CommonMark and pipe tables (NIP-54's Djot is written
     here as Markdown, the two alike in headings, links, code and tables), its headings under the
     page's h1 and h2, a fenced block with a Copy button, a cited review linked to its quote
-    (quoted), its writer's HTML escaped."""
-    tokens = MD.parse(text)
+    (quoted), its writer's HTML escaped. Past its first SHOWN characters it says where the rest
+    is: what a stranger wrote bounds what a page takes to make."""
+    tokens = MD.parse(text[:SHOWN])
     for t in tokens:
         if t.type in ("heading_open", "heading_close"):
             t.tag = f"h{min(int(t.tag[1]) + 2, 6)}"
-    return MD.renderer.render(tokens, MD.options, {n: base + p for n, p in quoted.items()})
+    out = MD.renderer.render(tokens, MD.options, {n: base + p for n, p in quoted.items()})
+    if len(text) > SHOWN:
+        out += (f'<p class="m">Cut here, past its first {SHOWN:,} characters: the topic call,'
+                f" {esc(base)}/api/topic, holds it whole.</p>")
+    return out
 
 
 def ask_and_review(base, d):
@@ -629,7 +638,7 @@ def read_figures(c, now=None):
     (things,) = c.execute("select docs from listing_totals").fetchone()
     week, newest = c.execute(
         "select count(*) filter (where e.created_at > ?), max(e.created_at) from used u join"
-        " events e on e.id = u.report", (now - WEEK,)).fetchone()
+        " events e on e.id = u.report where e.hidden_by is null", (now - WEEK,)).fetchone()
     (asks,) = c.execute("select coalesce(sum(n), 0) from asked where day >= ?",
                         (ledger.day_of(int(now)) - ASKED_DAYS + 1,)).fetchone()
     (trials,) = c.execute("select count(*) from trialled").fetchone()

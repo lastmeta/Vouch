@@ -96,14 +96,20 @@ def suffixes():
     return PublicSuffixList()
 
 
+# words a maker adds after its name (tavily-ai, exa-labs): an ask need not say them
+ADDED = {"ai", "app", "co", "dev", "hq", "inc", "io", "lab", "labs", "mcp", "org", "tech"}
+
+
 def maker(source, name):
-    """(its namespace, its maker's word) of a listing whose source proves who publishes under its
+    """(its namespace, its maker's words) of a listing whose source proves who publishes under its
     namespace (space), else None: the MCP registry's a GitHub login (io.github.<login>, by
     GitHub's sign-in) or a reverse domain (by its DNS or a file it serves), npm's a scope (@tavily,
-    by its account), the Bazaar's the host serving it. Its maker's word, the first word of its
+    by its account), the Bazaar's the host serving it. Its maker's words, those of its
     registrable domain's own label (suffixes: tavily-ai of tavily-ai.github.io, pomlabs of
-    pom-data-api.pomlabs.workers.dev) or of its scope: a maker's name leads its own (tavily-ai's
-    tavily, scaff-search's scaff). A package's name alone proves no one (lodash.merge)."""
+    pom-data-api.pomlabs.workers.dev) or of its scope, all but those a maker adds after its name
+    (ADDED): one word of a longer label is often a common one (email-finder-pro's,
+    mcp-x402's). A label that is one of those words alone names no one, as a package's name
+    alone proves no one (lodash.merge)."""
     at = space(name)[0]
     if source == NPM:
         held = at[1:] if at.startswith("@") and "/" in name else None
@@ -112,7 +118,9 @@ def maker(source, name):
         held = (suffixes().privatesuffix(domain, accept_unknown=False) or "").partition(".")[0]
     else:
         held = None
-    return (at, words[0]) if held and (words := store.words(held)) else None
+    words = store.words(held or "")
+    words = words[:1] + [w for w in words[1:] if w not in ADDED]
+    return (at, words) if words and (len(words) > 1 or words[0] not in ADDED) else None
 
 
 def ids(server):

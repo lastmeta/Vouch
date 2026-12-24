@@ -82,6 +82,24 @@ def test_a_things_verdict_is_its_ratings_averaged_by_their_reviewers_weight(c, a
         right["id"]: [["d", right["id"]], ["k", "pkg"], ["comment_cnt", "1"]]}, weight.TOPIC: {}}
 
 
+def test_a_verdict_names_its_most_weighed_reviews_no_more_than_an_event_holds(c, ann, bob, carl,
+                                                                             monkeypatch):
+    """A verdict naming every review it averages passed an event's MAX_TAGS past 1,996 reviews
+    of one thing, which the store refused, and the whole day's weighing with it: it names its
+    weight.CITED most weighed, its rank and comment_cnt still of them all."""
+    assert weight.CITED + 4 <= store.MAX_TAGS  # beside d, k, rank and comment_cnt
+    monkeypatch.setattr(weight, "CITED", 2)
+    left = {"id": "pkg:npm/left-pad"}
+    reviews = [review(who, left, rating, at=1000 + n) for n, (who, rating) in enumerate(
+        ((ann, "1"), (bob, "0"), (carl, "1")))]
+    for e in reviews:
+        assert store.accept(c, e)[0], e
+    tags = weight.verdicts(c, {ann.pubkey: 0.5, bob.pubkey: 0.2, carl.pubkey: 0.3})[
+        weight.THING][left["id"]]
+    assert ["rank", "80"] in tags and ["comment_cnt", "3"] in tags
+    assert [t[1] for t in tags if t[0] == "e"] == sorted((reviews[0]["id"], reviews[2]["id"]))
+
+
 def test_a_review_on_a_topic_counts_for_the_thing_it_names_else_for_the_topic_by_its_address(
         c, ann, bob, carl, dave):
     """A review on a topic's version (NIP-22's A) counts in the verdict of each thing the

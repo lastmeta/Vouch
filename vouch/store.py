@@ -64,7 +64,7 @@ def accept(c, e, refuse=None):
     if d is not None and len(d.encode()) > nostr.NAMED:  # no link could name it (kb.card)
         return False, (f"invalid: a d tag is at most {nostr.NAMED} bytes, what a naddr holds"
                        " (NIP-19)"), False
-    if e["kind"] == WIKI and d != nostr.normalize(d):  # no name asked for reads it (kb.topic)
+    if e["kind"] == WIKI and (not d or d != nostr.normalize(d)):  # no name asked for reads it
         return False, "invalid: a topic's d tag is its name normalized as NIP-54 says", False
     if why := used.problem(e):  # a review's fields, summed as written
         return False, f"invalid: {why}", False

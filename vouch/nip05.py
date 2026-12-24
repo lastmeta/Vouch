@@ -156,12 +156,14 @@ def get(domain, path, port=PORT, context=None, outside=True, most=MOST,
             return None
         context = context or ssl.create_default_context()
         until = time.monotonic() + TIMEOUT  # every address's together
-        for address in found:
+        for n, address in enumerate(found, 1):
             if (left := until - time.monotonic()) <= 0:
                 return None
-            asked = Pinned(domain, address, port, context, left)
+            # half of what is left but to the last, so one that hangs leaves the next its time
+            asked = Pinned(domain, address, port, context, left if n == len(found) else left / 2)
             try:
                 asked.connect()
+                asked.sock.settimeout(TIMEOUT)  # its answer's, as a lone address's
                 break
             except OSError:
                 asked.close()

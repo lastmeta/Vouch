@@ -463,17 +463,21 @@ def test_a_listing_asked_by_its_makers_name_leads_its_tie_and_says_so(c):
     Seey215's before io.github.tavily-ai/tavily-mcp, as "brave search" named two before
     io.github.brave's. Its maker's (gather.maker): the namespace its source proves its publisher
     holds (the MCP registry a GitHub login or a reverse domain, npm a scope, the Bazaar the host
-    serving it) is named by the first word of its registrable domain's own label (the public
-    suffix list: a tenant of workers.dev or github.io is its own maker, not the platform), and
-    that word is one of the ask's, the listing holding every word of it (kb.found): a word past
-    the first (scaff-search's search) names no maker, nor does a listing lacking a word."""
+    serving it) is named by its registrable domain's own label (the public suffix list: a tenant
+    of workers.dev or github.io is its own maker, not the platform), every word of it one of the
+    ask's but those a maker adds to its name (tavily-ai's ai), the listing holding every word of
+    the ask (kb.found): one word of a longer label (scaff-search's search, email-finder-pro's
+    email, mcp-x402-production's mcp) names no maker, nor does a listing lacking a word."""
     assert gather.maker(gather.REGISTRY, "io.github.tavily-ai/tavily-mcp") == (
-        "io.github.tavily-ai", "tavily")
-    assert gather.maker(gather.REGISTRY, "com.namecheap.mcp/namecheap")[1] == "namecheap"
-    assert gather.maker(gather.REGISTRY, "dev.workers.pomlabs.pom-data-api/x")[1] == "pomlabs"
-    assert gather.maker(gather.NPM, "@tavily/core") == ("@tavily", "tavily")
-    assert gather.maker(gather.BAZAAR, "https://api.exa.ai/search") == ("api.exa.ai", "exa")
-    assert gather.maker(gather.BAZAAR, "https://ab12.supabase.co/functions/v1/q")[1] == "ab12"
+        "io.github.tavily-ai", ["tavily"])
+    assert gather.maker(gather.REGISTRY, "com.namecheap.mcp/namecheap")[1] == ["namecheap"]
+    assert gather.maker(gather.REGISTRY, "dev.workers.pomlabs.pom-data-api/x")[1] == ["pomlabs"]
+    assert gather.maker(gather.REGISTRY, "com.email-finder-pro/mcp")[1] == ["email", "finder", "pro"]
+    assert gather.maker(gather.REGISTRY, "ai.mcp/x") is None  # its label is no one's name
+    assert gather.maker(gather.BAZAAR, "https://mcp-x402.onrender.com/a")[1] == ["mcp", "x402"]
+    assert gather.maker(gather.NPM, "@tavily/core") == ("@tavily", ["tavily"])
+    assert gather.maker(gather.BAZAAR, "https://api.exa.ai/search") == ("api.exa.ai", ["exa"])
+    assert gather.maker(gather.BAZAAR, "https://ab12.supabase.co/functions/v1/q")[1] == ["ab12"]
     assert gather.maker(gather.NPM, "lodash.merge") is None  # a package's name proves no one
     assert gather.maker(gather.PYPI, "tavily-python") is None
     filler = [remote(f"dev.filler{n}/agent", f"An API an agent calls, number {n}.")
@@ -483,7 +487,8 @@ def test_a_listing_asked_by_its_makers_name_leads_its_tie_and_says_so(c):
          "Tavily (Unofficial)"),
         ("io.github.seey215/tavily-mcp", "Tavily search as an MCP server.", "Tavily MCP Server"),
         ("io.github.tavily-ai/tavily-mcp", "Search, extract and crawl the web for agents.", None),
-        ("io.github.scaff-search/web", "Search the web from an agent.", None)))])), now=T)
+        ("io.github.scaff-search/web", "Search the web from an agent.", None),
+        ("com.search-finder-pro/mcp", "Search the web and find people.", None)))])), now=T)
     own = "io.github.tavily-ai/tavily-mcp"
     assert names(kb.found(c, "tavily"))[-1] == own  # last by words alone
     topics, listed, _ = kb.answering(c, "tavily")
@@ -492,6 +497,7 @@ def test_a_listing_asked_by_its_makers_name_leads_its_tie_and_says_so(c):
     assert ("\nBy its maker: io.github.tavily-ai, named in your ask, is its publisher's, as the"
             " MCP registry proved\n") in kb.answer_text(topics, listed)
     assert all("maker" not in t for t in kb.found(c, "search the web"))
+    assert all("maker" not in t for t in kb.found(c, "search"))  # one word of a longer label
     assert all("maker" not in t for t in kb.found(c, "tavily crawl pricing"))  # it lacks pricing
     rated = {"expected": 0.6, "merged": 0}
     assert kb.ranked(rated) > kb.ranked(listed[0]) > kb.ranked({**listed[1], "expected": 0.5})

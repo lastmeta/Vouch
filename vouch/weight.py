@@ -17,6 +17,7 @@ THING = 30385  # NIP-85's assertion of a NIP-73 id: d the id, k its kind, rank i
 # 100, comment_cnt; one key for all three, as NIP-85's own example lists one key for several kinds
 TOPIC = 30384  # NIP-85's assertion of an addressable event: d its address, rank and comment_cnt,
 # a topic's verdict where its version names no thing
+CITED = 500  # reviews a verdict names at most, its most weighed: under the event's store.MAX_TAGS
 PROFILE = {  # the weight key's profile (kind 0): who controls it and what it computes (NIP-85)
     "name": "Vouch's weight",
     "about": "A reviewer's weight on Vouch, as NIP-85's kind 30382 rank, 0 to 100: EigenTrust"
@@ -128,9 +129,10 @@ def verdicts(c, t):
     none, TOPIC by its address; about): rank, 0 to 100, its ratings averaged by their keys' weight
     t, each key's newest rated review of it, one run again too, where a key t weighs rated it, or
     where it has none there its address's newest ERC-8004 rating of it (chained), and
-    comment_cnt its comments; and an e tag naming each review its rank averages, so a reader
-    reads them there (shown) and a review written again changes it (publish). One whose d is
-    longer than an address's holds (nostr.NAMED) has none."""
+    comment_cnt its comments; and an e tag naming each review its rank averages, its CITED most
+    weighed where more do, so a reader reads them there (shown) and a review written again
+    changes it (publish). One whose d is longer than an address's holds (nostr.NAMED) has
+    none."""
     said, kinds, rated, topics, by_chain, reviewed = {}, {}, {}, {}, {}, {}
     for e in map(store.event, c.execute(
             "select * from events where id in (select event from tags where name in ('I', 'A'))"
@@ -156,10 +158,10 @@ def verdicts(c, t):
         w = {k: (t[k], r) for k, r in rated.get((kind, at), {}).items() if t.get(k)}
         rank = round(100 * sum(a * r for a, r in w.values()) / sum(a for a, _ in w.values())) \
             if w else None
+        cited = sorted((-w[k][0], i) for k, i in reviewed.get((kind, at), {}).items() if k in w)
         out[kind][at] = [["d", at], *([["k", kinds[kind, at]]] if kinds[kind, at] else []),
                          *([["rank", str(rank)]] if w else []), ["comment_cnt", str(n)],
-                         *(["e", i] for i in sorted(i for k, i in reviewed.get((kind, at), {})
-                                                   .items() if k in w))]
+                         *(["e", i] for i in sorted(i for _, i in cited[:CITED]))]
     return out
 
 
