@@ -210,7 +210,8 @@ def found(c, text):
     words match as a topic's do (postings.rank over the listings' index, db.py), each
     holding an id to review it by, at least RELEVANT of the best's score, the best of each
     namespace alone, as a search engine collapses a site's results (a bulk filler's thousands of
-    near-same listings fill none), RERANK at most; each its source, name, title and description
+    near-same listings fill none), RERANK at most, and of those naming one id the best alone, its
+    maker's where one is; each its source, name, title and description
     as a list says them, its first id (gather.ids), how many reviews are on any of its ids and
     the verdict of each of its ids, as published (weight.shown), as an answer says it (told);
     and where its maker is named in the ask and it holds every word of it, its namespace (maker:
@@ -240,20 +241,24 @@ def found(c, text):
     every, all_df = merged(c, said) if named else (0, {})
     makers = {r["doc"]: m for r in named if (m := gather.maker(r["source"], r["name"]))}
     own = store.stemmed(c, list({w for _, w in makers.values()})) if makers else {}
-    return [{"source": r["source"], "name": r["name"],
-             "title": r["title"] and listed(r["title"]),
-             "description": listed(r["description"] or ""), "id": r["id"],
-             **{k: r[k] for k in PAID if r[k] is not None},
-             "reviews": reviewed(c, r["source"], r["name"]), "verdicts": [
-                 told(c, v) for (id,) in c.execute(
-                     "select id from listed where source = ? and name = ? order by n",
-                     (r["source"], r["name"])) if (v := weight.shown(c, weight.THING, id))],
-             **(lacks := lacking(asked, stem, tf[r["doc"]])),
-             **({"maker": m[0]} if (m := makers.get(r["doc"])) and not lacks["missed"]
-                and own.get(m[1]) in said else {}),
-             "merged": postings.bm25f(tf[r["doc"]], {col: r[f"words_{col}"] for col in FIELDS},
-                                      every, mean, all_df)}
-            for r in named]
+    cards = [{"source": r["source"], "name": r["name"],
+              "title": r["title"] and listed(r["title"]),
+              "description": listed(r["description"] or ""), "id": r["id"],
+              **{k: r[k] for k in PAID if r[k] is not None},
+              "reviews": reviewed(c, r["source"], r["name"]), "verdicts": [
+                  told(c, v) for (id,) in c.execute(
+                      "select id from listed where source = ? and name = ? order by n",
+                      (r["source"], r["name"])) if (v := weight.shown(c, weight.THING, id))],
+              **(lacks := lacking(asked, stem, tf[r["doc"]])),
+              **({"maker": m[0]} if (m := makers.get(r["doc"])) and not lacks["missed"]
+                 and own.get(m[1]) in said else {}),
+              "merged": postings.bm25f(tf[r["doc"]], {col: r[f"words_{col}"] for col in FIELDS},
+                                       every, mean, all_df)}
+             for r in named]
+    one = {}
+    for t in sorted(cards, key=lambda t: "maker" not in t):  # the maker's first, then by words
+        one.setdefault(t["id"], t)
+    return [t for t in cards if one[t["id"]] is t]
 
 
 def by_reviews(c, text, topics=(), listed=()):

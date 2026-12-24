@@ -289,8 +289,9 @@ Vouch's relay answers each ask it receives:
    (topic, title), `listed` (id, name), `reviewed` (kind, topic or id, the review's id); `topic`,
    `thing` and `thread` give the rest. Beside the topics,
    the listed things found, `kb.FOUND` at most, the best of each namespace alone (a bulk filler's
-   thousands of near-same listings fill none), each its title, name and description as its
-   listing says them, how many reviews it has, the id to read it by and review it by, and the
+   thousands of near-same listings fill none) and one an id (of the registry names that give one
+   package or URL, its maker's where named, else the best by words), each its title, name and
+   description as its listing says them, how many reviews it has, the id to read it by and review it by, and the
    verdict of each of its ids, as a topic's. Beside those, the things found by their weighed
    reviews' words (`kb.by_reviews`), a line saying what they are (things found by what their
    weighed reviews say), each its title, the topic or id

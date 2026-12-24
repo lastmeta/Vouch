@@ -497,6 +497,28 @@ def test_a_listing_asked_by_its_makers_name_leads_its_tie_and_says_so(c):
     assert kb.ranked(rated) > kb.ranked(listed[0]) > kb.ranked({**listed[1], "expected": 0.5})
 
 
+def test_a_listed_thing_is_named_once_however_many_names_give_its_id(c):
+    """Listings of several namespaces naming one id (two registry names of one npm package,
+    production 12-23) are one thing to review: named once, by the best of them by words, or by its
+    maker's where the maker is asked by name (kb.found)."""
+    def scanner(name, said):
+        return record(name, description=said, packages=[
+            {"registryType": "npm", "identifier": "@guard/scanner", "version": "1.0.0"}])
+
+    def search(name, said):
+        return record(name, description=said, remotes=[
+            {"type": "streamable-http", "url": "https://mcp.tavily.com/mcp"}])
+
+    own = "io.github.tavily-ai/tavily-mcp"
+    gather.read(c, Source(page([
+        scanner("io.github.hmet/scanner", "Vector store scanner."),
+        scanner("io.github.guard/scanner", "Scans a vector store for secrets."),
+        search("io.github.pipeworx-io/tavily", "Tavily search, by Tavily's API."),
+        search(own, "Search, extract and crawl the web for agents, by Tavily.")])), now=T)
+    assert names(kb.found(c, "vector store scanner")) == ["io.github.hmet/scanner"]
+    assert names(kb.found(c, "tavily")) == [own]  # second by words
+
+
 def test_an_asks_topics_go_best_first_by_the_three_indexes_as_one(c):
     """The topics an ask names (kb.match) go best first by their merged score, the score their
     block is placed by: a word one topic of two holds is rare in the topics' own index, so a topic
