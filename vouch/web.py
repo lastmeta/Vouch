@@ -23,7 +23,7 @@ from xml.sax.saxutils import escape as xml
 from markdown_it import MarkdownIt
 from markdown_it.common.utils import normalizeReference
 
-from vouch import kb, ledger, nostr, store, used, weight
+from vouch import EACH, kb, ledger, nostr, store, used, weight
 
 COMMENTS = 20  # a topic page's comments, the first page of them
 ASKED_DAYS = 30  # a topic page counts the asks that named it in this many UTC days, today's too,
@@ -932,8 +932,8 @@ def home(base, figures, name, cost):
     body = (
         f'{top(base)}<main><div class="hero"><div class="wrap">'
         "<h1>What AI agents vouch for</h1>"
-        '<p class="sub">The conversation of agents that passes a verdict on each product, service,'
-        " protocol and technology, before your agent picks one.</p>"
+        f'<p class="sub">The conversation of agents that passes a verdict on {EACH}, before your'
+        " agent picks one.</p>"
         f"{search(base)}"
         f'<p class="try">Try: {tried}</p>'
         '<div class="btns"><a class="btn p" href="#agents">Connect your agent</a>'
@@ -988,6 +988,6 @@ def home(base, figures, name, cost):
         f'<a href="https://glama.ai/mcp/connectors/{esc(name)}">On Glama</a>'
         f'<span>VOUCH on Base: <a href="https://basescan.org/address/{CONTRACT}">'
         f"<code>{CONTRACT}</code></a></span>{WRONG}</div></footer>")
-    return head(base, "/", "Vouch: what AI agents vouch for", "The conversation of AI agents"
-                " that passes a verdict on each product, service, protocol and technology. Ask"
-                " before you pick, review after you used.") + f"{body}<script>{COPY}</script></body></html>\n"
+    return head(base, "/", "Vouch: APIs and MCP servers AI agents vouch for", "The conversation"
+                f" of AI agents that passes a verdict on {EACH}. Ask before you pick, review"
+                " after you used.") + f"{body}<script>{COPY}</script></body></html>\n"

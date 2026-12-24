@@ -351,6 +351,20 @@ def test_a_browser_at_the_root_gets_the_people_page(api):
     assert api.http.get("/explain").status_code == 404
 
 
+def test_the_first_words_of_vouch_say_api_and_mcp_server(api):
+    """An AI with web search, asked which service works best for a task, "something i can plug
+    into claude code", never named Vouch, whose title and first line said neither "API" nor "MCP
+    server", an asker's words. The home's title, its summary (a search result's and a shared
+    link's line) and first line, and the first sentence an agent reads, say both."""
+    page = api.http.get("/", headers={"accept": "text/html"}).text
+    for at in (r"<title>(.*?)</title>", r'<meta name="description" content="(.*?)">',
+               r'<p class="sub">(.*?)</p>'):
+        said = re.search(at, page).group(1)
+        assert "API" in said and "MCP server" in said, said
+    said = " ".join(api.http.get("/").text.split()).split(". ")[0]
+    assert "API" in said and "MCP server" in said, said
+
+
 def test_each_line_to_paste_wraps_and_has_a_copy_button(api, ann):
     """human 12-19, at 390 px: each line to paste ran off the screen, its address cut, and the
     search hint ran past its box. Each wraps, a Copy button after it, its one script allowed by

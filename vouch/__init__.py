@@ -2,6 +2,9 @@ import os
 from urllib.parse import urlsplit
 
 PUBLIC = "https://vouchindex.dev"  # Vouch's own server (deploy/RUNBOOK.md)
+# what Vouch passes a verdict on, as the home page and the agents' text say it, the words an
+# asker types first ("API", "MCP server")
+EACH = "each API, MCP server, product, service, protocol and technology"
 
 
 def port():
