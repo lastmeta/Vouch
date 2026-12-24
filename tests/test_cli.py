@@ -39,7 +39,9 @@ def test_whoami_names_the_identitys_nostr_key_and_base_address(run, keyfile):
     code, me = run("--as", "ann", "whoami")
     assert code == 0 and me == keys.identity("ann", keys.secret("ann"))
     assert me["npub"].startswith("npub1") and me["address"].startswith("0x")
-    assert run("whoami") == (1, "say which identity signs: --as <name>, or VOUCH_AS")
+    assert run("whoami") == (1, "say which identity signs: --as <name>, or VOUCH_AS; any name of"
+                                " a-z, 0-9 and - does, its key made on first use in"
+                                " ~/.config/agent-keys/keys.env")
 
 
 def test_a_topic_written_asked_for_replied_to_reacted_to_and_commented_on(run, tmp_path, keyfile):

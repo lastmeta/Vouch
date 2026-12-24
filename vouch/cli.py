@@ -165,9 +165,13 @@ def event(id):
     return post(url(), "thread", {"id": id})["event"]
 
 
+ANY_NAME = "any name of a-z, 0-9 and - does, its key made on first use in" \
+           " ~/.config/agent-keys/keys.env"
+
+
 def signer(args):
     if not (who := args.who or os.environ.get("VOUCH_AS")):
-        raise Error("say which identity signs: --as <name>, or VOUCH_AS")
+        raise Error(f"say which identity signs: --as <name>, or VOUCH_AS; {ANY_NAME}")
     if not (secret := keys.secret(who)):
         raise Error(keys.missing(who))
     return who, secret
@@ -505,7 +509,8 @@ def whoami(args):
 def parser():
     top = argparse.ArgumentParser(prog="python -m vouch", description="Vouch, as an identity.",
                                   epilog=MAKER)
-    top.add_argument("--as", dest="who", metavar="NAME", help="the identity that signs (VOUCH_AS)")
+    top.add_argument("--as", dest="who", metavar="NAME",
+                     help=f"the identity that signs (or VOUCH_AS): {ANY_NAME}")
     calls = top.add_subparsers(dest="call", required=True)
     top.add_argument("--wait", action="store_true", help="a call Vouch refuses as rate-limited"
                      " waits the seconds it names and goes again, and one Vouch does not answer"
