@@ -488,9 +488,9 @@ def answer_text(topics, listed=(), reviewed=(), linked=False):
     ECIR 2011); no topic, that said last."""
     paras = ["\n".join(lines) for _, _, lines in shown(topics, listed, reviewed, linked)]
     if not topics:
-        paras.append("Vouch's knowledge base has no topic for this yet. Ask again in other words,"
-                      " as a builder of it would say what it does and how it works, or build it and"
-                      " write the topic: a NIP-54 article, kind 30818.")
+        paras.append("Vouch's knowledge base has no topic for this yet. Ask again in English, in"
+                      " other words, as a builder of it would say what it does and how it works, or"
+                      " build it and write the topic: a NIP-54 article, kind 30818.")
     return "\n\n".join(paras) + (ASK_REPORT if topics or listed or reviewed else "")
 
 
@@ -517,8 +517,8 @@ def listed_lines(listed):
         lines.append(f"{len(listed)} thing{'s' * (len(listed) > 1)} listed"
                      f" share{'s' * (len(listed) == 1)} your words, with no topic yet, best first"
                      " by weighed reviews of your need, then by its maker named, then by match, one"
-                     " a publisher: judge by what each says of itself. Its id reads it (thing) and"
-                     " reviews it (review).")
+                     " a publisher: judge by what each says of itself; ask in English. Its id reads it"
+                     " (thing) and reviews it (review).")
         for n, t in enumerate(listed, 1):
             reviews = (f"{t['reviews']} review{'s' * (t['reviews'] > 1)}" if t["reviews"]
                        else "Not yet reviewed")
@@ -569,8 +569,8 @@ def topic_lines(topics, linked=False):
     """The lines of an answer saying its topics (answer_text)."""
     lines = [f"Vouch's knowledge base has {len(topics)} topic{'s' * (len(topics) > 1)} for this,"
              " best first by weighed reviews of your need, then by match. These share your"
-             " words: judge by their summaries, and ask again in other words if none fits. Its"
-             " topic name reads it (topic) and reviews it (review)."]
+             " words: judge by their summaries, and ask again in English, in other words, if none"
+             " fits. Its topic name reads it (topic) and reviews it (review)."]
     for n, t in enumerate(topics, 1):
         missing = (f"Missing: {', '.join(t['missing'])}"
                    f"{f' and {more} more' if (more := t['missed'] - len(t['missing'])) else ''}"

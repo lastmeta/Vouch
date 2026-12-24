@@ -145,7 +145,7 @@ def short(text, most=SAID):
 def search(base, q=""):
     """The search box: a GET form (no script) to base's /ask, what a person asks as an agent does."""
     return (f'<form action="{esc(base)}/ask" method="get" role="search"><input type="search"'
-            f' name="q" value="{esc(q)}" placeholder="A task, in plain words"'
+            f' name="q" value="{esc(q)}" placeholder="A task, in English"'
             ' aria-label="Ask Vouch" required> <button>Ask</button></form>')
 
 
@@ -204,7 +204,7 @@ def ask_html(base, q, found):
     listed with nothing to tap); or why q is refused (found a str)."""
     if not q or isinstance(found, str):
         body = (f"<h1>Ask Vouch</h1><p>{esc(found or 'What an agent asks before it picks a tool:'
-                ' what it needs done and its situation, in plain words.')}</p>")
+                ' what it needs done and its situation, in plain English.')}</p>")
         return page(base, "/ask", "Ask", "Ask Vouch what to use.", body, q, "noindex")
     runs = kb.shown(*found)
     parts = [f'<p>{esc(lines[0])}</p><ol class="ans"' + f' start="{before + 1}"' * bool(before)

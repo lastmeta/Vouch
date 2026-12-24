@@ -87,8 +87,8 @@ def test_an_ask_by_concept_finds_its_product_without_its_name(topics):
 def test_the_answer_says_to_judge_by_summaries_and_ask_again_in_other_words(topics):
     said = " ".join(kb.answer_text(kb.match(topics, "daily stock prices history")).split())
     assert "share your words" in said and "judge by their summaries" in said
-    assert "ask again in other words if none fits" in said
-    assert "ask again in other words" in kb.answer_text([]).lower()
+    assert "ask again in English, in other words, if none fits" in said  # human 12-24
+    assert "Ask again in English, in other words" in kb.answer_text([])
 
 
 def test_each_topic_named_says_the_asks_words_it_lacks_so_a_miss_reads_as_one(registry):

@@ -371,7 +371,7 @@ def test_each_line_to_paste_wraps_and_has_a_copy_button(api, ann):
     """human 12-19, at 390 px: each line to paste ran off the screen, its address cut, and the
     search hint ran past its box. Each wraps, a Copy button after it, its one script allowed by
     its hash alone, the CSP's one exception, and a page with no Copy button serves none; the
-    hint fits a phone (scripts/look measures both: "A task, in plain words", 22, 12-20)."""
+    hint fits a phone (scripts/look measures both: 22 characters fit, 12-20)."""
     r = api.http.get("/", headers={"accept": "text/html"})
     lines = re.findall(r'<pre class="copy">([^<]*)</pre>(<button[^>]*>Copy</button>)?', r.text)
     assert len(lines) == 5, lines
@@ -739,7 +739,8 @@ def test_the_first_screen_shows_asks_a_person_taps_for_their_answers(api):
     """human 12-20 09:13: a developer landing from Google met one box hinting "Your agent's task",
     an agent's job not hers, and nothing showing what an answer looks like, so asked nothing.
     Under the box, asks in a person's words, each a link to its answer on /ask; each page's box
-    hints a task in plain words."""
+    hints a task in English (human 12-24: asked in Japanese or German, a reader was never
+    told the words are matched in English), as /ask says before an ask."""
     text = api.http.get("/", headers={"accept": "text/html"}).text
     hero = text[:text.index('<div class="strip">')]
     under = hero[hero.index("</form>"):]
@@ -748,7 +749,8 @@ def test_the_first_screen_shows_asks_a_person_taps_for_their_answers(api):
         assert f'<a href="{URL}/ask?q={q.replace(" ", "+")}">{q}</a>' in under, q
     for at in ("/", "/topics", "/ask"):
         page = api.http.get(at, headers={"accept": "text/html"}).text
-        assert 'placeholder="A task, in plain words"' in page, at
+        assert 'placeholder="A task, in English"' in page, at
+    assert "its situation, in plain English." in api.http.get("/ask").text
 
 
 def test_the_builder_card_counts_the_asks_kept_and_promises_none(api):

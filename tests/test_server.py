@@ -158,7 +158,8 @@ def test_the_instructions_say_the_conversation_first_and_an_llms_part_in_it(api)
                   "averaged by each reviewer's weight",
                   "weighed keys run its reviews again and they hold", "a new key weighs nothing",
                   "standing page", "before you build or pick", "after you used it, review it",
-                  "what it does and how it works", "in the words one looking for it would use",
+                  "in plain English, in the words one looking for it would use",
+                  "what it does and how it works",
                   "the concepts it fits", "ask again in other words", "each with its verdict"):
         assert words in flat, words
     assert "registry of" not in flat

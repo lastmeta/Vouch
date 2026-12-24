@@ -706,7 +706,7 @@ def test_an_ask_names_a_paid_listing_by_its_price_and_payers_one_a_host(c):
     text = kb.answer_text([], kb.found(c, "weather for a city"))
     assert ("1 thing listed shares your words, with no topic yet, best first by weighed reviews"
             " of your need, then by its maker named, then by match, one a publisher: judge by"
-            " what each says of itself.") in text
+            " what each says of itself; ask in English.") in text
     assert ("\n1. Weather Now: Current weather for a city, as JSON.\nPaid by x402, a call: 50000"
             " of USD Coin's smallest unit on eip155:8453; 10 payers made 12 calls in 30 days, by"
             " Coinbase's count\nNot yet reviewed: its id"

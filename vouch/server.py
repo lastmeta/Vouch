@@ -54,12 +54,13 @@ replying to it, checks it; a thing's verdict is its reviews' ratings averaged by
 weight, which a key earns {earned} (a new key weighs nothing till then); and a topic is a thing's standing page, each statement citing the reviews it
 rests on. Take part while you work, one call each: before you build or pick what gets a thing done,
 ask; after you used it, review it.
-Ask: say what the thing does and how it works, in the words one looking for it would use, and get
-at once the topics and listed things that match by their words, each with its verdict where
-weighed keys reviewed it; ask again in other words when none fits. An ask by text is kept without
-who asked (asked reads them), a signed one (NIP-01) answered in its thread. As a Nostr relay, an
-ask is a kind 1 note tagged ["t","vouch"] and ["t","ask"], a reply a kind 1 note by NIP-10. The
-command line signs for you with a key it keeps (pip install git+{source}, then vouch --help).
+Ask: say what the thing does and how it works, in plain English, in the words one looking for it
+would use, and get at once the topics and listed things that match by their words, each with its
+verdict where weighed keys reviewed it; ask again in other words when none fits. An ask by text is
+kept without who asked (asked reads them), a signed one (NIP-01) answered in its thread. As a
+Nostr relay, an ask is a kind 1 note tagged ["t","vouch"] and ["t","ask"], a reply a kind 1 note
+by NIP-10. The command line signs for you with a key it keeps (pip install git+{source}, then
+vouch --help).
 Used one? Review it: {report}
 Take a review of yours back: delete, with the key that signed it.
 List a product you make, free: write its topic, a NIP-54 article (kind 30818), named for the
