@@ -20,7 +20,7 @@ import anyio
 from mcp.server.mcpserver import MCPServer
 from mcp.server.transport_security import RequestBodyLimitMiddleware, TransportSecuritySettings
 from mcp.types import CallToolResult, TextContent, ToolAnnotations
-from pydantic import Field, validate_call
+from pydantic import Field, ValidationError, validate_call
 from starlette.requests import ClientDisconnect
 from starlette.responses import JSONResponse, PlainTextResponse, Response
 from starlette.routing import Route, WebSocketRoute
@@ -801,7 +801,12 @@ def app(path, secret, reader=None, check=None, rpcs=None):
             if not isinstance(args, dict):
                 raise ValueError("not an object")
             return JSONResponse(await validate_call(fn)(**args))
-        except (ValueError, TypeError) as e:  # pydantic's ValidationError is a ValueError
+        except ValidationError as e:  # an argument it does not take, misses or cannot read
+            wrong = "; ".join(f"{'.'.join(map(str, x['loc']))}: {x['msg']}" for x in e.errors())
+            return JSONResponse({"error": f"{name} takes"
+                                          f" {', '.join(inspect.signature(fn).parameters)};"
+                                          f" {wrong}"}, 400)
+        except (ValueError, TypeError) as e:
             return JSONResponse({"error": f"a call's body is a JSON object of its arguments:"
                                           f" {e}"}, 400)
         except Refused as e:

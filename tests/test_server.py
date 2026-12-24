@@ -726,10 +726,20 @@ def test_a_refusal_says_why_both_ways(api, ann):
     assert api.tool("topic", name="nothing") == ("no topic 'nothing' yet", True)
     assert api.api("thread", {"id": "ab" * 32}) == (404, {"error": f"no event {'ab' * 32}"})
     assert api.api("nope", {})[0] == 404
-    status, said = api.api("topic", {"name": 5})
-    assert status == 400 and "arguments" in said["error"]
     r = api.http.post("/api/topic", content=b"[1]")
     assert r.status_code == 400
+
+
+def test_a_call_with_an_argument_it_cannot_take_says_which_it_takes(api):
+    """An agent that guessed a name (q, as /ask?q= has it) is told the call's own, where pydantic's
+    dump named only what it sent."""
+    for call, body, said in (
+            ("ask", {"q": "web search"}, "ask takes text, event, keep; q: Unexpected keyword"
+                                         " argument"),
+            ("thread", {}, "thread takes id, cursor; id: Missing required argument"),
+            ("topic", {"name": 5}, "topic takes name, cursor; name: Input should be a valid"
+                                   " string")):
+        assert api.api(call, body) == (400, {"error": said}), call
 
 
 NO_ANSWER = ("invalid: no answer in view: its author deleted this ask, or Vouch its answer"
