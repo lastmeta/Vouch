@@ -105,6 +105,16 @@ def test_each_tool_says_first_what_it_does_and_describes_each_argument(api):
             assert len(schema.get("description", "")) > 20, (t.name, arg)
 
 
+def test_a_client_pays_for_no_word_twice_in_the_tools_it_lists(api):
+    """Every client of Vouch's MCP server reads its tools into its context before its user types
+    (a developer's first complaint of MCP, 12-20), so each says a thing once: no title that says
+    an argument's name again, and all of them under 12,500 bytes (21,457 on 12-24)."""
+    said = [json.dumps({"name": t.name, "description": t.description,
+                        "input_schema": t.input_schema}) for t in api.tool("list")]
+    assert not [s for s in said if '"title": "' in s]
+    assert sum(map(len, said)) < 12_500
+
+
 def test_the_instructions_say_how_a_topic_is_written(api, ann):
     """What an agent reads first says what a topic's version holds, so one that knows only Vouch's
     address writes one (the first use from outside, 12-10: it searched, asked and listed
