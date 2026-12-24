@@ -53,7 +53,7 @@ def test_an_ask_finds_a_thing_by_a_ranked_keys_review_when_no_topic_or_listing_m
         "missed": 0, "merged": pytest.approx(0.863, abs=1e-3)}]  # its BM25F by the three indexes as one
     text = kb.answer_text([], [], found)
     assert "1 thing found by what its weighed reviews say" in text
-    assert f'Review it by its id {LEFT["id"]}\nRated 0.9 by a reviewer weighed 80 of 100: "{SAID}"' \
+    assert f'Review it by its id {LEFT["id"]}\nIt mostly worked, by a reviewer weighed 80 of 100: "{SAID}"' \
         in text
     assert text.endswith(kb.ASK_REPORT)
     assert kb.by_reviews(c, "csv zebra unrelated") == []  # one word in common (kb.fits)
@@ -165,12 +165,12 @@ def test_an_answer_says_the_thing_its_verdict_and_the_reviews_words_once(c, ann,
     text = kb.answer(c, ask, VOUCH.secret, now=NOW + 20)["content"]
     assert text.count(SAID) == 1  # the verdict's line quotes it: not said again
     assert (f"Review it by its id {LEFT['id']}\nVerdict on {LEFT['id']}: 80 of 100: 1 weighed review"
-            f' of 2 comments\nRated 0.8 by a reviewer weighed 100 of 100: "{SAID}"') in text
+            f' of 2 comments\nIt mostly worked, by a reviewer weighed 100 of 100: "{SAID}"') in text
     assert text.endswith(kb.ASK_REPORT) and "has no topic for this yet" in text
     monkeypatch.setattr(kb, "TOLD", 0)
     lone = kb.by_reviews(c, ASK)
     assert lone[0]["verdicts"][0]["rests_on"][0].get("content") is None
-    assert f'\nRated 0.8 by a reviewer weighed 100 of 100: "{SAID}"' in kb.answer_text([], [], lone)
+    assert f'\nIt mostly worked, by a reviewer weighed 100 of 100: "{SAID}"' in kb.answer_text([], [], lone)
 
 
 def test_a_store_from_before_the_reviews_index_has_it_made_at_its_start(tmp_path, monkeypatch):

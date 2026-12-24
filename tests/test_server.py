@@ -1233,7 +1233,7 @@ def test_an_ask_by_text_names_after_the_listed_things_those_its_weighed_reviews_
     found = api.ok("ask", text="trims whitespace csv", keep=False)
     assert found["topics"] == [] and found["listed"] == [] and found["reviewed"] == [
         {"kind": "thing", "id": left["id"], "review": {"id": mine["id"]}}]
-    assert f"Review it by its id pkg:npm/left-pad\nRated 0.9 by a reviewer weighed 80 of 100: " \
+    assert f"Review it by its id pkg:npm/left-pad\nIt mostly worked, by a reviewer weighed 80 of 100: " \
         f'"{said}"' in found["text"] and "reviews it (review)" in found["text"]
     assert found["text"].startswith("1 thing found by what its weighed reviews say, best first by")
     assert api.ok("ask", text="unrelated zebra words", keep=False)["reviewed"] == []

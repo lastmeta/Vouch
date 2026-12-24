@@ -332,7 +332,7 @@ def test_a_things_page_a_topics_read_and_an_asks_answer_say_its_erc8004_ratings(
         "erc8004": {**said, "weighed": 2}}
     assert kb.topic(c, "weather")["verdicts"] == [verdict]
     lines = (f"\nVerdict on {MCP}: 85 of 100: 1 weighed review of 1 comment, 1 weighed ERC-8004"
-             f' rating\nRated 0.8 by a reviewer weighed 100 of 100: "Forecast held."\nERC-8004 on'
+             f' rating\nIt mostly worked, by a reviewer weighed 100 of 100: "Forecast held."\nERC-8004 on'
              f" {MCP}: 4 ratings by 3 addresses, 2 weighed; plain mean 30 of 100")
     ask = carl.ask("weather forecast")
     assert store.accept(c, ask)[0]

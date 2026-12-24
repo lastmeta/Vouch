@@ -566,14 +566,14 @@ def test_an_answer_shows_each_choices_verdict_under_its_name_its_quote_folded(ap
     reviewed = {"kind": "thing", "id": "pkg:npm/mailer", "title": None, "verdicts": [],
                 "review": review, "expected": 0.5}
     text = web.ask_html(URL, "send mail", ([topic], [listed], [reviewed]))
-    fold = '<details class="q"><summary><span>Rated {} by a reviewer weighed {} of 100: &quot;{}&quot;'
+    fold = '<details class="q"><summary><span>{} by a reviewer weighed {} of 100: &quot;{}&quot;'
     of = "100 of 100: 1 weighed review of 2 comments</div>"
     for part in (f'<li><b><a href="{URL}/t/resend">Resend</a></b><div class="v">Verdict: {of}'
                  f'<div class="v">Verdict on pkg:npm/resend: {of}<div>Mail from your own domain'
-                 '</div><div class="m">By lit.app</div>' + fold.format(1, 100, said),
+                 '</div><div class="m">By lit.app</div>' + fold.format("It worked,", 100, said),
                  f'<li><b>Mail (app.mail/send)</b><div class="v">Verdict: {of}<div>Sends mail.</div>',
                  '<li><b>pkg:npm/mailer</b><div class="m">Review it by its id pkg:npm/mailer</div>'
-                 + fold.format(0.9, 80, "Sent 10k receipts.")):
+                 + fold.format("It mostly worked,", 80, "Sent 10k receipts.")):
         assert part in text, part
     assert text.count('<ol class="ans">') == 3 and "<ol>" not in text
     assert "nostr:" not in text
@@ -828,13 +828,18 @@ def test_a_need_is_a_page_of_what_was_used_for_it_best_first_by_weighed_reviews(
     /ask said "Verdict: none yet" of nearly every source, their reviewers unweighed. A need's page
     (/for/<need>, the need as reviews name it) shows each thing reviewed for it, best first by its
     weighed reviews (kb.expected over each key's newest), then by the plain mean of each key's
-    newest, each with its reviews of the need, dated, rated, weighed or not, and no verdict none
-    yet; a thing a topic names under that topic; a review for another need nowhere; then the
+    newest, each with its reviews of the need, dated, what happened in words (human 12-24: "rated
+    1" read as 1 of 5), weighed or not, and no verdict none yet; each thing led by when its
+    topic says it fits (its # Fits section, its summary where it has none: the first choice was
+    Brazil's alone and nothing said so), a topic it links reached; a thing a topic names under that topic; a review for another need nowhere; then the
     things listed that fit the need's words, not yet reviewed. The topic's page links each need
     its reviews name, those on a thing it names too."""
     monkeypatch.setattr(weight, "rank", lambda c, pubkey: 50 if pubkey == carl.pubkey else 0)
     stamp = "https://www.bitstamp.net/api/"
-    topics = {d: ann.topic(d, "words", title=t, summary=s, more=m) for d, t, s, m in (
+    fits = ("# What it is\n\nwords\n\n# Fits\n\nBacktests from 2017 of one exchange; for older"
+            " prices see [Bitstamp API][].\n\n## More\n\nnot the lead")
+    topics = {d: ann.topic(d, fits if d == "binance-api" else "words", title=t, summary=s, more=m)
+              for d, t, s, m in (
         ("binance-api", "Binance API", "Klines from 2017", [["i", "https://binance.example/mcp"]]),
         ("bitstamp-api", f"Bitstamp {EVIL}", "Hourly from 2013", [["i", stamp]]),
         ("coingecko-api", "CoinGecko API", "Prices by coin id", ()),
@@ -869,13 +874,18 @@ def test_a_need_is_a_page_of_what_was_used_for_it_best_first_by_weighed_reviews(
     assert at == sorted(at), at
     for no in ("Resend", "Sent the codes", "none yet", "Gone"):
         assert no not in text, no
-    for part in ("<h1>Read crypto prices</h1>", "Klines from 2017", "Bitstamp &lt;script&gt;",
-                 f"<summary><span>{web.day(now - 300)}, rated 0.9, by a reviewer weighed 50 of 100: &quot;Klines"
+    for part in ("<h1>Read crypto prices</h1>", "Bitstamp &lt;script&gt;",
+                 "<p>Backtests from 2017 of one exchange; for older prices see <a href="
+                 f'"{URL}/t/bitstamp-api" rel="nofollow ugc">Bitstamp API</a>.</p>',
+                 "Hourly from 2013", "Prices by coin id",
+                 f"<summary><span>{web.day(now - 300)}, it mostly worked, by a reviewer weighed 50 of 100: &quot;Klines"
                  " for 3 years, no key.&quot;",
-                 f"{web.day(now - 200)}, rated 1, by a reviewer not yet weighed: &quot;Hourly OHLC"
+                 f"{web.day(now - 200)}, it worked, by a reviewer not yet weighed: &quot;Hourly OHLC"
                  " back to 2013, no key. &lt;script&gt;",
                  f'<link rel="canonical" href="{URL}/for/{CRYPTO}">', f'href="{URL}/#agents"'):
         assert part in text, part
+    for no in ("Klines from 2017", "not the lead", "rated "):
+        assert no not in text, no
     listed = text.index("Listed, not yet reviewed")
     assert at[-1] < listed < text.index("Crypto prices", listed), "listed after the reviewed"
     assert "https://prices.example/mcp" in text[listed:], "a listed thing that fits"

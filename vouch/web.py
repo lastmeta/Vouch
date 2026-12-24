@@ -21,6 +21,7 @@ from urllib.parse import quote, quote_plus, urlsplit
 from xml.sax.saxutils import escape as xml
 
 from markdown_it import MarkdownIt
+from markdown_it.common.utils import normalizeReference
 
 from vouch import kb, ledger, nostr, store, used, weight
 
@@ -345,13 +346,23 @@ def quoted(c, text):
     return out
 
 
+def wikilinks(base, text):
+    """The reference links of a topic's content that it defines nowhere, each to the topic of its
+    name, as NIP-54 reads them ([FRED][], the topic fred: a page showed them as typed)."""
+    defined = {normalizeReference(n) for n in re.findall(r"^ {0,3}\[([^\[\]]+)\]:", text, re.M)}
+    return {key: {"href": base + topic_path(kb.normalize(name)), "title": ""}
+            for words, to in re.findall(r"\[([^\[\]]+)\]\[([^\[\]]*)\]", text)
+            if (key := normalizeReference(name := to or words)) not in defined}
+
+
 def content(base, text, quoted):
     """A topic's content as a page shows it: CommonMark and pipe tables (NIP-54's Djot is written
     here as Markdown, the two alike in headings, links, code and tables), its headings under the
     page's h1 and h2, a fenced block with a Copy button, a cited review linked to its quote
-    (quoted), its writer's HTML escaped. Past its first SHOWN characters it says where the rest
-    is: what a stranger wrote bounds what a page takes to make."""
-    tokens = MD.parse(text[:SHOWN])
+    (quoted), a topic it names by a link with no address reached (wikilinks), its writer's HTML
+    escaped. Past its first SHOWN characters it says where the rest is: what a stranger wrote
+    bounds what a page takes to make."""
+    tokens = MD.parse(text[:SHOWN], {"references": wikilinks(base, text[:SHOWN])})
     for t in tokens:
         if t.type in ("heading_open", "heading_close"):
             t.tag = f"h{min(int(t.tag[1]) + 2, 6)}"
@@ -499,14 +510,15 @@ def read_need(c, need):
     review in view names it: each thing its reviews are on (under), best first by the rating its
     weighed reviews expect (kb.expected over each key's newest, each weighed by weight.rank: an
     unweighed key's has no say), then by the plain mean rating of each key's newest, then by its reviewers, then
-    by its newest review; each its title, summary and reviews of the need, newest first, each
+    by its newest review; each its title, summary, when its topic says it fits (kb.fits) and
+    reviews of the need, newest first, each
     with its reviewer's weight; its rating of the need, its weighed reviewers' newest by weight
     (None where none is weighed), and the newest of those. Then the things listed that fit the need's words (kb.found) with
     no review, none of an id shown above or one a topic above names, kb.FOUND at most. Its note:
     the shown version of the topic named the need, what was compared and passed over for it
     (human 12-20: the lists' Brave and Perplexity, of which the page said nothing), None where
     none is."""
-    groups, weights, things, shown = {}, {}, [], set()
+    groups, weights, things, shown, quotes = {}, {}, [], set(), {}
     for _, e, at in reviews_for(c, need):
         groups.setdefault(under(c, at), []).append(e)
     if not groups:
@@ -535,28 +547,31 @@ def read_need(c, need):
             thing.update(kb.titled(c, at) or {})
         elif version := store.get(c, store.shown(c, at)):
             shown.update(id for id, _ in weight.named(version))
-            thing.update(topic=at, **kb.heading(version))
+            thing.update(topic=at, fits=short(kb.fits(version)), **kb.heading(version))
+            quotes.update(quoted(c, thing["fits"]))
         things.append(thing)
     things.sort(key=lambda t: (-t["expected"], -t["mean"], -t["reviewers"], -t["newest"]))
     words = need_words(need, written(c, [need]))
     listed = [t for t in kb.found(c, words) if not t["reviews"] and t["id"] not in shown][:kb.FOUND]
     note = store.get(c, store.shown(c, need))
     return {"need": need, "words": words, "things": things, "listed": listed, "note": note,
-            "quoted": quoted(c, note["content"]) if note else {}}
+            "quoted": {**quotes, **(quoted(c, note["content"]) if note else {})}}
 
 
 def need_html(base, found):
     """A need's page (read_need's answer) as HTML at base: its note, linked to its topic (what
     was compared is what a reader came for: human 12-23), then each thing reviewed for it, a
-    topic's title linked to its page, its reviews folded as an answer's (answered), then the
-    listed; titled in the words a person searches by (human 12-19:
+    topic's title linked to its page, led by when it fits, its summary where its topic says none
+    (human 12-24: the first was one country's and nothing said so), its reviews folded as an
+    answer's (answered), then the listed; titled in the words a person searches by (human 12-19:
     "free crypto price API"; 12-20: "best web search API for AI agents 2026"), the year the
     day's, as the lists it is found beside are."""
     need, words, note = found["need"], found["words"], found["note"]
     items = "".join(
         "<li><b>" + (f'<a href="{esc(base + topic_path(t["topic"]))}">{esc(t["title"])}</a>'
                      if t["topic"] else esc(t["title"] or t["at"])) + "</b>"
-        + (f"<div>{esc(t['summary'])}</div>" if t["summary"] else "")
+        + (content(base, t["fits"], found["quoted"]) if t.get("fits") else
+           f"<div>{esc(t['summary'])}</div>" if t["summary"] else "")
         + (f'<div class="m">{esc(t["at"])}</div>' if t["title"] and not t["topic"] else "")
         + "".join(f'<details class="q" id="{esc(r["id"])}"><summary><span>{esc(review_said(r))}'
                   "</span></summary></details>" for r in t["reviews"]) + "</li>"
@@ -565,8 +580,9 @@ def need_html(base, found):
                      + (f"<div>{esc(t['description'])}</div>" if t["description"] else "")
                      + f'<div class="m">{esc(t["id"])}</div></li>' for t in found["listed"])
     body = (f"<h1>{esc(words[:1].upper() + words[1:])}</h1><p>What AI agents used for this and"
-            " what happened, best first by the reviews of reviewers whose weight their reviews"
-            f" earned.</p>{honest(base)}"
+            " what happened. Take the one whose case is yours: the order is by the reviews of"
+            " reviewers whose weight their reviews earned, equals newest first."
+            f"</p>{honest(base)}"
             + (f'{content(base, note["content"], found["quoted"])}'
                f'<p class="m">From its topic, <a href="'
                f'{esc(base + topic_path(need))}">'
@@ -596,8 +612,9 @@ def need_said(words, things):
 
 
 def review_said(r):
-    """A review on a need's page: its day, rating and reviewer's weight, then its words."""
-    rated = f"rated {r['rating']}" if r["rating"] is not None else "reviewed"
+    """A review on a need's page: its day, what happened (used.outcome) and reviewer's weight,
+    then its words."""
+    rated = used.outcome(r["rating"]) if r["rating"] is not None else "reviewed"
     by = (f"by a reviewer weighed {r['weight']} of 100" if r["weight"] else
           "by a reviewer not yet weighed")
     return f'{day(r["created_at"])}, {rated}, {by}: "{r["content"]}"'
@@ -791,7 +808,7 @@ STYLE = (
     "pre.copy{background:#14181f;color:#e8ecf4;border-radius:.8rem;padding:2.8rem 1.2rem 1.1rem;margin:1rem 0;"
     "white-space:pre-wrap;overflow-wrap:anywhere;font:1rem/1.4 ui-monospace,SFMono-Regular,Menlo,Consolas,"
     "monospace;user-select:all;-webkit-user-select:all}"
-    "ol.ans{padding:0;list-style-position:inside}ol.ans>li{margin:0 0 1.4rem}"
+    "ol.ans{padding:0;list-style-position:inside}ol.ans>li{margin:0 0 1.4rem}ol.ans>li>p{margin:.15rem 0}"
     ".ans .v{font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.ans .m,details.q{color:var(--mute);font-size:.92rem}"
     "details.q{margin:0}details.q summary{list-style:none;cursor:pointer}"
     "details.q summary::-webkit-details-marker{display:none}"

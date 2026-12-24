@@ -2,6 +2,7 @@
 identity writes; the version shown; an ask matched against the shown versions, by words alone,
 and answered by Vouch's own key; a topic's, a thread's and a thing's views."""
 import math
+import re
 import time
 
 from vouch import gather, ledger, nip05, nostr, postings, store, used, weight
@@ -86,6 +87,15 @@ def heading(v):
     """A topic's version's title (store.title) and summary as a list says them (listed): a
     card's, a list line's, a page's."""
     return {"title": listed(store.title(v)), "summary": listed(nostr.tag(v, "summary") or "")}
+
+
+FITS = re.compile(r"^#{1,6}[ \t]+Fits[ \t]*$(.*?)(?=^#{1,6}[ \t]|\Z)", re.M | re.S | re.I)
+
+
+def fits(v):
+    """A topic's version's # Fits section, when to pick its thing; "" where it has none."""
+    said = FITS.search(v["content"])
+    return said[1].strip() if said else ""
 
 
 def card(v, score=None):
@@ -550,9 +560,9 @@ def reviewed_lines(reviewed):
 
 def review_line(r):
     """A review as an answer says it, a verdict's (verdict_lines) and a thing's found by it
-    (reviewed_lines): its rating, its reviewer's weight and its words, quoted."""
-    rated = f"Rated {r['rating']}" if r["rating"] is not None else "Reviewed"
-    return f'{rated} by a reviewer weighed {r["weight"]} of 100: "{r["content"]}"'
+    (reviewed_lines): what happened (used.outcome), its reviewer's weight and its words, quoted."""
+    said = "Reviewed" if r["rating"] is None else used.outcome(r["rating"]).capitalize() + ","
+    return f'{said} by a reviewer weighed {r["weight"]} of 100: "{r["content"]}"'
 
 
 def topic_lines(topics, linked=False):

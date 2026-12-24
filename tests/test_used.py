@@ -242,6 +242,9 @@ def test_a_review_run_again_replies_to_it_and_holds_when_both_ratings_say_the_sa
     for e in (first, held, failed, then, not_held, talk, own, other, gone, hide):
         assert store.accept(c, e)[0], e
     assert used.held("0.9", "0.5") and used.held("0", "0.49") and not used.held("0.5", "0.49")
+    assert [used.outcome(r) for r in ("1", "1.0", "0.95", "0.8", "0.5", "0.49", "0.1", "0")] == [
+        "it worked", "it worked", "it mostly worked", "it mostly worked", "it partly worked",
+        "it mostly failed", "it mostly failed", "it failed"]
     page = {r["id"]: r for r in kb.thing(c, "pkg:npm/left-pad")["reviews"]}
     assert page[first["id"]]["ran_again"] == {"held": 2, "not_held": 1}
     assert page[held["id"]]["ran"] == {"review": first["id"], "held": True}

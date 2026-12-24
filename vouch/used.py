@@ -105,6 +105,16 @@ def rated(e):
     return None if parse(e) is None else nostr.tag(e, "rating")
 
 
+def outcome(rating):
+    """A review's rating (rated's text) as what happened, for a person or an agent to read: a bare
+    "rated 1" reads as 1 of 5, the worst (human 12-24)."""
+    said = float(rating)
+    for least, words in ((1, "it worked"), (0.8, "it mostly worked"), (DID, "it partly worked")):
+        if said >= least:
+            return words
+    return "it mostly failed" if said else "it failed"
+
+
 def need(e):
     """The need a review names, its l in FOR's namespace, a topic's name as NIP-54 normalizes one
     ("send-email"); "" where it names none."""

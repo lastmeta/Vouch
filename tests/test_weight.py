@@ -362,15 +362,15 @@ def test_an_asks_answer_says_each_verdict_it_finds_with_its_most_weighed_reviews
     text = kb.answer(c, ask, VOUCH.secret)["content"]
     assert "Not yet weighed" not in text and "\n\nVerdict" not in text
     assert (f"By ann.dev\nVerdict on {left}:"
-            f" {said['rank']} of 100: 2 weighed reviews of 3 comments\nRated 0.8 by a reviewer"
-            f' weighed 100 of 100: "{why}"\nRated 0.9 by a reviewer weighed 85 of 100: "Padded'
+            f" {said['rank']} of 100: 2 weighed reviews of 3 comments\nIt mostly worked, by a reviewer"
+            f' weighed 100 of 100: "{why}"\nIt mostly worked, by a reviewer weighed 85 of 100: "Padded'
             ' 10k strings, none wrong."\n2 identities report using it') in text
     assert (f"1 review: its id {listing}\nVerdict on {listing}: 100 of 100: 1 weighed review of 1"
-            ' comment\nRated 1 by a reviewer weighed 85 of 100: "Pads."') in text
+            ' comment\nIt worked, by a reviewer weighed 85 of 100: "Pads."') in text
     assert "Ignore" not in text
     assert kb.answer_of(c, ask["id"])["topics"][0]["verdicts"] == topics[0]["verdicts"]
     own = kb.answer_text(kb.match(c, "Fed daily rates"))
-    assert ('Verdict: 60 of 100: 1 weighed review of 2 comments\nRated 0.6 by a reviewer weighed'
+    assert ('Verdict: 60 of 100: 1 weighed review of 2 comments\nIt partly worked, by a reviewer weighed'
             ' 85 of 100: "Rates held."\n2 identities') in own
     monkeypatch.setattr(kb, "TOLD", 1)
     assert kb.match(c, "pads a string left")[0]["verdicts"] == [told(said, why)]

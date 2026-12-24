@@ -421,8 +421,10 @@ first, each with its verdict's rank; a topic with its summary.
   rendered as `/t/` does and linked to it), then each thing reviewed for it, a thing a topic names under that
   topic, best first by the rating its weighed reviews expect (`kb.expected` over each key's
   newest), then by the plain mean of each key's newest, then its reviewers, then its newest
-  review; each its reviews of the need, newest first, each dated, rated and with its reviewer's
-  weight or "not yet weighed", folded as an answer's. Then the things listed that fit the need's
+  review; each led by when it fits (its topic's `# Fits` section, its summary where it has none),
+  then its reviews of the need, newest first, each dated, with what happened in words
+  (`used.outcome`, as an answer says a rating) and its reviewer's weight or "not yet weighed",
+  folded as an answer's. Then the things listed that fit the need's
   words with no review (`kb.found`), and a link to connect an agent. `/for`: each need, A to Z,
   how many reviews of how many things. The header links it as Needs.
 - `/sitemap.xml` as sitemaps.org says: `/topics`, `/for`, each topic's URL, each need's; more
