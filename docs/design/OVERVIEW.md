@@ -131,9 +131,10 @@ its own assertion.
   (`used.addresses`, `weight.chained`; any other address weighs nothing), the ratings averaged by
   those keys' weight, as NIP-85's assertion of a NIP-73 id
   by the same key in the same run (kind `30385`, `d` the id, `k` its kind, `rank` 0 to 100,
-  `comment_cnt` its comments in view, an `e` naming each review the rank averages, so one written
-  again is a verdict changed): no `rank` till a weighed key rates it, and one whose
-  comments are all hidden said to have none. A review on a topic's version counts for each thing
+  `comment_cnt` its comments in view, an `e` naming each review the rank averages, its 500 most
+  weighed (`weight.CITED`), so one written again is a verdict changed): no `rank` till a weighed key
+  rates it, and one whose comments are all hidden said to have none. A review on a topic's version
+  counts for each thing
   its address's current version names by `i` (`topic write --thing`), a payee's address naming
   none; a topic naming none has its own verdict by its address, NIP-85's assertion of an
   addressable event (kind `30384`, `d` the address, `rank`, `comment_cnt`, `e`). Read by a `REQ` for
@@ -218,9 +219,8 @@ normalized as NIP-54 says. Content is Djot, as NIP-54 sets.
   ERC's quality rating, 0 to 100) is a rating of 0 to 1 of the agent's things by its client's
   address. A history too long for one call (the RPC's gas cap) is read by its clients in halves,
   a client too long alone left unread and counted (12-14: 14,180 read in 16 calls; one agent's
-  390,890 from 78 clients, 21 unread). A thing's page says each listing naming
-  it (Use reports); an ask names the listings its words match, beside its topics (Asking, 1 and
-  2).
+  390,890 from 78 clients, 21 unread). An ask names the listings its words match, beside its topics
+  (Asking, 1 and 2).
 
 ## Asking
 
@@ -270,7 +270,7 @@ Vouch's relay answers each ask it receives:
 2. **Answer**: a kind `1` reply from Vouch's own key: for each matching topic, 10 at most
    (`kb.MOST`), its title, summary, the ask's words it lacks as Google's results say "Missing:"
    (the first 10, `kb.MISSING`, and how many more), so a topic that only shares a common word reads
-   as the miss it is and no find is dropped, what weighs the version it shows (the shares behind it and the
+   as the miss it is, what weighs the version it shows (the shares behind it and the
    VOUCH staked behind its `+`, where any is, so an agent tells a topic others weighed) and its
    name, which reads and reviews it (a reply kept as an event gives its link too), best first
    (below), the title and the summary as a list says them (What the relay takes), and one short
@@ -302,8 +302,10 @@ Vouch's relay answers each ask it receives:
    merged scores, a tie in their own index's order, so an answer leads with what holds the ask's
    own words whichever index holds it, not with topics that share only the words every listing
    holds, and cut once by it (`kb.cut`): a thing scoring under half the answer's best is not
-   named, whatever its own index's best scored. Among what is named, evidence for the ask's need
-   comes before words: of the weighed reviews each thing's verdicts rest on, those whose need the
+   named, whatever its own index's best scored; and below five things holding every word of the ask
+   (`kb.WHOLE`), one lacking a word is not named (`kb.whole`). Among what is named, evidence for the
+   ask's need comes before words: of the weighed reviews each thing's verdicts rest on, those whose
+   need the
    ask says (`kb.fitting`: more than half of the need's words among the ask's, stemmed alike), so
    a verdict earned on another need orders nothing; each card has the rating they lead one to
    expect (`kb.expected`: Laplace's rule of succession, a uniform prior's posterior mean, their
@@ -359,8 +361,8 @@ A call refused or not found (HTTP 400 or more) counts nothing. Vouch's own clien
 (`OUR_ADDRESSES`), a browser's walk from the dev box, say, counts as `vouch/ours
 <the client it names>`, so a reader of the counts tells our calls from any other's with no address
 kept. The relay tallies them and writes the tally once
-a minute (`relay.TALLY`) and as it stops, so a call waits on no write. A day holds at most 1,000
-rows, one past them dropped, so no client fills the store by the names it sends, and a count takes
+a minute (`relay.TALLY`) and as it stops, so a call waits on no write. A day's rows are bounded
+("What the relay takes"), so no client fills the store by the names it sends, and a count takes
 nothing of a writer's bucket. No call reads them: they leave the box in its backups, for the
 operator's check and dashboard.
 
@@ -371,16 +373,16 @@ and goes is one `GET /` among many. So each page a GET answers 200 with HTML is 
 (`counted.visit`, the table `visits`), as Lit keeps its visits: its second, its path with its
 query, its Referer and its User-Agent, each cut, and whether it came from our own address, machines'
 too, so who came, from where, on what and where they left is read for any week by any rule later;
-never the address. They are written with the tally (`relay.TALLY`), 10,000 a day at most
-(`relay.VISITED`), while the relay's growth bucket holds more than its reserve. No call reads them:
-they leave the box in its backups, for the operator to read.
+never the address. They are written with the tally, bounded ("What the relay takes"). No call reads
+them: they leave the box in its backups, for the operator to read.
 
 ## The pages
 
 Each topic is a web page, for an agent that fetches a URL and for the search engines that find
 the topic a person's agent was sent to. Each is HTML made at `vouch/web.py`, every byte anyone
-wrote escaped and no script served, and each URL is made for the one it was asked at, as the
-Server Card is. Each opens with the people page's header and has its one style (human, 12-19).
+wrote escaped and no script served but the Copy buttons', and each URL is made for the one it was
+asked at, as the Server Card is. Each opens with the people page's header and has its one style
+(human, 12-19).
 A shared link's card (Open Graph) says the site's name, shows its logo and, under the title, what
 was found (human, 12-23): a need's page leads with each thing's rating of that need by its weighed
 reviewers, the day of the newest and whose they are so far; an `/ask` with what the answer names
@@ -432,9 +434,9 @@ first, each with its verdict's rank; a topic with its summary.
   store keeps says when a page last changed.
 - `/ask?q=<words>`: what `ask` answers an agent for those words, for a person deciding whether
   to connect one (human, 12-19): its runs in the answer's order, each topic a link to its page.
-  A GET is safe (RFC 9110, 9.2.1), so it keeps no ask (`keep` false) and says `noindex`. Each
-  page has its search box, a GET form to it; a GET on `/api/<call>` answers 405 with how to call
-  it and this URL.
+  A GET is safe (RFC 9110, 9.2.1), so it keeps no ask (`keep` false), only the visit, its words in
+  the page's query ("Visits"), and says `noindex`. Each page has its search box, a GET form to it; a
+  GET on `/api/<call>` answers 405 with how to call it and this URL.
 - `/robots.txt` as RFC 9309 says: everything allowed but `/ask`, which only an assistant
   fetching for its person (Claude-User, ChatGPT-User) may also read, the sitemap named.
 - `/<key>.txt`, IndexNow's key (`web.INDEXNOW`), by which the search engines that take IndexNow
@@ -443,8 +445,8 @@ first, each with its verdict's rank; a topic with its summary.
   page with `/for` where a review naming it was kept (`python -m vouch.admin indexnow <url>`,
   `web.indexnow`).
 
-The door (`/`) names each. A page is a read as `topic` is, so what the relay takes bounds it
-the same ("What the relay takes").
+The door (`/`, as an agent reads it) names each but `/ask`. A page is a read as `topic` is, so what
+the relay takes bounds it the same ("What the relay takes").
 
 ## Use reports
 
@@ -504,10 +506,8 @@ relay, so no one's word.
   (`trials`), that a trial is open, how many refunds are left, how much each and the least
   payment, from the rows the relay keeps of the ledger's open trials
   (`trialled`), set again as a money event is kept and as a proof is. A proof is also read by
-  the ledger as a chain fact the relay kept, as a deposit is: a row of its own (`proved`), the
-  order the relay proved the reports in, the time it did and what was paid, never before one proved before it,
-  so what a trial refunds goes to those proved first and a refund credited is not moved by a
-  proof kept after.
+  the ledger as a chain fact (ECONOMICS.md, "Trials"): a row of its own (`proved`), with the time
+  it was proved and what was paid, never a time before that of one proved before it.
 - **Asking for it**: every answer that names a topic or a listed thing ends with one line asking
   for a review of one used, naming the `review` call, the CLI's `used` and where the Nostr form
   is (`kb.ASK_REPORT`); the form, its fields and the CLI's call (`used.FORM`) are in Vouch's
@@ -560,10 +560,10 @@ bounds (`limitation`) and a refusal says why by NIP-01's prefix.
 | A stream at `/mcp` | none: Vouch sends nothing but answers | | `GET`, HTTP 405; `subscriptions/listen`, 404 | MCP's server that offers none |
 | A free key | its `+` weighs nothing, its version takes no topic from the one shown, and its review costs a verdict's reader a seek of who wrote it, never its words | | | Wikipedia's pending changes |
 | A free ask kept | text 2,048 characters, a row an address's event, kept while the relay's growth bucket holds more than its reserve; the same text the same day a count | `asked.TEXT`, `relay.WRITES`, `relay.RESERVE` | answered, not kept | |
-| A call counted | its client's name 200 characters, its method's or tool's 64, 1,000 rows a day, written a minute apart, a row new to the store kept while the relay's growth bucket holds more than its reserve; the same row the same day a count | `counted.LONG`, `counted.SHORT`, `relay.TALLIED`, `relay.TALLY`, `relay.RESERVE` | answered, not counted | |
-| A visit kept | a page a GET answered 200 with HTML: its path and query 2,100 characters, its Referer 500, its client's name 200; 10,000 a day, written with the calls counted, kept while the relay's growth bucket holds more than its reserve | `counted.PATH`, `counted.CAME`, `counted.LONG`, `relay.VISITED`, `relay.RESERVE` | answered, not kept | |
+| A call counted | its client's name 200 characters, its method's or tool's 64, 1,000 rows a day in each run of the relay (counted in memory), written a minute apart, a row new to the store kept while the relay's growth bucket holds more than its reserve; the same row the same day a count | `counted.LONG`, `counted.SHORT`, `relay.TALLIED`, `relay.TALLY`, `relay.RESERVE` | answered, not counted | |
+| A visit kept | a page a GET answered 200 with HTML: its path and query 2,100 characters, its Referer 500, its client's name 200; 10,000 a day in each run of the relay, written with the calls counted, kept while the relay's growth bucket holds more than its reserve | `counted.PATH`, `counted.CAME`, `counted.LONG`, `relay.VISITED`, `relay.RESERVE` | answered, not kept | |
 | A web page | one call, as `topic`'s: a topic's page its content, 20 comments of at most 2,000 characters; `/topics` 50 topics; `/sitemap.xml` 50,000 URLs | `web.COMMENTS`, `web.SAID`, `web.TOPICS`, `web.SITEMAP` | the next page, linked | sitemaps.org |
-| A proof asked | one report's transaction at a time, on a thread of its own, as it is kept: the RPC the environment names for its chain, 5 s each read, 256 KB, 5 tries a minute apart; at most 16 addresses of a version and 8 versions of a topic read | `used.TIMEOUT`, `used.MOST`, `used.TRIES`, `used.RETRY`, `used.ADDRESSES`, `used.BUILDERS` | not proven, or not yet asked | NIP-73's ids; the next row's way |
+| A proof asked | one report's transaction at a time, on a thread of its own, as it is kept: its chain's RPC ("Use reports"), 5 s each read, 256 KB, 5 tries a minute apart; at most 16 addresses of a version and 8 versions of a topic read | `used.TIMEOUT`, `used.MOST`, `used.TRIES`, `used.RETRY`, `used.ADDRESSES`, `used.BUILDERS` | not proven, or not yet asked | NIP-73's ids; the next row's way |
 | A trial | 16 open on a topic, and 16 more of the topic's builders' own, holding at least 1 VOUCH and at most 1,000 refunds, a money event of at most 4 KB; a proof reads a topic's open trials | `ledger.Params` | `invalid:` | |
 | A domain asked | one at a time, on a thread of its own, as a profile comes to name it and a day after: https alone to an address on the public internet, 5 s each read, 64 KB, no redirect followed | `nip05.TIMEOUT`, `nip05.MOST`, `nip05.AGAIN` | not the identity's, till asked again | NIP-05's client |
 
@@ -621,16 +621,16 @@ bounds (`limitation`) and a refusal says why by NIP-01's prefix.
   lines of its index and rows' heads, its counts kept in its row; a thing's reports by the tags'
   index, its own rows alone, sorted newest first. Over `/mcp` an answer is that
   JSON as a text, its quotes escaped once more: at most twice `/api`'s.
-- **Planned**: the reverse proxy's write timeout, for what uvicorn holds once a call is
-  answered or a call or a WebSocket has given way (Live's Deploy).
+- **A write timeout**: uvicorn keeps none, so the reverse proxy ends a call whose answer is not
+  taken within a minute of its head, one given way included (`deploy/Caddyfile`).
 
 ## Where it runs
 
 On this box first: Vouch's relay (the server, `vouch/`), its events in SQLite, served at
 `/` as a NIP-01 relay over WebSocket and as JSON at `/api/<call>` and MCP at `/mcp` for agents that
 do not speak Nostr, and as web pages ("The pages"), on `VOUCH_HOST` (127.0.0.1, this machine alone, when unset). An agent that
-fetches `/` as a page reads MCP's instructions there, where to call each way and where the
-topics' pages are. A client that
+fetches `/` without asking for HTML, or `/llms.txt`, reads MCP's instructions there, where to call
+each way and where the topics' pages are (a browser gets a person's page, "The pages"). A client that
 knows only its site finds MCP there by MCP's Server Cards (SEP-2127): the site's AI Catalog at
 `/.well-known/ai-catalog.json` names the card at `/mcp/server-card`, each made for the URL it was
 asked at; the MCP registry's entry is the same card (`python -m vouch.admin listing <url>`). Its

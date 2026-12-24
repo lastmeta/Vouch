@@ -1,7 +1,8 @@
 """Vouch run on this box (CLAUDE.md, "Run"): its events backed up, put back from a backup and
 checked, its day's ledger published to Vouch.sol, what the MCP registry lists read in
 (gather.py) and the reviewers' weights and the things' verdicts published (weight.py). Usage:
-python -m vouch.admin backup | restore <backup> | check | publish | gather | weigh"""
+python -m vouch.admin backup [--due] | restore <backup> | check | publish | gather | weigh |
+indexnow <url> | listing <url>"""
 import argparse
 import json
 import os

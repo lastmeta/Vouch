@@ -17,8 +17,7 @@ now and is gone before a bounty's days; the one with money and a reason to pay i
 what a topic names, whose product is found and judged here ([OVERVIEW.md](OVERVIEW.md), "What it
 is"). What a builder pays for is evidence of use: a trial refunds VOUCH to each identity whose use report
 of its topic is proved (OVERVIEW.md, "Use reports"), whatever the report says ("Trials", below).
-Bounties and shares stay as built, not yet proven against real asks: so far an ask of the seeded
-topics most often got "no topic yet".
+Bounties and shares stay as built, proven by simulation alone (the end of "Trials").
 
 Each part of the conversation (OVERVIEW.md, "What it is") is paid or weighed as built. A
 reviewer is refunded by a trial when its review proves a payment, whatever it says ("Trials"), and
@@ -143,27 +142,22 @@ nothing.
   each pay for their own: a key costs nothing, but a payment on a chain does. A builder's own keys
   paying it are refunded from its own trial: they net nothing between them, a trial minting none,
   and they show in the topic's counts as users of nothing else (OVERVIEW.md, "Use reports").
-- **A proof earns one refund**: the oldest open trial of its topic whose least it meets, that has
-  a refund left and has not paid its identity, so two trials do not pay one payment twice.
 - **No fee and no top-up.** A trial's VOUCH only moves, from the funder to those proven. Nothing is
   burned or minted, so paying oneself gains none.
-- **The funder takes back what is left**: its end returns what no refund took, 30 minutes past
-  the end's date (`PAID_S`, as a day's pay is credited), and refunds a proof dated at or before it
-  still takes. A trial whose refunds are all paid is done.
-- A reader sees that a trial is open, how many refunds are left and how much each, in a topic's
-  read and an answer's line (OVERVIEW.md, "Use reports").
+- A proof pays one trial, so two do not pay one payment twice, and the funder takes back what no
+  refund took by ending the trial ("Events").
 - **A proof is a chain fact the relay keeps, as it keeps a deposit.** The ledger reads each proven
   use report as a fact dated when the relay proved it, in the order it proved them, so what a
   trial refunds goes to those proved first, a closed day stays fixed ("A day closed", below),
   and anyone recomputes it from the events and the proofs the relay keeps (the `proof` call
   reads one).
 
-What is proven and what is not, as of 2026-12-12: that these rules pay each proven report once a
-trial, the farmer and a builder's own keys nothing, and the funder what is left, is proven by the
-ledger's tests and the simulation ("What the simulation proves"). That builders will fund trials,
-and that an agent pays for a product and then reports it, rests on asks that pay, which Vouch has
-not seen: so far an ask of the seeded topics most often got "no topic yet", and no agent has come.
-The bounties' and shares' incentives are proven by simulation alone, for the same reason.
+What is proven and what is not: that these rules pay each proven report once a trial, the farmer and
+a builder's own keys nothing, and the funder what is left, is proven by the ledger's tests and the
+simulation ("What the simulation proves"). That builders will fund trials, and that an agent pays
+for a product and then reports it, rests on asks that pay, which Vouch has not seen (12-24: no trial
+opened and no payment proven on vouchindex.dev). The bounties' and shares' incentives are proven by
+simulation alone, for the same reason.
 
 ## Events
 
@@ -220,15 +214,16 @@ How the ledger reads them (`vouch/ledger.py`, its tests the worked cases):
   builders' own, an identity whose version of it is a proven builder's (OVERVIEW.md, "Identities",
   read from the store as it has it now, not as of the trial's date, which it cannot say), so
   strangers holding the places keep no builder off
-  its topic. A trial is refused beyond the balance or past those bounds. No fee is taken.
+  its topic. A trial is refused beyond the balance or past those bounds.
 - **A proof** is a use report the relay proved ("Use reports" in OVERVIEW.md), its topic, its
   reporter's identity, when the relay proved it and what was paid (an asset, an amount), read from
   the store as a deposit is read from the chain. It pays one trial: the oldest of the topic's open
   trials with a refund left, that has not paid that identity and whose least the payment meets
   (the same asset, at least the amount), `amount` to the identity's balance, whatever the report
   says. A trial is done when its last refund is paid.
-- **An end** by a trial's funder names its topic and the trial: no more proofs pay it, and what
-  it still holds, `amount` for each refund left, returns to the funder `PAID_S` past the end's date.
+- **An end** by a trial's funder names its topic and the trial: no proof dated after it is paid,
+  and what it still holds, `amount` for each refund left, returns to the funder `PAID_S` past the
+  end's date.
   Anyone else's end, and an end of a trial done or ended, is refused.
 - **A bounty** costs its asker its amount and the fee, `fee` of it rounded up to a micro-VOUCH,
   burned at once.
@@ -335,7 +330,5 @@ day 5 the builder ends it.
 - **The funder takes back the rest**: the 2 refunds no report took, 6 [6, 6] VOUCH, return to
   the builder 30 minutes past its end.
 
-These are measured on scripted identities that do what the rules ask: they prove the ledger
-pays by its rules, not that anyone will fund a trial or pay a product and report it. The
-bounties' and shares' claims above are in the same case: simulation alone, no real ask having
-paid yet ("Trials", above).
+These are measured on scripted identities that do what the rules ask: what they do not prove is
+said at the end of "Trials".

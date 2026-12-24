@@ -1,6 +1,6 @@
 """The reviews' index (OVERVIEW.md, "The knowledge base"): reviews are a thing's anchor text,
 others' words for what it did (BM25F's anchor field, Robertson et al. 2004), so an ask finds a
-thing by them when its own words and its topic's miss (kb.reviewed). One document a review: a
+thing by them when its own words and its topic's miss (kb.by_reviews). One document a review: a
 comment in view whose author the weight key ranks above 0 (weight.rank), rooted on something,
 NIP-22's uppercase root, a thing's NIP-73 id (I) else a topic's address (A). Its title column is
 its need, the l it names under used.FOR, a topic's name read as words; its content column its

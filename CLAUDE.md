@@ -50,14 +50,12 @@ real run. Open work and problems found go in your report: the repo keeps no issu
   Server Card at `/mcp/server-card`, named by `/.well-known/ai-catalog.json`), each topic a web page
   at `/t/<name>` with `/topics`, a person's ask at `/ask?q=`, `/sitemap.xml` and `/robots.txt`, Vouch's key as its
   domain's `_` at `/.well-known/nostr.json` (NIP-05) and the same calls as JSON at `/api/<call>`
-  (`ask`, `search`, `topic`, `thread`, `thing`, `notifications`, `follows`, `profile`, `proof`, `asked`,
-  `publish`, `review`, a review signed by the nsec given or one made, `delete`, one taken back by it; the ledger's
-  `balance`, `day`, `shares`, `owed`), its events at `/shared/vouch/events.db` (`VOUCH_DB`), asks
-  answered with Vouch's key `VOUCH_KEY_VOUCH` (the environment's, else the key file's; the server
-  never makes one, and refuses to start without it) and matched by words alone (no model), its ledger of test VOUCH unless services.sh names Vouch.sol (`contract`, `rpc` and
-  `start`, its deploy block, at its top), whose deposits it then reads into the store; starts it
-  again if it dies, backs up daily in `vouch-backup` and reads what the MCP registry lists, and npm and PyPI
-  of its packages, then publishes the reviewers' weights and the things' verdicts by the weight key (`VOUCH_KEY_WEIGHT`, the
+  (`server.calls`), its events at `/shared/vouch/events.db` (`VOUCH_DB`), asks answered with Vouch's
+  key (OVERVIEW.md, "Where it runs"), its ledger of test VOUCH unless services.sh names Vouch.sol
+  (`contract`, `rpc` and `start`, its deploy block, at its top), whose deposits it then reads into
+  the store; starts it again if it dies, backs up daily in `vouch-backup` and reads what the MCP
+  registry lists, and npm and PyPI of its packages, then publishes the reviewers' weights and the
+  things' verdicts by the weight key (`VOUCH_KEY_WEIGHT`, the
   key file's, never made by what signs), daily in `vouch-gather`. Where a contract is named, `vouch-publish`
   posts the ledger as the last UTC day ended to it by Vouch's key (`python -m vouch.admin publish`)
   at its start and daily at 00:16 UTC. A session already up is left alone. The old design's index,

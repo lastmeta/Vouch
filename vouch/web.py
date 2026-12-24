@@ -4,7 +4,7 @@ crawlers that find the topic, each page new or changed sent to the search engine
 IndexNow (indexnow). Each is made
 for the base URL it was asked at, and every byte anyone wrote (a topic's name, title, summary and
 content, a comment, an author's domain) is escaped where it is shown. The pages serve no script
-but the people page's Copy buttons' (COPY): a content security policy says so too, that one
+but the Copy buttons' (COPY): a content security policy says so too, that one
 allowed by its hash alone. A topic's content is rendered (content), its writer's HTML shown as
 text."""
 import base64

@@ -111,10 +111,10 @@ and removes the rest, with dangling images and build cache unused for a day; the
     deploy/check-live.sh [tag]
 
 The NIP-11 document over HTTPS on the domain, http and www sent there, a REQ over wss answered to
-its EOSE, `/api/ask` answering (its ask not kept, `keep` false), `/mcp` listing its tools,
-`/topics` answering as a page and `/robots.txt` naming the sitemap (Caddy passes every path to
-web), web running the tag's image, the box's disk under 80% full, and `vouch.admin check` in web
-quiet. ✓ or ✗ each (`-q`: the ✗ alone), exit 1 on any ✗.
+its EOSE, `/api/ask` answering (its ask not kept, `keep` false), `/mcp` listing its tools, `/topics`
+answering as a page and `/robots.txt` naming the sitemap, web running the tag's image, the box's
+disk under 80% full, and `vouch.admin check` in web quiet. ✓ or ✗ each (`-q`: the ✗ alone), exit 1
+on any ✗.
 
 ## If a check fails
 
@@ -130,12 +130,12 @@ backup it made before it, the newest (`vouch.admin restore`), roll back:
 ## Secrets
 
 `/root/vouch/.env` (mode 600), made by setup.sh: `VOUCH_KEY_VOUCH`, Vouch's key, the dev box's,
-which signs its answers and the seeded topics; without it the relay refuses to start
-(`keys.UNMADE`). `OUR_ADDRESSES`, the address the box sees from the dev box (`deploy/box.sh 'echo
-${SSH_CLIENT%% *}'`; more, comma-separated): a call from it counts as ours and its free ask is not
-kept (OVERVIEW.md, "Calls counted"), so the dev box's walks and asks are not read as another's.
-The address can change: edit it on the box; a ship keeps all but TAG. A change takes effect at
-`docker compose up -d web`. `/root/vouch/.env.pds` (mode 600), made by setup.sh as Bluesky's installer makes
+which signs its answers and the seeded topics (OVERVIEW.md, "Where it runs"). `OUR_ADDRESSES`, the
+address the box sees from the dev box (`deploy/box.sh 'echo ${SSH_CLIENT%% *}'`; more,
+comma-separated): a call from it counts as ours and its free ask is not kept (OVERVIEW.md, "Calls
+counted"), so the dev box's walks and asks are not read as another's. The address can change: edit
+it on the box; a ship keeps all but TAG. A change takes effect at `docker compose up -d web`.
+`/root/vouch/.env.pds` (mode 600), made by setup.sh as Bluesky's installer makes
 it: the PDS's JWT secret, its admin password (`createInviteCode` and the admin's calls) and its PLC
 rotation key. Without it compose refuses every service: a ship is refused at its backup and what ran
 starts again (up.sh).

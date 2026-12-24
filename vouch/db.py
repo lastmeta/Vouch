@@ -297,7 +297,7 @@ create table if not exists listing_docs (  -- each listing indexed, the words in
     content integer not null,           -- its description
     unique (source, name)
 );
--- the reviews' index (kb.reviewed), a review's words as anchor text for what it is on: one document
+-- the reviews' index (kb.by_reviews), a review's words as anchor text for what it is on: one document
 -- a comment in view by a key the weight key ranks above 0 that is rooted on a thing (NIP-22's I)
 -- or a topic's version (A), kept as the listings' is (postings.py) and by anchors.py
 create table if not exists review_docs (  -- each review indexed, the words in each column
