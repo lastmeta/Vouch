@@ -1,6 +1,7 @@
 """deploy/: a ship's scripts on the box (RUNBOOK.md), run here against a stand-in docker that says
 what it was asked and fails what a test says."""
 import os
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -136,7 +137,8 @@ def stand_in_box(tmp_path):
         assert real in script
         script = script.replace(real, str(here))
     pull.write_text(script)
-    (d["deploy"] / "box.sh").write_text(f'#!/bin/sh\ncd {d["box"]} && sh -c "$(echo "$1" | sed '
+    (d["deploy"] / "box.sh").write_text(f'#!/bin/sh\n[ "$1" = --rsh ] && shift 2\n'  # rsync's
+                                        f'cd {d["box"]} && sh -c "$(echo "$*" | sed '
                                         f'"s#/shared/vouch/backups#{d["box"]}#g")"\n')
     (d["bin"] / "docker").write_text('#!/bin/sh\n[ "$*" = "volume inspect -f {{.Mountpoint}} '
                                      f'vouch_pds-data" ] && echo {d["volume"]}\n')
@@ -157,6 +159,29 @@ def pds_copy(path):
     import tarfile
     with tarfile.open(path) as t:
         return {m.name: m.isfile() and t.extractfile(m).read() or None for m in t.getmembers()}
+
+
+def test_a_newer_backup_comes_here_whole_only_what_changed_sent(tmp_path):
+    """The store is 1.4 GB (12-26), sent whole daily it took over a minute and 310 MB of the
+    month's data cap: the newest here is the basis, and only what differs crosses."""
+    d = stand_in_box(tmp_path)
+    store = os.urandom(3_000_000)  # that no compression makes small
+    before = d["here"] / "20000101-000000"
+    before.mkdir()
+    (before / "events.db").write_bytes(store)
+    newest = next(d["box"].iterdir())
+    (newest / "events.db").write_bytes(store + os.urandom(4096))
+    (d["bin"] / "rsync").write_text('#!/bin/sh\n[ "$1" = --server ] && exec /usr/bin/rsync "$@"\n'
+                                    f'exec /usr/bin/rsync --stats "$@" >{tmp_path}/stats\n')
+    (d["bin"] / "rsync").chmod(0o755)
+    run = d["run"]()
+    assert (run.returncode, run.stderr) == (0, "")
+    assert (d["here"] / newest.name / "events.db").read_bytes() == \
+        (newest / "events.db").read_bytes()
+    assert sorted(p.name for p in d["here"].iterdir()) == ["20000101-000000", newest.name]
+    stats = (tmp_path / "stats").read_text()
+    sent = int(re.search(r"Total bytes received: ([\d,]+)", stats)[1].replace(",", ""))
+    assert sent < 200_000, stats
 
 
 def test_the_pds_is_pulled_whole_each_sqlite_file_by_its_online_backup(tmp_path):

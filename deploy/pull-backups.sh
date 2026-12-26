@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # The box's backups off it (RUNBOOK.md, "Backups"): deploy/pull-backups.sh [-q]. The box's newest
 # backup, when newer than the newest here, comes into /shared/vouch-live/backups/<its time>/, whole
-# or not at all, so losing the box loses no event; one between them is not pulled, since the newest
-# holds every event (a store of 877 MB on 12-14, when eight were pulled in a day of ships). The box
+# or not at all (by rsync against the newest here, so only what differs crosses), so losing the box
+# loses no event; one between them is not pulled, since the newest holds every event (a store of
+# 877 MB on 12-14, when eight were pulled in a day of ships). The box
 # keeps its newest 3, the history is here: the newest 7, the newest 2 as read and each older one's
 # events.db gzipped, a quarter of its size, the oldest going while they take more than 10 GB of the
 # dev box's shared disk, the newest always kept. For a run a day on the dev box. A line
@@ -25,7 +26,10 @@ last=$(kept | tail -1)
 b=$(grep -xE '[0-9]{8}-[0-9]{6}' <<<"$there" | sort | tail -1)
 if [ -n "$b" ] && [[ $b > $last ]]; then  # none newer than the newest here: nothing pulled
   part=$(mktemp -d "$here/.part-XXXXXX")
-  if ./box.sh "tar -C /shared/vouch/backups -cz $b" </dev/null | tar -xz -C "$part" && mv "$part/$b" "$here/$b"
+  # The store sent whole (1.4 GB, 12-26) took over a minute and 310 MB a day; a day's differs from
+  # the next's in 70 MB, compressed, matched by blocks of SQLite's page size
+  if rsync -rtz --block-size=4096 -e "$PWD/box.sh --rsh" ${last:+--copy-dest="$here/$last"} \
+       "box:/shared/vouch/backups/$b/" "$part/$b/" && mv "$part/$b" "$here/$b"
   then [ -n "$quiet" ] || echo "pulled $b"
   else echo "pulling $b failed"; bad=1; fi
   rm -rf "$part"
