@@ -680,7 +680,7 @@ def app(path, secret, reader=None, check=None, rpcs=None):
     @mcp.custom_route("/ask", methods=["GET"])
     async def ask_page(request):  # a person's ask, answered as ask answers an agent, kept not
         base, q = base_of(request), request.query_params.get("q", "").strip()
-        if not q:
+        if not q or q.strip("<>") == web.TASK:  # the URL followed as written: no ask yet
             return shown(web.ask_html(base, "", None), "text/html")
         if why := store.too_many(q, "an ask"):
             return shown(web.ask_html(base, q, why), "text/html", 400)

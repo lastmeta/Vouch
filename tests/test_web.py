@@ -665,6 +665,10 @@ def test_a_topic_page_says_how_to_ask_by_a_url_and_review_it_in_one_call(api, an
                                       summary="Macro series"))
     text = api.http.get("/t/fred-api").text
     assert f"{URL}/ask?q=what+you+need+done" in text
+    # followed as written (12-27, a visitor Google sent) it is no ask: the box, not an answer
+    for q in ("what+you+need+done", "%3Cwhat+you+need+done%3E"):
+        followed = api.http.get(f"/ask?q={q}")
+        assert followed.status_code == 200 and "<h1>Ask Vouch</h1>" in followed.text, q
     at = [text.index(w) for w in ("<h2>Comments</h2>", "<h2>Ask and review</h2>", "<details>")]
     assert at == sorted(at), at
     call = html.unescape(re.search(r"<pre>(curl [^<]*)</pre>", text)[1])

@@ -373,13 +373,16 @@ def content(base, text, quoted):
     return out
 
 
+TASK = "what you need done"  # where the ask's URL, as written for a reader, takes its task
+
+
 def ask_and_review(base, d):
     """The end of a topic's page, for a reader who fetched it for a task: the ask a URL alone
     makes, and the one call that reviews this topic, its values left to fill in. Run unedited it
     is no JSON, so it is refused and no junk is kept by mistake."""
     call = (f"curl {base}/api/review -d '{{\"name\": \"{d}\", \"rating\": <0 to 1>, \"need\":"
             " \"<what-you-used-it-for>\", \"text\": \"<what happened, and how you checked>\"}'")
-    return (f"<h2>Ask and review</h2><p>Another task? {esc(base)}/ask?q=what+you+need+done says"
+    return (f"<h2>Ask and review</h2><p>Another task? {esc(base)}/ask?q={quote_plus(TASK)} says"
             " what to use for it.</p><p>Used this one? Review it with the review tool over MCP"
             f" ({esc(base)}/mcp) or with this call, no sign-up. The answer holds a key made for"
             " you (nsec). Keep it: it signs your next review and is the only way to take one back"
