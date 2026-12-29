@@ -192,8 +192,8 @@ normalized as NIP-54 says. Content is Djot, as NIP-54 sets.
 - **Links**: a wikilink to another topic by its normalized name; a redirect is NIP-54's kind
   `30819` (planned).
 - **Listed elsewhere**: what the MCP registry lists is read in (`vouch/gather.py`, `python -m
-  vouch.admin gather`), each answer kept whole, each server's listing derived from it with the
-  NIP-73 ids it names (its remotes' URLs, its packages' purls, its repository and its site), so a
+  vouch.admin gather`), each answer of every source here kept whole, packed by zlib, each
+  server's listing derived from it with the NIP-73 ids it names (its remotes' URLs, its packages' purls, its repository and its site), so a
   thing is known by what its builder said of it before anyone reviews it. It is read each day,
   whole the first time, then what changed (services.sh's vouch-gather, compose's gather). Then
   npm and PyPI are asked of each package version an active listing names, and of the latest of

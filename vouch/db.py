@@ -257,7 +257,7 @@ create table if not exists gathered (   -- each answer a source listing things g
     source text not null,               -- its host
     url text not null,                  -- what was asked
     at integer not null,                -- when
-    body text not null
+    body blob not null                  -- its text, packed by zlib (gather.unpack reads it)
 );
 create index if not exists gathered_url on gathered (url);  -- a package's version read once
 create table if not exists listings (   -- each thing a source lists, as its newest read said it
@@ -422,6 +422,8 @@ def init(path: Path):
     made, and what that table holds made of what it kept (each step below)."""
     path.parent.mkdir(parents=True, exist_ok=True)
     with connect(path) as c:
+        # another process starting beside one that packs a store from before (gather.repack)
+        c.execute("pragma busy_timeout = 600000")  # waits for it, past a connection's 30 s
         c.execute("pragma journal_mode = wal")
         added = set()
         for table, column in ADDED:  # a table kept from before a column of it: the column added
@@ -456,3 +458,4 @@ def init(path: Path):
             used.resettle(c)
         if "trades" not in had:  # each contract's logs read again, its trades with them
             c.execute("delete from chain_read")
+        gather.repack(c)  # last: it commits, and writes the file again

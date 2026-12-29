@@ -113,7 +113,7 @@ def test_a_listed_host_is_its_agents_where_each_names_the_other(c):
     assert web.read == [(8453, 11), (8453, 7), (1, 9)]  # canonical, on a chain read, alone
     assert rows(c) == [("https://weather.ai/mcp", 8453, 7, "weather.ai"),
                        ("https://weather.ai/sse", 1, 9, "weather.ai")]
-    kept = {r["url"]: r["body"] for r in c.execute(
+    kept = {r["url"]: gather.unpack(r["body"]) for r in c.execute(
         "select url, body from gathered where url not like 'https://registry.%'")}
     assert kept[f"https://weather.ai{wk}"] == registration(
         (BASE, 7), (f"eip155:1:{erc8004.IDENTITY}", "9"), ("eip155:8453:0x" + "1" * 40, 8),
@@ -205,7 +205,8 @@ def test_each_verified_agents_feedback_is_kept_whole_each_starred_one_a_rating(c
                           (7, b, 1, 60.0, "starred", 1, None),  # revoked
                           (7, b, 2, 99.0, "uptime", 0, None)]  # a measure, not a rating
     url = f"eip155:8453:{erc8004.REPUTATION}:readAllFeedback(7)"
-    body = json.loads(c.execute("select body from gathered where url = ?", (url,)).fetchone()[0])
+    body = json.loads(gather.unpack(c.execute(
+        "select body from gathered where url = ?", (url,)).fetchone()[0]))
     assert body == {**dict(zip(erc8004.NAMES, map(list, zip(*history)))), "unread": []}
     assert erc8004.rate(c, T + 86400, registry.call) == (1, 5, 2, 0)
     assert c.execute("select count(*) from gathered where url = ?", (url,)).fetchone()[0] == 1
@@ -227,7 +228,7 @@ def test_a_history_too_long_for_one_call_is_read_by_its_clients_in_halves(c):
                               ("readAllFeedback", 7, [B]), ("readAllFeedback", 7, [C])]
     assert [r[1:3] for r in ratings(c)] == [(A.lower(), 1), (B, 1)]
     body = c.execute("select body from gathered where url like '%readAllFeedback(7)'").fetchone()[0]
-    assert json.loads(body)["unread"] == [C]
+    assert json.loads(gather.unpack(body))["unread"] == [C]
 
 
 def test_an_agent_whose_chain_is_not_read_keeps_its_ratings_till_the_next_pass(c):

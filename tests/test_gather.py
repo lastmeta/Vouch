@@ -73,7 +73,7 @@ def test_a_read_keeps_each_page_whole_and_each_server_its_listing(c):
     source = Source(first, second)
     assert gather.read(c, source, now=T) == (2, 3)
     assert source.asked == [API, API + "&cursor=ai.impractical%2Fmotion%3A0.1.24"]
-    assert [(r["source"], r["url"], r["at"], r["body"]) for r in c.execute(
+    assert [(r["source"], r["url"], r["at"], gather.unpack(r["body"])) for r in c.execute(
         "select * from gathered order by seq")] == [
         (gather.REGISTRY, source.asked[0], T, first), (gather.REGISTRY, source.asked[1], T, second)]
     kept = listings(c)
@@ -175,8 +175,9 @@ def test_each_package_a_listing_names_is_read_at_its_version_once_its_answer_kep
     source = Registries({NPM_AT: NPM_DOC, PYPI_AT: PYPI_DOC})
     assert gather.packages(c, source, now=T + 60) == (2, 0)
     assert source.asked == [NPM_AT, PYPI_AT]
-    assert [tuple(r) for r in c.execute("select source, url, at, body from gathered where source"
-                                        " != ? order by seq", (gather.REGISTRY,))] == [
+    assert [(*r[:3], gather.unpack(r[3])) for r in c.execute(
+        "select source, url, at, body from gathered where source != ? order by seq",
+        (gather.REGISTRY,))] == [
         (gather.NPM, NPM_AT, T + 60, NPM_DOC), (gather.PYPI, PYPI_AT, T + 60, PYPI_DOC)]
     assert said(c, "@ai.impractical/motion") == {
         "source": gather.NPM, "title": None, "description": "Motion graphics for agents.",
@@ -212,8 +213,8 @@ def test_a_version_its_registry_does_not_hold_is_kept_said_not_found_and_not_ask
     assert gather.packages(c, Registries({}), now=T + 60) == (2, 2)
     assert said(c, "motion-kit") == {"source": gather.PYPI, "title": None, "description": None,
                                      "version": "0.1.24", "status": "not found", "updated": None}
-    assert c.execute("select body from gathered where url = ?", (PYPI_AT,)).fetchone()[0] == (
-        '{"error":"Not found"}')
+    assert gather.unpack(c.execute("select body from gathered where url = ?",
+                                   (PYPI_AT,)).fetchone()[0]) == '{"error":"Not found"}'
     again = Registries({})
     assert gather.packages(c, again, now=T + 86400) == (0, 0) and again.asked == []
 
@@ -609,7 +610,7 @@ def test_the_bazaar_is_read_whole_each_resource_kept_whole_and_listed_by_its_url
     source = Source(first, second)
     assert gather.bazaar(c, source, now=T) == (2, 3)
     assert source.asked == [BAZAAR + "&offset=0", BAZAAR + "&offset=2"]
-    assert [(r["source"], r["url"], r["at"], json.loads(r["body"])) for r in c.execute(
+    assert [(r["source"], r["url"], r["at"], json.loads(gather.unpack(r["body"]))) for r in c.execute(
         "select * from gathered order by seq")] == [
         (gather.BAZAAR, source.asked[0], T, WEATHER), (gather.BAZAAR, source.asked[0], T, QUOTE),
         (gather.BAZAAR, source.asked[1], T, TIME)]
@@ -636,21 +637,41 @@ def test_a_resource_is_kept_again_only_when_more_than_the_bazaars_stamps_changed
         "2026-12-15T09:00:00Z", 40, 31)
     cheaper = {**called, "accepts": [{**WEATHER["accepts"][0], "amount": "20000"}]}
     gather.bazaar(c, Source(shelf([cheaper])), now=T + 2 * 86400)
-    assert [json.loads(r[0]) for r in c.execute("select body from gathered order by seq")] == [
+    assert [json.loads(gather.unpack(r[0])) for r in c.execute(
+        "select body from gathered order by seq")] == [
         WEATHER, cheaper]
     assert listings(c)[WEATHER["resource"]]["price"] == "20000 of USD Coin's smallest unit on" \
         " eip155:8453"
 
 
-def test_a_packed_answer_is_read_as_the_text_it_packs(c):
-    """A later Vouch keeps each answer packed by zlib: this one reads it as it reads the text, so
-    that change is undone by its own revert alone."""
+def test_each_answer_is_kept_packed_by_zlib(c):
+    """Raw input is kept whole, in about a third of the room: the listing sources' answers were
+    most of the store (936 MB of 1,535 on 12-28)."""
+    first = page([SPEECH])
+    gather.read(c, Source(first), now=T)
     gather.bazaar(c, Source(shelf([WEATHER])), now=T)
-    body = c.execute("select body from gathered").fetchone()[0]
-    c.execute("update gathered set body = ?", (zlib.compress(body.encode()),))
-    gather.bazaar(c, Source(shelf([WEATHER])), now=T + 86400)  # compared with it: not kept again
-    assert c.execute("select count(*) from gathered").fetchone()[0] == 1
-    assert gather.paid_at(c, "https://x402.weather.example/current?units=metric", 8453)
+    assert [zlib.decompress(r[0]).decode() for r in c.execute(
+        "select body from gathered order by seq")] == [
+        first, json.dumps(WEATHER, ensure_ascii=False, separators=(",", ":"))]
+
+
+def test_a_store_from_before_answers_were_packed_has_them_packed_at_its_start(tmp_path):
+    """Each packed where it lies, its row and what reads it as they were, and the space given
+    back, so the store and its backups are smaller."""
+    path = tmp_path / "events.db"
+    db.init(path)
+    bodies = [page([record(f"a.b/s{i}", description="says the same words " * 50)])
+              for i in range(200)]
+    with db.connect(path) as c:
+        c.executemany("insert into gathered (source, url, at, body) values (?, ?, ?, ?)",
+                      [(gather.REGISTRY, f"{API}&cursor={i}", T, b) for i, b in enumerate(bodies)])
+        was, said = db.size(c), sum(map(len, bodies))
+    db.init(path)
+    with db.connect(path) as c:
+        kept = c.execute("select seq, body from gathered order by seq").fetchall()
+        assert [(r["seq"], gather.unpack(r["body"])) for r in kept] == list(enumerate(bodies, 1))
+        assert all(isinstance(r["body"], bytes) for r in kept)
+        assert was - db.size(c) > said / 2 and not c.execute("pragma freelist_count").fetchone()[0]
 
 
 def test_a_price_says_its_first_way_to_pay_and_how_many_others(c):

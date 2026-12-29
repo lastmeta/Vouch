@@ -142,15 +142,20 @@ def ids(server):
     return list(found.items())
 
 
+def pack(body):
+    """An answer's text as gathered keeps it (db.py): packed by zlib, about a third of it."""
+    return zlib.compress(body.encode())
+
+
 def unpack(body):
-    """An answer's text as gathered keeps it (db.py): packed by zlib, or the text itself."""
+    """An answer's text as gathered keeps it (db.py): packed (pack), or the text itself."""
     return zlib.decompress(body).decode() if isinstance(body, bytes) else body
 
 
 def gathered(c, source, url, now, body):
     """The seq of an answer kept whole as read (db.py, gathered)."""
     return c.execute("insert into gathered (source, url, at, body) values (?, ?, ?, ?)",
-                     (source, url, now, body)).lastrowid
+                     (source, url, now, pack(body))).lastrowid
 
 
 def listing(c, source, name, page, ids, **said):
@@ -207,6 +212,18 @@ def unindex(c, source, name):
     if row := c.execute("select doc from listing_docs where source = ? and name = ?",
                         (source, name)).fetchone():
         postings.remove(c, "listing", row[0])
+
+
+def repack(c):
+    """Each answer of a store from before they were kept packed (pack), packed, all at once, so
+    its first row says whether it was done; then the file written again (vacuum), which alone
+    gives the space back (db.init)."""
+    first = c.execute("select typeof(body) from gathered order by seq limit 1").fetchone()
+    if first and first[0] == "text":
+        c.create_function("pack", 1, pack, deterministic=True)
+        c.execute("update gathered set body = pack(body) where typeof(body) = 'text'")
+        c.commit()
+        c.execute("vacuum")
 
 
 def reindex(c):
