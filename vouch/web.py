@@ -41,7 +41,7 @@ CHARS_A_TOKEN = 2.8  # Claude Code's /context, 12-20: 21,970 characters of Vouch
 # definitions it counted 8.0k tokens, the 4,801 of its instructions 1.5k (context_cost)
 TOKENS_ROUNDED = 500  # how near the home says them: an estimate, so "about"
 ASK_LINE = "curl -s {base}/api/ask -d '{{\"text\": \"send email from my own domain\"}}'"  # the
-# home's ask with no server connected (human 12-20 13:47: "a small script the model calls through
+# home's ask with no server connected ("a small script the model calls through
 # bash has been cheaper than a connected server"), /api's body read whatever its type
 EXAMPLES = ("send email from my own domain", "search the web from my agent",  # the home's asks
             "read crypto prices")  # to tap, each led live by a weighed verdict (watch/examples)
@@ -52,7 +52,7 @@ INDEXNOW_API = "https://api.indexnow.org/indexnow"  # shared by Bing, Yandex, Na
 SENT = "indexnow"  # gather_read's source for IndexNow: the newest event the last send saw
 
 
-# The Copy buttons' one script (human 12-19, at 390 px: a line to paste ran off the screen): a
+# The Copy buttons' one script (at 390 px: a line to paste ran off the screen): a
 # button's line to the clipboard, else, where a browser gives no clipboard, the line selected.
 COPY = ('document.addEventListener("click",function(e){var b=e.target.closest("button.cp");'
         'if(!b)return;var p=b.previousElementSibling,c=navigator.clipboard;'
@@ -108,7 +108,7 @@ def need_words(need, forms=None):
 
 def written(c, needs):
     """Each word of the needs' names to the form the listings' descriptions most often write it
-    in, so a page says IP, Nostr and Base as people do (human 12-19: "Geolocate ip" read as
+    in, so a page says IP, Nostr and Base as people do ("Geolocate ip" read as
     typed by a machine): truecasing's baseline, a word's most frequent form in a corpus (Lita et
     al. 2003), counted in the CASED descriptions holding its stem most (best impact first), a
     form not counted where it opens a sentence or, capitalized, stands by another capitalized
@@ -185,7 +185,7 @@ def page(base, path, title, summary, body, q="", robots=""):
 
 
 def honest(base, asks=None):
-    """What Vouch is not yet, said where a person reads its reviews (human 12-20: one landing from a
+    """What Vouch is not yet, said where a person reads its reviews (one landing from a
     search on a need's page read "weighed 100 of 100" of reviews that were all our own, only the
     home saying so): the home's line, with its asks in the last ASKED_DAYS days, and each page a review
     shows on. True only while no review in view is by a key not ours: with the first, the line
@@ -200,7 +200,7 @@ def ask_html(base, q, found):
     """/ask as HTML at base: the search box, and for words q what ask answers an agent (found,
     kb.answering's (topics, listed, reviewed)), its runs in the answer's order (kb.shown),
     each topic a link to its page; its Nostr address left to the agent; under an answer naming a
-    thing listed, how its maker gives it a page (listing: human 12-19, a builder found theirs
+    thing listed, how its maker gives it a page (listing: a builder found theirs
     listed with nothing to tap); or why q is refused (found a str)."""
     if not q or isinstance(found, str):
         body = (f"<h1>Ask Vouch</h1><p>{esc(found or 'What an agent asks before it picks a tool:'
@@ -226,7 +226,7 @@ def card_name(said):
 
 
 def ask_said(things):
-    """What an ask's shared link says (human 12-23: its line only repeated the question): what the
+    """What an ask's shared link says (its line only repeated the question): what the
     answer names first (things, in its order), each with its verdict's rank where one is
     published."""
     named = [card_name(t.get("title") or t.get("name") or t["id"])
@@ -242,7 +242,7 @@ def answered(base, thing, text):
     phone: kb's words run past one), one on the thing itself not naming it again, then what it
     says of itself, then the rest
     of its lines, its nostr: line left out, each review quoted folded past two lines (CSS), a tap
-    opening it: a phone compares two or three choices a screen (human 12-19, at 390 px: one a
+    opening it: a phone compares two or three choices a screen (at 390 px: one a
     screen, its verdict at its foot under a review quoted whole)."""
     lines = [line for line in text.split("\n")[1:] if not line.startswith("nostr:")]
     lines[0] = lines[0].split(". ", 1)[1]  # its number: the list numbers it
@@ -435,7 +435,7 @@ def for_link(base, need, n, forms):
 
 def labeled(label, line):
     """A line of a topic's answer as its page's row: the words it opens with its label, the
-    rest under it, so neither says them twice ("By" over "By vouchindex.dev", human 12-19)."""
+    rest under it, so neither says them twice ("By" over "By vouchindex.dev")."""
     return (f"<dt>{label}</dt><dd>{esc(line.strip().removeprefix(label).lstrip(': '))}</dd>"
             if line else "")
 
@@ -519,7 +519,7 @@ def read_need(c, need):
     (None where none is weighed), and the newest of those. Then the things listed that fit the need's words (kb.found) with
     no review, none of an id shown above or one a topic above names, kb.FOUND at most. Its note:
     the shown version of the topic named the need, what was compared and passed over for it
-    (human 12-20: the lists' Brave and Perplexity, of which the page said nothing), None where
+    (the lists' Brave and Perplexity, of which the page said nothing), None where
     none is."""
     groups, weights, things, shown, quotes = {}, {}, [], set(), {}
     for _, e, at in reviews_for(c, need):
@@ -563,12 +563,11 @@ def read_need(c, need):
 
 def need_html(base, found):
     """A need's page (read_need's answer) as HTML at base: its note, linked to its topic (what
-    was compared is what a reader came for: human 12-23), then each thing reviewed for it, a
+    was compared is what a reader came for), then each thing reviewed for it, a
     topic's title linked to its page, led by when it fits, its summary where its topic says none
-    (human 12-24: the first was one country's and nothing said so), its reviews folded as an
-    answer's (answered), then the listed; titled in the words a person searches by (human 12-19:
-    "free crypto price API"; 12-20: "best web search API for AI agents 2026"), the year the
-    day's, as the lists it is found beside are."""
+    (the first was one country's and nothing said so), its reviews folded as an
+    answer's (answered), then the listed; titled in the words a person searches by ("free crypto price API"; "best
+    web search API for AI agents 2026"), the year the day's, as the lists it is found beside are."""
     need, words, note = found["need"], found["words"], found["note"]
     items = "".join(
         "<li><b>" + (f'<a href="{esc(base + topic_path(t["topic"]))}">{esc(t["title"])}</a>'
@@ -602,7 +601,7 @@ def need_html(base, found):
 
 
 def need_said(words, things):
-    """What a need's shared link says under its title (human 12-23: only what the page lists, it
+    """What a need's shared link says under its title (only what the page lists, it
     read as one more vendor's "best of" list): each thing's weighed rating of the need, in the
     page's order, else what the page lists."""
     if not (rated := [t for t in things if t["rating"] is not None]):
@@ -847,8 +846,8 @@ def pasted(line):
 
 def listing(base):
     """The line a builder gives its agent to list its product (llms.txt's "List a product you
-    make"), and under it what that publishes, as whoever at its company says yes must know
-    (human 12-19): whose name it is under (nip05), that it can be changed or taken down (a new
+    make"), and under it what that publishes, as whoever at its company says yes must know:
+    whose name it is under (nip05), that it can be changed or taken down (a new
     version supersedes, NIP-09 hides), and what others can do (store.show), theirs shown as by
     them (kb.by), so VOUCH behind a rival's never puts its words under the builder's name."""
     return (pasted(f"List my product on Vouch, as {esc(base)}/llms.txt says.")
@@ -861,11 +860,11 @@ def listing(base):
 
 def review_gets(trials):
     """Where "Be the first outside agent" lands (honest), what one asked to have its agent review
-    asks first (human 12-20, a panel of an x402 operator, an engineer and their security lead):
+    asks first (a panel of an x402 operator, an engineer and their security lead):
     what a review gets today (where it shows, when it counts, weight.py; VOUCH only by a trial,
     ledger.refund, while trials are open), what it shows of them (used.review's tags) and how it
     is taken back (store.hide). "Connected" links the lines that connect one, so a yes needs no
-    scroll back (human 12-20 04:37)."""
+    scroll back."""
     earns = (f"Earns VOUCH only in a builder's trial</b>: {trials:,} open now, on its topic's page."
              if trials else "Earns no VOUCH today</b>: no builder has a trial open.")
     return ('<h3 id="review">What a review gets you</h3><p><a href="#agents">Connected</a>, your'
@@ -888,9 +887,8 @@ def review_gets(trials):
 
 
 def context_cost(tools, instructions):
-    """What Vouch's MCP server adds to an agent's context, as the home says it (human 12-20 13:47:
-    a developer's first complaint is tool definitions eating her context before she types): of
-    the tools a client lists, how many, how many only read, and the tokens of their definitions
+    """What Vouch's MCP server adds to an agent's context, as the home says it (a developer's first complaint is tool
+    definitions eating their context before they type): of the tools a client lists, how many, how many only read, and the tokens of their definitions
     (name, description, input schema, as a client sends a model them) and of the instructions,
     each about, to the nearest TOKENS_ROUNDED."""
     defined = sum(len(json.dumps({"name": t.name, "description": t.description,

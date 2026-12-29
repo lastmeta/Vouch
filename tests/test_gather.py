@@ -428,8 +428,8 @@ def test_a_thing_lacking_a_word_of_the_ask_goes_under_a_page_holding_them_all(c)
     things holding every word come above it, in any block, as a search relaxes a query to the
     words held only when too few hold them all: production's "web search API for my agent" of
     12-20 named web search APIs holding it all, then six topics lacking search or web, each by
-    its writer's domain, read as a search broken and the site's friends pushed (human's
-    developer). Fewer than WHOLE, all stay: a topic's article may hold every word by chance, as
+    its writer's domain, read as a search broken and the site's friends pushed. Fewer than
+    WHOLE, all stay: a topic's article may hold every word by chance, as
     WalletConnect's held "Which RPC provider should I use for Base?" above the three RPCs (its
     labeled asks), as all do where none holds them all (an agent's situation said); one ranked
     above by its weighed reviews stays, and each card says what it lacks."""

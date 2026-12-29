@@ -394,7 +394,7 @@ def runs(*blocks):
     block's place, how many of it go before the run, its things). So a block's tail goes below
     another's better head: an ask for email put three topics lacking its words, rated as none
     reviewed them, above five listed senders holding them all, since their block was led by the
-    sender its reviews rated best (human, 12-19)."""
+    sender its reviews rated best."""
     at, out = [0] * len(blocks), []
     while left := [k for k, b in enumerate(blocks) if at[k] < len(b)]:
         k = max(left, key=lambda k: (ranked(blocks[k][at[k]]), -k))
@@ -413,8 +413,7 @@ def whole(*blocks):
     one ranked above them by its weighed reviews of the need stays, and an ask no thing holds
     whole (a long one, an agent's situation said) keeps what it found. Named under five web
     search APIs holding all of "web search API for my agent", six topics lacking search or web,
-    each by its writer's domain, read as a search broken and the site's friends pushed (human's
-    developer, 12-20)."""
+    each by its writer's domain, read as a search broken and the site's friends pushed."""
     held, lacks = 0, set()
     for _, _, things in runs(*blocks):
         for t in things:

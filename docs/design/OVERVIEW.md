@@ -383,27 +383,27 @@ them: they leave the box in its backups, for the operator to read.
 Each topic is a web page, for an agent that fetches a URL and for the search engines that find
 the topic a person's agent was sent to. Each is HTML made at `vouch/web.py`, every byte anyone
 wrote escaped and no script served but the Copy buttons', and each URL is made for the one it was
-asked at, as the Server Card is. Each opens with the people page's header and has its one style
-(human, 12-19).
+asked at, as the Server Card is. Each opens with the people page's header and has its one style.
 A shared link's card (Open Graph) says the site's name, shows its logo and, under the title, what
-was found (human, 12-23): a need's page leads with each thing's rating of that need by its weighed
-reviewers, the day of the newest and whose they are so far; an `/ask` with what the answer names
-first, each with its verdict's rank; a topic with its summary.
+was found, so a link read in a chat answers before it is opened: a need's page leads with each
+thing's rating of that need by its weighed reviewers, the day of the newest and whose they are so
+far; an `/ask` with what the answer names first, each with its verdict's rank; a topic with its summary.
 
 - `/` for a browser (an Accept with `text/html`) or a shared link's card fetcher (`server.PREVIEWS`):
   the people page, what Vouch is and how it works,
   what moves (the things listed, the reviews of the last 7 days, the newest's day), how each
   client connects and what leaves the machine; `explain.<domain>`, its first home, sends there.
 - `/t/<name>`: a topic by its name as NIP-54 normalizes it (another spelling is sent to it,
-  HTTP 301; none kept, HTTP 404), what a person asks first (human, 12-19): its title and
+  HTTP 301; none kept, HTTP 404), what a person asks first: its title and
   summary, its verdicts as published (each a rank of 100 and how many weighed reviews of how many
   comments), its use counts ("Use reports") and how many asks named it in the last 30 days
   (`asked_topics`, none of them shown; with them, the line its builder gives its agent to read
-  them by `asked`), a count of zero with no row (human, 12-23), each need its reviews name, on it or on a thing it names,
+  them by `asked`), a count of zero with no row (nothing counted yet says nothing), each need its
+  reviews name, on it or on a thing it names,
   a link to that need's page with how many ("Reviewed for"), who wrote it where a domain did
   (whether its builder, "Identities") and what weighs it where anything does (shares, staked +);
   then its content as a
-  page (human, 12-19: its source in a box read badly on a phone), rendered as CommonMark with
+  page (its source in a box read badly on a phone), rendered as CommonMark with
   pipe tables by markdown-it-py (NIP-54's Djot is written here as Markdown, the two alike in
   headings, links, code and tables): its headings under the page's own, its writer's HTML shown
   as text, no image, each link http(s) alone and `rel="nofollow ugc"`, each fenced block with a
@@ -435,7 +435,7 @@ first, each with its verdict's rank; a topic with its summary.
   than 50,000, an index of sitemaps, each `/sitemap.xml?page=<n>`. No `lastmod`: nothing the
   store keeps says when a page last changed.
 - `/ask?q=<words>`: what `ask` answers an agent for those words, for a person deciding whether
-  to connect one (human, 12-19), and for an agent that can only fetch, which the door (`/`, as
+  to connect one, and for an agent that can only fetch, which the door (`/`, as
   an agent reads it) sends there: its runs in the answer's order, each topic a link to its page.
   A GET is safe (RFC 9110, 9.2.1), so it keeps no ask (`keep` false), only the visit, its words in
   the page's query ("Visits"), and says `noindex`. Each page has its search box, a GET form to it; a

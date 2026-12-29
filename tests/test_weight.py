@@ -191,7 +191,7 @@ def test_the_weights_and_verdicts_are_published_as_nip85_assertions_each_kept_on
 
 def test_a_review_written_again_with_the_same_rating_is_a_verdict_changed(c, ann, bob,
                                                                          monkeypatch):
-    """vouch 12-20: Vouch's web search reviews written again, their result first, the old taken
+    """Vouch's web search reviews written again, their result first, the old taken
     back (NIP-09), left each verdict's rank and comment count as they were; a verdict said only
     those, so weigh kept none again and each still rested on a review now hidden, "0 weighed
     reviews". A verdict names the reviews it averages (its e tags), so one written again changes
@@ -436,7 +436,7 @@ def test_an_answer_leads_with_the_thing_its_weighed_reviews_of_the_need_rate_bes
     head: a relay its reviews say refused or kept nothing goes after those that kept what was
     published and after a topic none reviewed for it, which goes after a thing proven good,
     however well each matched (the six relays Vouch publishes to, reviewed 12-19; an ask for email
-    put three topics lacking its words above the listed senders, human 12-19); and each block is
+    put three topics lacking its words above the listed senders); and each block is
     capped after it is so ordered, so nostr.mom, proven good and its index's sixth by words, is
     named in place of relay.damus.io, proven bad and its best (production, 12-19). A review of
     another need moves nothing."""

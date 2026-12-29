@@ -415,8 +415,8 @@ def test_a_big_event_takes_one_of_its_addresss_events_for_each_4_kb_of_it(
 
 def test_a_write_bigger_than_one_goes_once_its_address_holds_one_owing_the_rest():
     """A write waited till its address's bucket held all it took, so writers behind one address
-    taking each event as it came back starved a bigger one: prevuai's topic of 4.6 KB, two of
-    this box's bucket, was refused 7 minutes (12-13). One goes now once the bucket holds one,
+    taking each event as it came back starved a bigger one: a topic of 4.6 KB, two of
+    its address's bucket, was refused 7 minutes. One goes now once the bucket holds one,
     what it does not hold owed, as Guava's RateLimiter has a request's cost paid by the next."""
     b, a = relay.Buckets("events", 3, 60), "203.0.113.9"
     assert [b.take(a, now=0) for _ in range(4)] == [0, 0, 0, 60]  # one-event writers took all

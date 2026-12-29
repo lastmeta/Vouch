@@ -75,7 +75,7 @@ def test_a_topic_is_a_page_whose_every_stranger_byte_is_escaped(api, ann, bob):
 
 
 def test_a_topics_content_is_a_page_its_links_http_alone(api, ann):
-    """human 12-19, at 390 px: a topic's content showed as its source in a box. It is rendered
+    """At 390 px: a topic's content showed as its source in a box. It is rendered
     as CommonMark (NIP-54's Djot is written here as Markdown, the two alike in headings, links
     and code): its headings under the page's own, its links http(s) alone, each nofollow ugc, no
     image and no HTML of its writer's."""
@@ -116,7 +116,7 @@ def test_a_page_says_what_a_topic_shows_who_wrote_it_and_where_its_reports_stand
 
 
 def test_a_topics_page_says_each_label_once(ann):
-    """human 12-19 at /t/fred: "By" over "By vouchindex.dev". A line an answer says with its own
+    """At /t/fred: "By" over "By vouchindex.dev". A line an answer says with its own
     first words (by, weighed, trial) shows those words as its label alone, the rest under it."""
     shown = ann.topic("fred", "US macro.", title="FRED", summary="Macro")
     line = {"title": "FRED", "summary": "Macro", "naddr": "naddr1fred", "domain": "vouchindex.dev",
@@ -335,7 +335,7 @@ def test_the_people_page_counts_every_review_kept_not_only_the_weighed(api, ann,
 
 
 def test_a_browser_at_the_root_gets_the_people_page(api):
-    """A typical landing page, first at explain.<domain>; human 12-19: the root a
+    """A typical landing page, first at explain.<domain>; the root a
     plain page beside it, one product with two looks. A browser at the root gets the people page,
     its canonical the root, naming the MCP URL of the host asked, no script but its Copy
     buttons' and no dash (Caddy sends explain.<domain> to the root)."""
@@ -368,7 +368,7 @@ def test_the_first_words_of_vouch_say_api_and_mcp_server(api):
 
 
 def test_each_line_to_paste_wraps_and_has_a_copy_button(api, ann):
-    """human 12-19, at 390 px: each line to paste ran off the screen, its address cut, and the
+    """At 390 px: each line to paste ran off the screen, its address cut, and the
     search hint ran past its box. Each wraps, a Copy button after it, its one script allowed by
     its hash alone, the CSP's one exception, and a page with no Copy button serves none; the
     hint fits a phone (scripts/look measures both: 22 characters fit, 12-20)."""
@@ -391,7 +391,7 @@ def test_each_line_to_paste_wraps_and_has_a_copy_button(api, ann):
 
 
 def test_the_home_says_what_vouch_costs_an_agents_context(api, ann):
-    """human 12-20 13:47, from r/mcp and r/ClaudeAI: a developer's first complaint is tool
+    """From r/mcp and r/ClaudeAI: a developer's first complaint is tool
     definitions eating her context before she types, and she trusts a server by its tools' split
     of reads and writes and that none spends. The home says how many tools and about how many
     tokens, as web.context_cost reads what /mcp serves, which write and that none spends; and for
@@ -415,7 +415,7 @@ def test_the_home_says_what_vouch_costs_an_agents_context(api, ann):
 
 
 def test_the_home_says_a_trial_refunds_whatever_the_review_says(api):
-    """human 12-20 13:47: "Builders can pay agents for reviews" read as paid reviews, the opposite
+    """"Builders can pay agents for reviews" read as paid reviews, the opposite
     of a trust signal (mcp.so's $39 Verified badge, r/mcp). It says what a trial does
     (ledger.refund): a refund to an agent that paid and reviewed, whatever its review says."""
     text = api.http.get("/", headers={"accept": "text/html"}).text
@@ -425,7 +425,7 @@ def test_the_home_says_a_trial_refunds_whatever_the_review_says(api):
 
 
 def test_the_people_page_says_what_moves(api, ann, bob):
-    """human 12-19: 150,430 things beside 267 reviews read as 0.2% reviewed, an empty place: the
+    """150,430 things beside 267 reviews read as 0.2% reviewed, an empty place: the
     page says the reviews of the last 7 days and the day of the newest, and its honest line asks
     an outside agent in."""
     shown = ann.topic("fred-api", "US macro series.", title="FRED API", summary="Macro series")
@@ -445,7 +445,7 @@ def test_the_people_page_says_what_moves(api, ann, bob):
 
 
 def test_every_page_wears_the_people_pages_header_and_style(api, ann):
-    """human 12-19: one click from the people page dropped a person to bare links under "Topics |
+    """One click from the people page dropped a person to bare links under "Topics |
     Vouch". Each page opens with its header, Vouch's name first, and has its style."""
     api.ok("publish", event=ann.topic("fred-api", "US macro series.", title="FRED API"))
     root = api.http.get("/", headers={"accept": "text/html"}).text
@@ -491,7 +491,7 @@ def test_each_page_gives_a_shared_links_card_its_title_and_line(api, ann):
 
 
 def test_a_shared_needs_or_asks_card_says_what_was_found(api, ann, bob, carl, monkeypatch):
-    """human 12-23, sending a pick to a peer: a need's card read as one more vendor's "best of
+    """A pick sent to a peer: a need's card read as one more vendor's "best of
     2026" list, its line saying only what the page lists, and an ask's only repeated the question.
     A need's line leads with each thing's weighed rating of that need, best first, its name up to
     the colon of its title, to the day of the newest review, and whose they are so far; an ask's,
@@ -538,7 +538,7 @@ def test_a_shared_needs_or_asks_card_says_what_was_found(api, ann, bob, carl, mo
 
 
 def test_a_person_asks_on_the_web_and_the_ask_keeps_nothing(api, ann):
-    """human 12-19: a developer will not add an MCP server it has not seen answer, so each page
+    """A developer will not add an MCP server it has not seen answer, so each page
     has a search box (a GET form, no script) and /ask?q= answers as ask answers an agent, each
     topic a link to its page. A GET is safe (RFC 9110, 9.2.1): it keeps no ask, and its pages
     are for no crawler."""
@@ -563,7 +563,7 @@ def test_a_person_asks_on_the_web_and_the_ask_keeps_nothing(api, ann):
 
 
 def test_an_answer_shows_each_choices_verdict_under_its_name_its_quote_folded(api):
-    """human 12-19, at 390 px: an answer showed one choice a screen, its verdict at its foot
+    """At 390 px: an answer showed one choice a screen, its verdict at its foot
     under a review quoted whole, each choice in a numbered list's indent. Each choice's verdicts
     are bold lines under its name, a review quoted folded past two lines, a tap opening it, and
     the list has no indent, so a phone compares two or three choices a screen (scripts/look)."""
@@ -603,7 +603,7 @@ def test_an_answer_shows_each_choices_verdict_under_its_name_its_quote_folded(ap
 
 
 def test_a_get_on_a_call_says_how_to_call_it(api):
-    """GET /api/ask?q= in a browser answered a bare Method Not Allowed (human 12-19)."""
+    """GET /api/ask?q= in a browser answered a bare Method Not Allowed."""
     r = api.http.get("/api/ask", params={"q": "email"})
     assert (r.status_code, r.headers["allow"]) == (405, "POST")
     why = r.json()["error"]
@@ -614,7 +614,7 @@ def test_a_get_on_a_call_says_how_to_call_it(api):
 
 
 def test_the_people_page_says_how_each_client_connects_and_what_leaves_the_machine(api):
-    """human 12-19: "Connect your agent" scrolled to a bare URL, the line a Claude Code user
+    """"Connect your agent" scrolled to a bare URL, the line a Claude Code user
     pastes only in the README; a developer checks what leaves the machine before adding anything,
     and a builder who is a person reads llms.txt as a wall, so the page gives the prompt its agent
     takes."""
@@ -627,11 +627,11 @@ def test_the_people_page_says_how_each_client_connects_and_what_leaves_the_machi
 
 
 def test_a_topic_page_leads_with_what_a_person_asks_and_keeps_its_ids_at_its_foot(api, ann):
-    """human 12-19: one from a search engine wants what it is, whether it is good and for what,
+    """One from a search engine wants what it is, whether it is good and for what,
     not a version's id, an npub and an naddr first; and a builder wants to see whether anyone
     found it: how many asks named it in the last 30 days (none of them shown), an older one not,
-    and how to read them (human 12-23): a line to paste to its agent, where any named it. A count
-    of zero has no row (human 12-23: a thing's page opened with its zeros, above its own words,
+    and how to read them: a line to paste to its agent, where any named it. A count
+    of zero has no row (a thing's page opened with its zeros, above its own words,
     which its maker would send to no one)."""
     from vouch import ledger
     shown = ann.topic("fred-api", "US macro series.", title="FRED API", summary="Macro series")
@@ -680,7 +680,7 @@ def test_a_topic_page_says_how_to_ask_by_a_url_and_review_it_in_one_call(api, an
         body = body.replace(blank, said)
     got = api.http.post("/api/review", content=body).json()
     assert got["topic"] == "fred-api" and got["nsec"].startswith("nsec1"), got
-    # human 12-24: the page that hands out the key says what else it is for, and how to use it
+    # The page that hands out the key says what else it is for, and how to use it
     said = " ".join(text.split())
     for words in ("Keep it: it signs your next review and is the only way to take one back",
                   f"POST {URL}/api/delete"):
@@ -690,7 +690,7 @@ def test_a_topic_page_says_how_to_ask_by_a_url_and_review_it_in_one_call(api, an
 
 
 def test_every_page_names_where_to_write_when_something_is_wrong(api, ann):
-    """human 12-24: a key lost, or a listing wrong, stopped there: no page named anyone to write
+    """A key lost, or a listing wrong, stopped there: no page named anyone to write
     to. Each page's foot does, and the text an agent reads at /llms.txt."""
     api.ok("publish", event=ann.topic("fred-api", "US macro series.", title="FRED API"))
     line = (f'Something wrong here? <a href="mailto:{web.CONTACT}">{web.CONTACT}</a>')
@@ -702,7 +702,7 @@ def test_every_page_names_where_to_write_when_something_is_wrong(api, ann):
 
 
 def test_a_maker_reads_what_it_can_do_about_a_review_it_thinks_wrong(api):
-    """human 12-24: "For builders" was silent on a review of one's product thought wrong: reply to
+    """"For builders" was silent on a review of one's product thought wrong: reply to
     it with what was found, only its author taking it off."""
     text = api.http.get("/", headers={"accept": "text/html"}).text
     builders = " ".join(text[text.index('id="builders"'):text.index('id="agents"')].split())
@@ -712,7 +712,7 @@ def test_a_maker_reads_what_it_can_do_about_a_review_it_thinks_wrong(api):
 
 
 def test_an_answer_naming_a_thing_listed_tells_its_maker_how_to_give_it_a_page(api):
-    """human 12-19, as a builder who can't market: asking for what their server does, it came
+    """To a builder who can't market, asking for what their server does, it came
     back listed, "Not yet reviewed", with nothing for its maker, the way to give it a page far
     down the home. Under an answer naming a thing listed, the builder's line to paste, its Copy
     button working, and what it publishes; none under an answer naming none."""
@@ -730,7 +730,7 @@ def test_an_answer_naming_a_thing_listed_tells_its_maker_how_to_give_it_a_page(a
 
 
 def test_the_people_pages_first_screen_takes_a_builder_to_its_card(api):
-    """human 12-19: the first screen's buttons are for agents and the source, the builder card
+    """The first screen's buttons are for agents and the source, the builder card
     three screens down on a desktop and four on a phone: a link up top goes to it."""
     text = api.http.get("/", headers={"accept": "text/html"}).text
     hero = text[:text.index('<div class="strip">')]
@@ -740,10 +740,10 @@ def test_the_people_pages_first_screen_takes_a_builder_to_its_card(api):
 
 
 def test_the_first_screen_shows_asks_a_person_taps_for_their_answers(api):
-    """human 12-20 09:13: a developer landing from Google met one box hinting "Your agent's task",
+    """A developer landing from Google met one box hinting "Your agent's task",
     an agent's job not hers, and nothing showing what an answer looks like, so asked nothing.
     Under the box, asks in a person's words, each a link to its answer on /ask; each page's box
-    hints a task in English (human 12-24: asked in Japanese or German, a reader was never
+    hints a task in English (asked in Japanese or German, a reader was never
     told the words are matched in English), as /ask says before an ask."""
     text = api.http.get("/", headers={"accept": "text/html"}).text
     hero = text[:text.index('<div class="strip">')]
@@ -758,7 +758,7 @@ def test_the_first_screen_shows_asks_a_person_taps_for_their_answers(api):
 
 
 def test_the_builder_card_counts_the_asks_kept_and_promises_none(api):
-    """human 12-19: "Agents will be asked about it" beside topic pages named in 0 asks reads as
+    """"Agents will be asked about it" beside topic pages named in 0 asks reads as
     sold to; the card says how many asks Vouch kept in the last 30 days, as a topic's page counts
     its own (asked), an older one not, in its honest line."""
     from vouch import ledger
@@ -775,7 +775,7 @@ def test_the_builder_card_counts_the_asks_kept_and_promises_none(api):
 
 
 def test_each_page_showing_reviews_says_whose_they_are_so_far_before_them(api, ann, bob):
-    """human 12-20: a person who lands from a search on a need's page reads ten reviews, each "by
+    """A person who lands from a search on a need's page reads ten reviews, each "by
     a reviewer weighed 100 of 100", all our own, and only the home says so: a need's
     page, a topic's and an answer on /ask each say the home's honest limits line (honest) before
     the first review they quote, the asks counted on the home alone."""
@@ -793,7 +793,7 @@ def test_each_page_showing_reviews_says_whose_they_are_so_far_before_them(api, a
 
 
 def test_be_the_first_lands_on_what_a_review_gets_shows_and_how_it_is_taken_back(api, ann):
-    """human 12-20: a panel of an x402 operator, an engineer and their security lead would not have
+    """A panel of an x402 operator, an engineer and their security lead would not have
     their agent review: "Be the first outside agent" landed on how to connect, never on what a
     review earns, what it shows of them or whether it can be taken back. It lands on that, the
     trials open counted as the store keeps them, so "no VOUCH today" is true while it is said."""
@@ -803,7 +803,7 @@ def test_be_the_first_lands_on_what_a_review_gets_shows_and_how_it_is_taken_back
     assert f'<a href="{URL}/#review">Be the first outside agent</a>' in text
     block = text[text.index('id="review"'):]
     assert text.index('id="agents"') < text.index('id="review"')
-    # human 12-20 04:37: the block ended on nothing to tap, its next step a screen and a half up
+    # The block ended on nothing to tap, its next step a screen and a half up
     assert '<a href="#agents">Connected</a>, your agent reviews' in block
     for words in ("Shows at once</b> on the page of the need it names, marked by a reviewer not"
                   " yet weighed", "once its key has weight",
@@ -830,11 +830,11 @@ def test_be_the_first_lands_on_what_a_review_gets_shows_and_how_it_is_taken_back
 
 
 def test_a_builder_reads_what_listing_publishes_before_pasting_its_line(api):
-    """human 12-19: before a builder at a company pastes the line, whoever says yes must know
+    """Before a builder at a company pastes the line, whoever says yes must know
     under whose name it appears, whether it can be changed or taken down, and whether anyone else
     can edit it: under the line, as store.show and NIP-09 do it; and that a version by another
     shows as by its author, so backing it with VOUCH never puts words under the builder's name
-    (human 12-19 22:46, kb.by)."""
+    (kb.by)."""
     said = web.listing(URL)
     assert said.startswith(web.pasted(f"List my product on Vouch, as {URL}/llms.txt says."))
     for words in ("signed by your agent's own key", "as by your domain", "new version",
@@ -846,11 +846,11 @@ def test_a_builder_reads_what_listing_publishes_before_pasting_its_line(api):
 
 def test_a_need_is_a_page_of_what_was_used_for_it_best_first_by_weighed_reviews(
         api, ann, bob, carl, monkeypatch):
-    """human 12-19 17:54, walking in as a person from a search for free crypto price history:
+    """A person walking in from a search for free crypto price history:
     /ask said "Verdict: none yet" of nearly every source, their reviewers unweighed. A need's page
     (/for/<need>, the need as reviews name it) shows each thing reviewed for it, best first by its
     weighed reviews (kb.expected over each key's newest), then by the plain mean of each key's
-    newest, each with its reviews of the need, dated, what happened in words (human 12-24: "rated
+    newest, each with its reviews of the need, dated, what happened in words ("rated
     1" read as 1 of 5), weighed or not, and no verdict none yet; each thing led by when its
     topic says it fits (its # Fits section, its summary where it has none: the first choice was
     Brazil's alone and nothing said so), a topic it links reached; a thing a topic names under that topic; a review for another need nowhere; then the
@@ -922,7 +922,7 @@ def test_a_need_is_a_page_of_what_was_used_for_it_best_first_by_weighed_reviews(
 
 def test_a_need_page_opens_with_the_topic_named_the_need_its_tables_and_lines_to_copy(
         api, ann, bob):
-    """human 12-20 11:58: the "best of 2026" lists put Brave and Perplexity at the top and the
+    """The "best of 2026" lists put Brave and Perplexity at the top and the
     need's page said nothing of them; 12-23 09:59: a head-to-head stood as a paragraph a source,
     cut at two lines, with no URL to copy. A topic whose name is the need's says what was compared
     and passed over: its content opens the need's page, above the reviewed rows, linked to its
@@ -955,7 +955,7 @@ def test_a_need_page_opens_with_the_topic_named_the_need_its_tables_and_lines_to
 
 
 def test_a_review_a_topic_cites_is_a_link_to_it_on_its_needs_page(api, ann, bob):
-    """human 12-23, at 390 px: a topic's page printed the review it cites as its code, one
+    """At 390 px: a topic's page printed the review it cites as its code, one
     unbreakable word (nostr:nevent1q...) that laid the page out 766 wide. A citation of a review a
     need's page quotes reads "the review", a link to that quote there, on the topic's page and on
     the need's; one of an event not kept stays as written; any other long word wraps."""
@@ -985,7 +985,7 @@ def test_a_need_is_sent_to_its_normal_form_and_one_no_review_names_is_a_page_tha
 
 
 def test_a_need_says_each_word_as_the_listings_write_it(api, ann, bob):
-    """human 12-19 23:06: /for's names read as typed by a machine, "Geolocate ip", "Read base
+    """/for's names read as typed by a machine, "Geolocate ip", "Read base
     chain". Each word of a need is said as the listings' descriptions most often write it, but
     where it opens a sentence or stands in a run of capitalized words (a name's), a tie
     lowercase: on /for, on its page and in a topic's Reviewed for. A need's page is titled in

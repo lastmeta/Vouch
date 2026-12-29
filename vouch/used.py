@@ -107,7 +107,7 @@ def rated(e):
 
 def outcome(rating):
     """A review's rating (rated's text) as what happened, for a person or an agent to read: a bare
-    "rated 1" reads as 1 of 5, the worst (human 12-24)."""
+    "rated 1" reads as 1 of 5, the worst."""
     said = float(rating)
     for least, words in ((1, "it worked"), (0.8, "it mostly worked"), (DID, "it partly worked")):
         if said >= least:

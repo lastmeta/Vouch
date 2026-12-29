@@ -217,8 +217,8 @@ def test_what_the_signers_own_list_refuses_is_never_sent(run, tmp_path, monkeypa
 def test_a_topics_author_takes_its_versions_out_and_a_name_none_shows_leaves_search_and_lists(
         run, vouch):
     """topic delete NAME: a deletion request by the topic's address (NIP-09, a and k), which
-    hides each version of the signer's, as satori's binance-spot-api written beside namaste's
-    binance-api (12-13). A name no version shows then leaves search, asks and /topics; one
+    hides each version of the signer's, as one key's binance-spot-api written beside another's
+    binance-api. A name no version shows then leaves search, asks and /topics; one
     another's version shows, shows it. A name not kept, or none of the signer's, is refused
     before anything is sent."""
     code, spot = run("--as", "ann", "topic", "write", "Binance Spot API", "--summary",

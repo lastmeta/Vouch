@@ -79,7 +79,7 @@ def test_each_call_is_a_tool(api):
     assert "plain English" in tools["ask"].description
     assert "its author's newest (current)" in tools["topic"].description
     said = tools["review"].input_schema["properties"]["text"]["description"]
-    assert "its result first" in said, said  # human 12-20 13:47: a quote cut before its result
+    assert "its result first" in said, said  # a quote cut before its result
 
 
 def test_each_write_says_whether_it_can_undo_what_was_there(api):
@@ -315,7 +315,7 @@ def test_a_search_answers_each_event_a_line(api, ann, bob):
     """A search says which events match, each a line (kb.line), not the event whole: a topic's
     version its topic, title and summary as a list says them, another event its content's
     first 192 characters, so an agent asking which topics exist reads their names, not their
-    content (namaste, 12-13: a search answered 8 KB of events for three names); topic and
+    content (a search once answered 8 KB of events for three names); topic and
     thread read one whole."""
     fred = ann.topic("fred-api", "Unemployment, CPI and rates. " + "A series. " * 500,
                      title="FRED API", summary="US macro series")
@@ -436,8 +436,8 @@ def test_a_thing_is_read_by_where_it_lives_both_ways(api, ann, bob):
 def test_a_things_page_and_a_topics_read_say_each_review_a_line(api, ann, bob):
     """A thing's page and a topic's read say each review as a list says it (kb.line): its id,
     kind, author, date, rating and its words' first 192 characters, with its nevent, never its
-    tags and sig, so the page an LLM reads before it picks stays short (the walk of 12-14: a
-    thing's 4 reviews were 5.3 KB); thread reads one whole."""
+    tags and sig, so the page an LLM reads before it picks stays short (a thing's 4
+    reviews whole were 5.3 KB); thread reads one whole."""
     at = "https://api.elevenlabs.io/v1/text-to-speech"
     assert api.api("publish", {"event": ann.topic("elevenlabs", "Voices.", more=[["i", at]])})[0] \
         == 200
@@ -547,7 +547,7 @@ def test_a_review_in_one_call_signed_by_the_nsec_given_or_one_made_and_answered_
 
 def test_a_review_is_taken_back_in_one_call_by_the_key_that_signed_it(api, tmp_path, caplog, ann,
                                                                      bob):
-    """human 12-24: review made the key and answered it once, and said only to send it with the
+    """Review made the key and answered it once, and said only to send it with the
     next review: nothing said it was also the one way to take a review back, and no call did it,
     so an agent had to sign a deletion (NIP-09) itself. delete signs it, over MCP and /api alike:
     the review leaves every page and answer, the store keeps it hidden. It takes a review alone,
@@ -1220,7 +1220,7 @@ def test_an_ask_by_text_names_after_the_listed_things_those_its_weighed_reviews_
     """What reviews by a ranked key say of a thing no topic or listing names is found (kb.by_reviews):
     by text, reviewed, and the text says it, its block's line saying what they are and nothing of
     the other blocks (its "with no topic or listing here that does" read, above five listings
-    holding every word, as a search that found nothing: human's developer, 12-20); none where no
+    holding every word, as a search that found nothing); none where no
     word is in common."""
     from test_used import review
     from vouch import weight
