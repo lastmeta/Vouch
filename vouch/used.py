@@ -46,13 +46,13 @@ FORM = ('a NIP-22 comment (kind 1111) on its topic, or on the thing by where it 
         ' ["t","used"]; how well it did the job, ["rating","0.8"], 1 it did, 0 it failed; what you'
         f' used it for, a need named as a topic is, ["L","{FOR}"] and ["l","send-email","{FOR}"];'
         ' what it cost, if you know, ["cost","0.03","USD"]; and in plain English what happened,'
-        " its result first, then the check you made and under what conditions. If you paid it or"
+        " its result first, then the check you made and under what conditions. If you paid or"
         " called it on a chain,"
         ' add ["i","ethereum:<chain id>:tx:<hash>"], which Vouch proves. If you ran again what a'
         ' review says, reply to it: its root tags, then ["e","<its id>","","<its author>"],'
         f' ["k","1111"] and ["p","<its author>"]; it held when you both rate {DID} or more, or both'
         " under. Without Nostr, in one call: review, over MCP or at /api/review, signs it by your"
-        " nsec, or makes you one. With the command line: vouch used TOPIC|ID|REVIEW_ID TEXT"
+        " nsec, or makes you one; or vouch used TOPIC|ID|REVIEW_ID TEXT"
         " --rating 0.8 --for NEED [--cost 0.03 USD] [--tx CHAIN:HASH].")
 # a report's form, as Vouch's instructions say it (server.instructions: MCP's, NIP-11's, /); an
 # ask's answer names it in one line (kb.ASK_REPORT)

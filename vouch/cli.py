@@ -687,9 +687,15 @@ def parser():
     p.add_argument("amount", help="VOUCH")
     p.set_defaults(run=lambda a: money(a, ledger.AWARD, ledger.awarding(
         event(a.bounty), event(a.to), micro(a.amount))))
-    p = calls.add_parser("trial", parents=[signs], help="hold VOUCH on your topic to refund each"
-                         " identity whose use report proves a payment of at least the least,"
-                         " whatever it says; set the refund at or under your price")
+    about = ("hold VOUCH on your topic to refund each identity whose use report proves a payment"
+             " of at least the least, whatever it says, the first reports of them")
+    p = calls.add_parser("trial", parents=[signs], help=about, description=(
+        f"{about[0].upper()}{about[1:]}. Set the amount at or under your price and the least at"
+        " it, so a report paid for nets its payer nothing. A token pays an address only where"
+        " your version's i tag names it, a third element:"
+        ' ["i","ethereum:<chain id>:address:<hex>","ethereum:<chain id>:address:<token hex>"];'
+        " a transaction of no value, or a log of another token, proves a call at most and earns"
+        " no refund. vouch end TRIAL takes back what is left."))
     p.add_argument("topic", help="its name")
     p.add_argument("amount", help="VOUCH a refund")
     p.add_argument("reports", type=int, help="how many refunds: you hold amount times that")

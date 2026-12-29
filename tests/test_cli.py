@@ -164,6 +164,18 @@ def test_the_help_tells_a_maker_how_to_list_be_found_and_hear(capsys):
         assert words in said, words
 
 
+def test_a_trials_help_says_what_it_refunds(capsys):
+    """The instructions name vouch trial in a line and send its reader here for the rest."""
+    with pytest.raises(SystemExit):
+        cli.main(["trial", "--help"])
+    said = " ".join(capsys.readouterr().out.split())
+    for words in ("each identity whose use report proves a payment of at least the least",
+                  "at or under your price", "so a report paid for nets its payer nothing",
+                  "A token pays an address only where your version's i tag names it",
+                  "vouch end TRIAL takes back"):
+        assert words in said, words
+
+
 def test_an_identity_follows_and_unfollows_hears_what_they_post_and_sees_who_follows(run):
     """follow and unfollow: the signer's follow list (NIP-02) signed again with each named added
     or taken out, dated past the one it replaces; follows: whom an identity follows and who
