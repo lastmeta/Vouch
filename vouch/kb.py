@@ -344,7 +344,8 @@ def answering(c, text):
     said = set(stems(c, text)[2])
 
     def best(b):
-        return sorted(({**t, "expected": expectation(c, said, t)} for t in b),
+        return sorted(({**t, "expected": expectation(c, said, t),
+                        **({} if fitting(c, said, t) else {"off_need": True})} for t in b),
                       key=lambda t: ranked(t)[:2], reverse=True)
     topics, listed = cut(match(c, text), found(c, text))
     topics, listed = best(topics)[:MOST], best(listed)[:FOUND]
@@ -493,7 +494,8 @@ def answer_text(topics, listed=(), reviewed=(), linked=False):
     asking for a report of one used (ASK_REPORT). Ranked as one (shown): what its weighed
     reviews rate best first, then what holds the ask's own words, whichever index holds it
     (aggregated search: Arguello et al., A Methodology for Evaluating Aggregated Search Results,
-    ECIR 2011); no topic, that said last."""
+    ECIR 2011); where no weighed review of any is of the need the ask says (off_need), that said
+    first, so words shared are not read as a thing proven; no topic, that said last."""
     paras = ["\n".join(lines) for _, _, lines in shown(topics, listed, reviewed, linked)]
     if not topics:
         paras.append("Vouch's knowledge base has no topic for this yet. Ask again in English, in"
@@ -506,25 +508,35 @@ MORE = ("topic", "topics"), ("thing listed", "things listed"), (
     "thing found by its reviews", "things found by their reviews")  # a run's line past its first
 
 
+OFF_NEED = "No review here is of your need as you worded it. "  # before the first run's line
+
+
 def shown(topics, listed=(), reviewed=(), linked=False):
     """An answer's runs (runs) as it shows them, each (its things, how many of its block go
     before it, its lines): its block's line saying them where the run is its first, else how many
     more of it, below what is above; then a line each, numbered on through its block."""
-    lines = topic_lines(topics, linked), listed_lines(listed), reviewed_lines(reviewed)
-    return [(things, before, [lines[k][0] if not before else
-                              f"{len(things)} more {MORE[k][len(things) > 1]}, below what is above"
-                              " by weighed reviews of your need, then by match:",
-                              *lines[k][1 + before:1 + before + len(things)]])
-            for k, before, things in runs(topics, listed, reviewed)]
+    named = [*topics, *listed, *reviewed]
+    off = bool(named) and all(t.get("off_need") for t in named)
+    by = "" if off else "weighed reviews of your need, then by "
+    lines = (topic_lines(topics, by, linked), listed_lines(listed, by),
+             reviewed_lines(reviewed, by))
+    out = [(things, before, [lines[k][0] if not before else
+                             f"{len(things)} more {MORE[k][len(things) > 1]}, below what is above"
+                             f" by {by}match:",
+                             *lines[k][1 + before:1 + before + len(things)]])
+           for k, before, things in runs(topics, listed, reviewed)]
+    if off:
+        out[0][2][0] = OFF_NEED + out[0][2][0]
+    return out
 
 
-def listed_lines(listed):
+def listed_lines(listed, by=""):
     """The lines of an answer saying its listed things (answer_text), none when it has none."""
     lines = []
     if listed:
         lines.append(f"{len(listed)} thing{'s' * (len(listed) > 1)} listed"
                      f" share{'s' * (len(listed) == 1)} your words, with no topic yet, best first"
-                     " by weighed reviews of your need, then by its maker named, then by match, one"
+                     f" by {by}its maker named, then by match, one"
                      " a publisher: judge by what each says of itself; ask in English. Its id reads it"
                      " (thing) and reviews it (review).")
         for n, t in enumerate(listed, 1):
@@ -546,14 +558,14 @@ def listed_lines(listed):
     return lines
 
 
-def reviewed_lines(reviewed):
+def reviewed_lines(reviewed, by):
     """The lines of an answer saying the things found by their reviews (answer_text)."""
     lines = []
     if reviewed:
         many = len(reviewed) > 1
         lines.append(f"{len(reviewed)} thing{'s' * many} found by what {('its', 'their')[many]}"
-                     " weighed reviews say, best first by weighed reviews of your need, then by"
-                     " match: judge by what their reviewers say. Its id or topic reads it (thing,"
+                     f" weighed reviews say, best first by {by}"
+                     "match: judge by what their reviewers say. Its id or topic reads it (thing,"
                      " topic) and reviews it (review).")
         for n, t in enumerate(reviewed, 1):
             on = (f"{t['title']} (topic {t['topic']})" if t["kind"] == "topic" else
@@ -573,12 +585,12 @@ def review_line(r):
     return f'{said} by a reviewer weighed {r["weight"]} of 100: "{r["content"]}"'
 
 
-def topic_lines(topics, linked=False):
+def topic_lines(topics, by, linked=False):
     """The lines of an answer saying its topics (answer_text)."""
-    lines = [f"Vouch's knowledge base has {len(topics)} topic{'s' * (len(topics) > 1)} for this,"
-             " best first by weighed reviews of your need, then by match. These share your"
-             " words: judge by their summaries, and ask again in English, in other words, if none"
-             " fits. Its topic name reads it (topic) and reviews it (review)."]
+    lines = [f"Vouch's knowledge base has {len(topics)} topic{'s' * (len(topics) > 1)} sharing"
+             f" your words, best first by {by}match: judge by their summaries, and ask again in"
+             " English, in other words, if none fits. Its topic name reads it (topic) and reviews"
+             " it (review)."]
     for n, t in enumerate(topics, 1):
         missing = (f"Not in its text: {', '.join(t['missing'])}"
                    f"{f' and {more} more' if (more := t['missed'] - len(t['missing'])) else ''}"
@@ -586,7 +598,8 @@ def topic_lines(topics, linked=False):
         head = (f"\n{n}. {t['title']}: {t['summary']}", missing, by_text(t), behind_text(t))
         lines.append("\n".join(filter(None, head))
                      + "".join(map(verdict_lines, t.get("verdicts", ())))
-                     + f"\n{used_text(t)}{trial_text(t)}\nIts topic {t['topic']}"
+                     + (f"\n{used_text(t)}" if t["used"]["reporting"] else "")
+                     + f"{trial_text(t)}\nIts topic {t['topic']}"
                      + (f"\nnostr:{t['naddr']}" if linked else ""))
     return lines
 
@@ -612,10 +625,9 @@ def behind_text(t):
 def used_text(t):
     """What a topic's use counts say as its answer says it (used.settle): how many identities
     report using it, how many of them with a payment proven, and of those how many proved use of
-    another builder's product too, or that no use is reported yet."""
+    another builder's product too. A caller says it only of one some report (a zero under a
+    review read as nobody used it)."""
     n, proven, paid, crossed = (t["used"][k] for k in ("reporting", "proven", "paid", "crossed"))
-    if not n:
-        return "No use reported yet"
     return (f"{n} {'identity reports' if n == 1 else 'identities report'} using it,"
             f" {paid} with a payment proven"
             + (f", {proven - paid} with a call alone proven" if proven > paid else "")

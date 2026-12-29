@@ -325,7 +325,10 @@ Vouch's relay answers each ask it receives:
    the same way (`kb.runs`: a k-way merge, each block's order kept), each run of one block under
    its line, so a block's tail goes below another's better head. So a thing no review of the need weighs is
    expected at 1/2, between one its reviews proved good for it and one they proved bad, and an
-   answer leads with the best proven of the things that fit, its best choice now.
+   answer leads with the best proven of the things that fit, its best choice now. Where no
+   weighed review of anything named is of the need the ask says, the answer says so first, so a
+   word shared is not read as a thing proven (`kb.OFF_NEED`). A call's price an x402 listing asks
+   is said in dollars where its asset is USDC, known by its contract (`gather.USDC`).
    The answer ends asking for a report of one used, and saying how.
 3. **Kept**: the ask, the answer, and each topic it served with its score, which the answer's
    thread shows.

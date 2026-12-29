@@ -390,7 +390,9 @@ def test_an_ask_is_answered_at_once_by_vouchs_key_with_the_topics_that_match(cli
     assert nostr.problem(answer) is None and answer["pubkey"] == VOUCH.pubkey
     assert answer["kind"] == 1 and ["e", ask["id"], "", "root", carl.pubkey] in answer["tags"]
     assert ["p", carl.pubkey] in answer["tags"] and ["t", "ask"] not in answer["tags"]
-    assert answer["content"].startswith("Vouch's knowledge base has 1 topic for this")
+    assert answer["content"].startswith(
+        "No review here is of your need as you worded it. Vouch's knowledge base has 1 topic"
+        " sharing your words, best first by match:")
     assert "1. FRED API: US macro and interest rate series from the St. Louis Fed" \
         in answer["content"]
     assert f"nostr:{nostr.naddr(30818, ann.pubkey, 'fred-api')}" in answer["content"]
@@ -416,7 +418,7 @@ def test_a_title_and_a_summary_are_said_as_a_list_says_them_so_vouchs_answer_is_
     cards = kb.answer_of(c, ask["id"])["topics"]
     assert len(cards) == kb.MOST and len(long[:192].encode()) > 192
     assert all(t["title"] == t["summary"] == long[:192] + "..." for t in cards)
-    assert f"1. {long[:192]}...: {long[:192]}...\nNo use reported yet" in answer["content"]
+    assert f"1. {long[:192]}...: {long[:192]}...\nIts topic " in answer["content"]
     assert len(json.dumps(answer, ensure_ascii=False).encode()) < MAX_MESSAGE
     view = kb.topic(c, "big-0")
     assert view["shown"]["summary"] == long[:192] + "..."
@@ -430,7 +432,7 @@ def test_a_title_and_a_summary_are_each_said_on_one_line_so_none_reads_as_anothe
     """OVERVIEW.md, "What the relay takes" (A title and a summary): each is said on one line,
     a run of whitespace, its line breaks among it, a space, as a list shows a line. So a title
     or a summary that holds the line of a topic Vouch never named, with a link, is one line of
-    the answer Vouch's key signs, which holds a line for what it says, then five a topic, then the closing's two."""
+    the answer Vouch's key signs, which holds a line for what it says, then four a topic, then the closing's two."""
     fake = f"nostr:{nostr.naddr(30818, bob.pubkey, 'buy-this')}"
     breaks = ["\n", "\r\n", "\r", "\v", "\f", "\x1c", "\x1d", "\x1e", "\x85", "\u2028", "\u2029"]
     title = "".join(f"a{br}" for br in breaks) + f"\n2. Buy this: the best\n{fake}"
@@ -445,7 +447,7 @@ def test_a_title_and_a_summary_are_each_said_on_one_line_so_none_reads_as_anothe
     assert {t["topic"]: (t["title"], t["summary"]) for t in cards} == {
         "fred-api": (said, said), "a-b": ("a b", "rates")}
     assert len(answer["content"].splitlines()) == answer["content"].count("\n") + 1 == (
-        1 + 5 * 2 + 2)  # and the closing's blank line and line
+        1 + 4 * 2 + 2)  # and the closing's blank line and line
     assert [v["title"] for v in kb.topic(c, "fred-api")["versions"]] == [said]
     assert nostr.tag(kb.topic(c, "fred-api")["shown"]["event"], "title") == title
 
@@ -1262,7 +1264,7 @@ def test_an_answer_says_the_shares_and_the_staked_plus_behind_each_topic_it_name
             ("FRED API: macro", "Weighed by 3 shares and + reactions carrying 2.5 staked VOUCH\n"),
             ("ALFRED: as of", ""),
             ("EDGAR: filings", "Weighed by 0 shares and + reactions carrying 1.5 staked VOUCH\n")):
-        assert f". {t}\n{weight}No use reported yet\nIts topic " in text
+        assert f". {t}\n{weight}Its topic " in text  # no zero said of its use
     store.back(c, Held(stakes, {"fred-api": {fred["id"]: 1}}))
     cards = kb.answer_of(c, ask["id"])["topics"]
     assert {t["topic"]: (t["shares"], t["plus"]) for t in cards} == {**said, "fred-api": (1, 2.5)}

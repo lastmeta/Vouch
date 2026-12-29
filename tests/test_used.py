@@ -511,7 +511,7 @@ def test_a_call_alone_proves_use_and_is_counted_apart_from_a_payment_and_crosses
 def test_an_answer_and_a_topics_read_count_use_and_an_answer_ends_asking_for_a_report(
         tmp_path, node, ann, bob, carl, dave):
     """Each topic's lines of an answer say how many report use, how many with a payment proven and
-    how many of those proved use of another builder's product too, or that none is reported; the
+    how many of those proved use of another builder's product too, nothing where none is; the
     answer ends asking, in one line, for a review once one is used, naming the review call; the
     whole form (the comment's tag, its fields, the i tag that names a payment, the CLI's call) is
     in what a caller reads once, Vouch's instructions (MCP's, NIP-11's, /), since an MCP caller
@@ -524,7 +524,7 @@ def test_an_answer_and_a_topics_read_count_use_and_an_answer_ends_asking_for_a_r
     with db.connect(w.relay.path) as c:
         said = kb.answer_of(c, ask["id"])
     text = said["answer"]["content"]
-    assert "\nNo use reported yet\nIts topic sec-edgar\nnostr:" in text
+    assert "\nIts topic sec-edgar\nnostr:" in text and "use reported" not in text
     assert said["topics"][0]["used"] == {"reporting": 0, "proven": 0, "paid": 0, "crossed": 0}
     assert text.endswith(kb.ASK_REPORT) and kb.ASK_REPORT.startswith("\n\n")
     asking = kb.ASK_REPORT[2:]

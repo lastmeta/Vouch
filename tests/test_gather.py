@@ -620,7 +620,7 @@ def test_the_bazaar_is_read_whole_each_resource_kept_whole_and_listed_by_its_url
         "source": gather.BAZAAR, "title": "Weather Now",
         "description": "Current weather for a city, as JSON.", "version": None,
         "status": "active", "updated": "2026-12-14T13:10:43.259Z",
-        "price": "50000 of USD Coin's smallest unit on eip155:8453", "calls": 12, "payers": 10}
+        "price": "$0.05 in USDC on Base", "calls": 12, "payers": 10}
     assert ids(c, WEATHER["resource"]) == ["https://x402.weather.example/current?units=metric"]
 
 
@@ -640,8 +640,7 @@ def test_a_resource_is_kept_again_only_when_more_than_the_bazaars_stamps_changed
     assert [json.loads(gather.unpack(r[0])) for r in c.execute(
         "select body from gathered order by seq")] == [
         WEATHER, cheaper]
-    assert listings(c)[WEATHER["resource"]]["price"] == "20000 of USD Coin's smallest unit on" \
-        " eip155:8453"
+    assert listings(c)[WEATHER["resource"]]["price"] == "$0.02 in USDC on Base"
 
 
 def test_each_answer_is_kept_packed_by_zlib(c):
@@ -676,17 +675,29 @@ def test_a_store_from_before_answers_were_packed_has_them_packed_at_its_start(tm
 
 def test_a_price_says_its_first_way_to_pay_and_how_many_others(c):
     """As the resource lists them, its builder's first; up to, where x402's upto scheme charges
-    by use; an asset without a name by its address."""
+    by use. USDC, known by its contract on its network, is said in dollars, as a builder reads it
+    ("100000 of USD Coin's smallest unit" read as 100,000 dollars); any other asset, one only
+    named so too, in its smallest unit, by its name or else its address."""
+    solana = "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp"
+    usdc = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"
     ways = [{**WEATHER["accepts"][0], "scheme": "upto", "amount": "1000"},
-            {"scheme": "exact", "amount": "1000", "network": "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp",
-             "asset": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", "payTo": "4syng"},
+            {"scheme": "exact", "amount": "1000", "network": solana, "asset": usdc, "payTo": "4syng"},
             {**WEATHER["accepts"][0], "network": "eip155:137"}]
-    assert gather.price(ways) == "up to 1000 of USD Coin's smallest unit on eip155:8453, or 2" \
-        " other ways"
-    assert gather.price(ways[1:2]) == "1000 of EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v's" \
-        " smallest unit on solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp"
-    assert gather.price([{"scheme": "exact", "maxAmountRequired": "10", "network": "base",
-                          "asset": USDC, "payTo": PAYEE}]) == f"10 of {USDC}'s smallest unit on base"
+    assert gather.price(ways) == "up to $0.001 in USDC on Base, or 2 other ways"
+    assert gather.price(ways[1:2]) == "$0.001 in USDC on Solana"
+
+    def one(amount, network, asset, name=None):
+        return gather.price([{"scheme": "exact", "maxAmountRequired": amount, "network": network,
+                              "asset": asset, "payTo": PAYEE,
+                              **({"extra": {"name": name}} if name else {})}])
+    assert one("100000", "base", USDC) == "$0.10 in USDC on Base"
+    assert one("5000000", "eip155:8453", USDC.lower()) == "$5.00 in USDC on Base"
+    assert one("1", "eip155:8453", USDC) == "$0.000001 in USDC on Base"
+    assert one("10000", "base-sepolia", "0x036CbD53842c5426634e7929541eC2318f3dCF7e") == \
+        "$0.01 in test USDC on Base Sepolia, a testnet"
+    assert one("10", "base", PAYEE, "USD Coin") == "10 of USD Coin's smallest unit on base"
+    assert one("10", "eip155:196", PAYEE) == f"10 of {PAYEE}'s smallest unit on eip155:196"
+    assert one("ten", "base", USDC, "USD Coin") == "ten of USD Coin's smallest unit on base"
     assert gather.price([]) is None and gather.price("none") is None
 
 
@@ -735,13 +746,13 @@ def test_an_ask_names_a_paid_listing_by_its_price_and_payers_one_a_host(c):
     assert {k: found[QUOTE["resource"]][k] for k in ("source", "title", "id", "price", "calls",
                                                      "payers")} == {
         "source": gather.BAZAAR, "title": None, "id": QUOTE["resource"],
-        "price": "50000 of USD Coin's smallest unit on eip155:8453", "calls": 12, "payers": 10}
+        "price": "$0.05 in USDC on Base", "calls": 12, "payers": 10}
     text = kb.answer_text([], kb.found(c, "weather for a city"))
     assert ("1 thing listed shares your words, with no topic yet, best first by weighed reviews"
             " of your need, then by its maker named, then by match, one a publisher: judge by"
             " what each says of itself; ask in English.") in text
-    assert ("\n1. Weather Now: Current weather for a city, as JSON.\nPaid by x402, a call: 50000"
-            " of USD Coin's smallest unit on eip155:8453; 10 payers made 12 calls in 30 days, by"
+    assert ("\n1. Weather Now: Current weather for a city, as JSON.\nPaid by x402, a call: $0.05"
+            " in USDC on Base; 10 payers made 12 calls in 30 days, by"
             " Coinbase's count\nNot yet reviewed: its id"
             " https://x402.weather.example/current?units=metric") in text
     assert "price" not in kb.found(c, "air conditioner prices")[0]
@@ -751,12 +762,12 @@ def test_a_paid_listing_says_one_payer_and_one_call_so_and_no_count_it_lacks():
     """Coinbase's counts said as many as they are, and of a resource whose quality lacks one,
     what it has (gather.counted's None), never "None payers"."""
     t = {"name": QUOTE["resource"], "title": None, "description": "A quote.", "reviews": 0,
-         "id": QUOTE["resource"], "price": "1 of USD Coin's smallest unit on eip155:8453"}
+         "id": QUOTE["resource"], "price": "$0.000001 in USDC on Base"}
     said = lambda **counts: "".join(kb.listed_lines([{**t, **counts}]))  # noqa: E731
-    assert "\nPaid by x402, a call: 1 of USD Coin's smallest unit on eip155:8453; 1 payer made 1" \
+    assert "\nPaid by x402, a call: $0.000001 in USDC on Base; 1 payer made 1" \
         " call in 30 days, by Coinbase's count\n" in said(payers=1, calls=1)
     assert "; 4 calls in 30 days, by Coinbase's count\n" in said(calls=4)
-    assert "\nPaid by x402, a call: 1 of USD Coin's smallest unit on eip155:8453\n" in said()
+    assert "\nPaid by x402, a call: $0.000001 in USDC on Base\n" in said()
 
 
 def test_a_store_from_before_listings_said_a_price_has_the_columns_at_its_start(tmp_path):

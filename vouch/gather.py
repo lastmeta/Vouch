@@ -57,6 +57,16 @@ V1 = {"base": 8453, "base-sepolia": 84532, "avalanche": 43114, "avalanche-fuji":
       "polygon": 137, "polygon-amoy": 80002, "sei": 1329, "sei-testnet": 1328, "iotex": 4689,
       "peaq": 3338}  # x402 v1's EVM networks by name, each its chain id (x402's
 # EvmNetworkToChainId); v2 names one as CAIP-2 does, eip155:<chain id>
+TEST = "test USDC on Base Sepolia, a testnet"
+# USDC's contract on each network (Circle's list, developers.circle.com/stablecoins), as
+# (chain id, address in lower case) or (CAIP-2 namespace, mint), each as a price says it
+USDC = {(8453, "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913"): "USDC on Base",
+        (84532, "0x036cbd53842c5426634e7929541ec2318f3dcf7e"): TEST,
+        (42161, "0xaf88d065e77c8cc2239327c5edb3a432268e5831"): "USDC on Arbitrum",
+        (137, "0x3c499c542cef5e3811e1192ce70d8cc03d5c3359"): "USDC on Polygon",
+        (10, "0x0b2c639c533813f4aa9d7837caf62653d097ff85"): "USDC on Optimism",
+        (43114, "0xb97ef9ef8734c71904d8002f8b6bc66dd9c48a6e"): "USDC on Avalanche",
+        ("solana", "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"): "USDC on Solana"}
 HEX40 = re.compile(r"0x[0-9a-fA-F]{40}")  # an EVM address, as x402 writes a payTo and an asset
 
 
@@ -360,19 +370,32 @@ def packages(c, fetch=fetch, now=None):
 
 def price(accepts):
     """What a call costs as an x402 resource's first way to pay says it (its builder's first):
-    its amount in its asset's smallest unit as x402 writes it, up to it where its scheme is upto,
-    which charges by use, its asset by its name or else its address, on its network (CAIP-2),
-    and how many other ways it takes; None for none."""
+    in dollars where its asset is USDC, known by its contract (USDC), else its amount in its
+    asset's smallest unit as x402 writes it, its asset by its name or else its address, on its
+    network (CAIP-2); up to it where its scheme is upto, which charges by use; and how many
+    other ways it takes; None for none."""
     if not (taken := ways(accepts)):
         return None
-    a, extra = taken[0], taken[0].get("extra")
-    asset = extra["name"] if isinstance(extra, dict) and isinstance(extra.get("name"), str) \
-        else a.get("asset")
+    a = taken[0]
     others = len(taken) - 1
-    return (f"{'up to ' if a.get('scheme') == 'upto' else ''}"
-            f"{a.get('amount', a.get('maxAmountRequired'))} of {asset}'s smallest unit on"
-            f" {a.get('network')}" + (f", or {others} other way{'s' * (others > 1)}" if others
-                                      else ""))
+    return (f"{'up to ' if a.get('scheme') == 'upto' else ''}{cost(a)}"
+            + (f", or {others} other way{'s' * (others > 1)}" if others else ""))
+
+
+def cost(way):
+    """One way to pay's amount as price says it. A listing names its own asset, so only the
+    contract says it is USDC: one only named "USD Coin" keeps its units."""
+    amount = way.get("amount", way.get("maxAmountRequired"))
+    network, asset, extra = way.get("network"), way.get("asset"), way.get("extra")
+    where = chain_of(network) or (network if isinstance(network, str) else "").split(":")[0]
+    known = isinstance(asset, str) and USDC.get((where, asset.lower() if isinstance(where, int)
+                                                 else asset))
+    if known and (units := nostr.whole(str(amount), 30)) is not None:
+        whole, part = divmod(units, 10 ** 6)  # USDC has 6 decimals
+        return f"${whole}.{f'{part:06d}'.rstrip('0').ljust(2, '0')} in {known}"
+    name = extra["name"] if isinstance(extra, dict) and isinstance(extra.get("name"), str) \
+        else asset
+    return f"{amount} of {name}'s smallest unit on {network}"
 
 
 def ways(accepts):

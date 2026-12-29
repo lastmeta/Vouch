@@ -472,6 +472,7 @@ def test_an_answer_leads_with_the_thing_its_weighed_reviews_of_the_need_rate_bes
     assert [t["id"] for t in reviewed] == [at for at, *_ in relays[2:] + relays[1:2]]
     assert [round(t["expected"], 3) for t in reviewed] == [0.667] * 4 + [0.367]
     text = kb.answer_text(topics, listed, reviewed)
+    assert "No review here" not in text and "weighed reviews of your need" in text
     assert text.index("relay.primal.net") < text.index("nostr.mom") < text.index(
         "nostr-sdk") < text.index("relay.snort.social")
     assert "\n\n1 more thing found by its reviews, below what is above" in text
@@ -481,6 +482,11 @@ def test_an_answer_leads_with_the_thing_its_weighed_reviews_of_the_need_rate_bes
     assert page.count('<ol class="ans"') == 3 and '<ol class="ans" start="5">' in page
     other = kb.answering(c, "nostr relay for a chat app")  # says one of the need's three words
     assert {t.get("expected") for b in other for t in b} == {0.5}
+    said = kb.answer_text(*other)  # so the answer says so first, and ranks nothing by it
+    assert said.startswith("No review here is of your need as you worded it. ")
+    assert "weighed reviews of your need" not in said
+    page = web.ask_html("https://vouch.example", "nostr relay for a chat app", other)
+    assert "No review here is of your need as you worded it." in page
 
 
 def test_a_topic_is_expected_at_the_best_of_the_things_it_names(c, ann, bob, monkeypatch):

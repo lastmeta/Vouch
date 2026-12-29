@@ -286,7 +286,8 @@ def test_a_topic_published_then_asked_for_by_text_by_event_and_read(api, ann, bo
     unsigned = api.ok("ask", text="where do I get US macro series?")
     assert unsigned["ask"] is None and unsigned["answer"] is None
     assert unsigned["topics"] == [{"topic": "fred-api", "title": "FRED API"}]  # the text says more
-    assert unsigned["text"].startswith("Vouch's knowledge base has 1 topic")
+    assert unsigned["text"].startswith(  # none reviewed for that need, said first
+        "No review here is of your need as you worded it. Vouch's knowledge base has 1 topic")
     assert "\nIts topic fred-api\n" in unsigned["text"] + "\n" and "nostr:" not in unsigned["text"]
     assert api.api("search", {"query": "where do I get US macro series?", "kinds": [1]}) \
         == (200, {"events": []})  # an unsigned ask is not kept
@@ -1258,7 +1259,8 @@ def test_an_ask_by_text_names_after_the_listed_things_those_its_weighed_reviews_
         {"kind": "thing", "id": left["id"], "review": {"id": mine["id"]}}]
     assert f"Review it by its id pkg:npm/left-pad\nIt mostly worked, by a reviewer weighed 80 of 100: " \
         f'"{said}"' in found["text"] and "reviews it (review)" in found["text"]
-    assert found["text"].startswith("1 thing found by what its weighed reviews say, best first by")
+    assert found["text"].startswith(f"{kb.OFF_NEED}1 thing found by what its weighed reviews say,"
+                                    " best first by match")
     assert api.ok("ask", text="unrelated zebra words", keep=False)["reviewed"] == []
 
 
