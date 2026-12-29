@@ -577,8 +577,10 @@ def test_a_person_asks_on_the_web_and_the_ask_keeps_nothing(api, ann):
     assert 'value="macro series api"' in r.text and '<meta name="robots" content="noindex">' in r.text
     assert "nostr:naddr" not in r.text
     assert api.ok("asked")["asks"] == []
-    none = api.http.get("/ask", params={"q": "zzyzx quux"})
-    assert none.status_code == 200 and "no topic for this yet" in none.text
+    none = api.http.get("/ask", params={"q": "zzyzx & quux"})  # nothing found: plain words
+    assert none.status_code == 200 and "Nothing for this yet. Try other words, in English." \
+        in none.text and "NIP-54" not in none.text
+    assert '<a href="mailto:hello@vouchindex.dev?subject=zzyzx%20%26%20quux">' in none.text
     assert api.http.get("/ask", params={"q": "a " * 1100 + " ".join(map(str, range(1100)))}
                         ).status_code == 400
     assert "Disallow: /ask" in api.http.get("/robots.txt").text

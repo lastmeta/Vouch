@@ -211,13 +211,22 @@ def ask_html(base, q, found):
              + ">" + "".join(answered(base, t, text) for t, text in zip(things, lines[1:]))
              + "</ol>"
              for things, before, lines in runs]
-    parts = [honest(base), *parts] if parts else [f"<p>{esc(kb.answer_text([]))}</p>"]
+    said = (f"<p>What Vouch answers an agent that asks this, by MCP at {esc(base)}/mcp.</p>"
+            + honest(base) + "".join(parts)) if parts else nothing(q)
     told = (f"<p>Made one of these? Your agent can give it its own page: tell it</p>{listing(base)}"
             if found[1] else "")
-    body = (f"<h1>{esc(short(q, 200))}</h1><p>What Vouch answers an agent that asks this, by MCP"
-            f" at {esc(base)}/mcp.</p>{''.join(parts)}{told}")
+    body = f"<h1>{esc(short(q, 200))}</h1>{said}{told}"
     return page(base, "/ask", short(q, 100), ask_said([t for run in runs for t in run[0]]), body,
                 q, "noindex")
+
+
+def nothing(q):
+    """What a person reads who asked q and found nothing: plain words, and where to say what they
+    were after, the mail's subject their words. The agent's own text (kb.answer_text), build it and
+    write the topic, is no words of theirs: they came to find a thing."""
+    return ("<p>Nothing for this yet. Try other words, in English.</p><p>Still missing? Tell us what"
+            f' you were after: <a href="mailto:{CONTACT}?subject={quote(short(q, 100))}">{CONTACT}'
+            "</a></p>")
 
 
 def card_name(said):
