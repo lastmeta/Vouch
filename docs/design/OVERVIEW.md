@@ -568,7 +568,7 @@ bounds (`limitation`) and a refusal says why by NIP-01's prefix.
 | A page | 500 events (a search's `limit`, 20 unless it says), read till 1 MiB and the one that passes it | `store.MAX_LIMIT`, `relay.UNSENT` | the next once it is sent; a call's `next` | NIP-11's `max_limit` |
 | An answer's body | 64 KB handed on at a time, the next once it is taken | `server.PIECE` | | asyncio's high-water mark |
 | A money event | 4 KB as its id hashes it | `ledger.MAX_EVENT` | `invalid:` | NIP-01's serialization |
-| A stream at `/mcp` | none: Vouch sends nothing but answers | | `GET`, HTTP 405; `subscriptions/listen`, 404 | MCP's server that offers none |
+| A stream at `/mcp` | none: Vouch sends nothing but answers | | `GET`, HTTP 405 (a browser's, 302 to the home's connect lines); `subscriptions/listen`, 404 | MCP's server that offers none |
 | A free key | its `+` weighs nothing, its version takes no topic from the one shown, and its review costs a verdict's reader a seek of who wrote it, never its words | | | Wikipedia's pending changes |
 | A free ask kept | text 2,048 characters, a row an address's event, kept while the relay's growth bucket holds more than its reserve; the same text the same day a count | `asked.TEXT`, `relay.WRITES`, `relay.RESERVE` | answered, not kept | |
 | A call counted | its client's name 200 characters, its method's or tool's 64, 1,000 rows a day in each run of the relay (counted in memory), written a minute apart, a row new to the store kept while the relay's growth bucket holds more than its reserve; the same row the same day a count | `counted.LONG`, `counted.SHORT`, `relay.TALLIED`, `relay.TALLY`, `relay.RESERVE` | answered, not counted | |

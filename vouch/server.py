@@ -613,8 +613,7 @@ def app(path, secret, reader=None, check=None, rpcs=None):
             return JSONResponse(info(relay), media_type="application/nostr+json", headers={
                 "access-control-allow-origin": "*", "access-control-allow-headers": "*",
                 "access-control-allow-methods": "GET", "vary": "Accept"})
-        # a browser or a card's fetcher: a person's page, the text at /llms.txt
-        if "text/html" in accept or PREVIEWS.search(request.headers.get("user-agent", "")):
+        if person(request):  # their page; the text at /llms.txt
             figures, base = await relay.read(web.read_figures), base_of(request)
             if not cost:  # read once: its tools never change while it runs
                 cost.update(web.context_cost(await mcp.list_tools(), mcp.instructions))
@@ -622,6 +621,11 @@ def app(path, secret, reader=None, check=None, rpcs=None):
                             headers=web.headers() | {"vary": "Accept, User-Agent"},
                             media_type="text/html")
         return agent_text(request)
+
+    def person(request):
+        """Whether a browser or a card's fetcher asks: each is shown a person's page."""
+        return ("text/html" in request.headers.get("accept", "")
+                or PREVIEWS.search(request.headers.get("user-agent", "")))
 
     def agent_text(request):
         return PlainTextResponse(door(base_of(request), relay.chain, served_calls),
@@ -741,7 +745,11 @@ def app(path, secret, reader=None, check=None, rpcs=None):
     async def no_stream(request):
         """GET /mcp, where a client may open a stream for what a server sends unasked: Vouch's,
         stateless, sends nothing but answers, so it offers none, as MCP has such a server say,
-        where the SDK held one open, empty, as long as its client liked."""
+        where the SDK held one open, empty, as long as its client liked. A person who opens the
+        address, from a bio or a listing, is sent to the lines that connect it."""
+        if person(request):
+            return Response(status_code=302, headers={"location": f"{base_of(request)}/#agents",
+                                                      "vary": "Accept, User-Agent"})
         return JSONResponse({"jsonrpc": "2.0", "id": None, "error": {
             "code": -32600, "message": "Method Not Allowed: no stream is offered here, POST a"
                                        " call"}}, 405, {"allow": "POST"})

@@ -1185,6 +1185,17 @@ def test_mcp_offers_no_stream_at_get(vouch):
             assert json.loads(r.read())["error"]["message"].startswith("Method Not Allowed")
 
 
+def test_mcp_sends_a_person_to_the_connect_lines(vouch):
+    """A person opening the MCP address, as from a bio, met a JSON error that read as a broken
+    site: a browser or a card's fetcher is sent to the home's connect lines."""
+    with httpx2.Client(base_url=vouch.url) as http:
+        for headers in ({"accept": "text/html,application/xhtml+xml,*/*;q=0.8"},
+                        {"user-agent": "Mozilla/5.0 (compatible; Cardyb/1.1)"}):
+            r = http.get("/mcp", headers=headers)
+            assert (r.status_code, r.headers["location"]) == (302, f"{vouch.url}/#agents")
+        assert 'id="agents"' in http.get("/", headers={"accept": "text/html"}).text
+
+
 def test_mcp_offers_no_stream_at_listen(vouch):
     """MCP's 2026-07-28 has a client POST subscriptions/listen for the stream GET gave before,
     and the SDK serves it unless told not to: held open, a ping each 15 s, as long as its client
@@ -1258,6 +1269,7 @@ def test_the_landing_page_links_its_glama_connector_listing(api):
     name = api.http.get("/mcp/server-card").json()["name"]
     r = api.http.get("/", headers={"accept": "text/html"})
     assert f'href="https://glama.ai/mcp/connectors/{name}"' in r.text
+    assert 'href="https://bsky.app/profile/vouchindex.dev"' in r.text  # and its account
 
 
 def test_a_link_card_fetcher_at_the_root_reads_the_page(api):

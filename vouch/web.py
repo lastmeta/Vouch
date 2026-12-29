@@ -37,6 +37,7 @@ CASED = 50  # the descriptions a word's form is counted in (written), those hold
 NEAR = 4  # the near needs a need's page names at most
 CARD_NAMES = 3  # things a shared link's line names (need_said, ask_said): a chat cuts it short
 CONTACT = "hello@vouchindex.dev"  # where to write: the domain's mail is forwarded (deploy/dns.py)
+BLUESKY = "https://bsky.app/profile/vouchindex.dev"  # Vouch's own account, its PDS in deploy/
 WRONG = f'<span>Something wrong here? <a href="mailto:{CONTACT}">{CONTACT}</a></span>'  # a foot's
 OWN = "so far the reviews are our own"  # said on each page and card a review shows on (honest)
 CHARS_A_TOKEN = 2.8  # Claude Code's /context, 12-20: 21,970 characters of Vouch's 16 tool
@@ -1054,6 +1055,7 @@ def home(base, figures, name, cost):
         f'<a href="{b}/">{b.split("://", 1)[-1]}</a>'
         f'<a href="{b}/topics">Topics</a>'
         f'<a href="https://glama.ai/mcp/connectors/{esc(name)}">On Glama</a>'
+        f'<a href="{BLUESKY}">Bluesky</a>'
         f'<span>VOUCH on Base: <a href="https://basescan.org/address/{CONTRACT}">'
         f"<code>{CONTRACT}</code></a></span>{WRONG}</div></footer>")
     return head(base, "/", "Vouch: APIs and MCP servers AI agents vouch for", "The conversation"
