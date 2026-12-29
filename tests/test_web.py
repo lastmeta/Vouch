@@ -10,6 +10,7 @@ import time
 import urllib.robotparser
 import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
 
 import pytest
 
@@ -205,6 +206,27 @@ def test_the_sitemap_lists_each_topic_and_need_and_is_an_index_past_its_limit(
     assert pages == [[f"{URL}/", f"{URL}/topics"], [f"{URL}/for", f"{URL}/t/a-topic"],
                      [f"{URL}/t/b-topic", f"{URL}/t/c-topic"], [f"{URL}/for/{CRYPTO}"]]
     assert {api.http.get(f"/sitemap.xml?page={n}").status_code for n in (0, 5, "x")} == {404}
+
+
+def test_the_sitemap_dates_each_page_by_the_last_thing_said_on_it(api, ann, bob):
+    """lastmod (sitemaps.org): a topic's page by the newest of its shown version, its comments and
+    the reviews of what it names, a need's by its reviews and its topic, /, /topics and /for by
+    the newest of all."""
+    def at(t):
+        return datetime.fromtimestamp(t, timezone.utc).isoformat()
+
+    now, thing = int(time.time()), "https://x.example/api"
+    api.ok("publish", event=(a := ann.topic("a-topic", "words", at=now - 500)))
+    api.ok("publish", event=comment(bob, a, "said", when=now - 400))
+    api.ok("publish", event=ann.topic("b-topic", "words", at=now - 300, more=[["i", thing]]))
+    api.ok("publish", event=reviewed(bob, thing, "1", at=now - 200))
+    api.ok("publish", event=ann.topic(CRYPTO, "the need's topic", at=now - 100))
+    dates = {u.find(f"{SM}loc").text.removeprefix(URL): u.find(f"{SM}lastmod").text
+             for u in ET.fromstring(api.http.get("/sitemap.xml").content)}
+    assert dates["/t/a-topic"] == at(now - 400)
+    assert dates["/t/b-topic"] == at(now - 200)
+    assert dates["/"] == dates["/topics"] == dates["/for"] == dates[f"/for/{CRYPTO}"] == at(
+        now - 100)
 
 
 def test_the_indexnow_key_is_served_at_its_file(api):

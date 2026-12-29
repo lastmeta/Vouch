@@ -679,12 +679,26 @@ CONTRACT = "0xc01477e251736755b17d5f3a3dd3c4a544ad7978"  # VOUCH on Base
 
 
 def read_paths(c, number):
-    """(the paths the sitemap number (from 1) holds, how many sitemaps there are): /, /topics
-    and /for, then each topic, then each need (reviews_for), SITEMAP URLs to a sitemap; None for one
-    there is not."""
-    paths = ["/", "/topics", "/for", *(topic_path(d) for (d,) in c.execute(
-        "select d from topics where shown is not null order by d")),
-        *map(need_path, sorted({need for need, _, _ in reviews_for(c)}))]
+    """(the paths the sitemap number (from 1) holds, each with when its page last changed, how
+    many sitemaps there are): /, /topics and /for, then each topic, then each need (reviews_for),
+    SITEMAP URLs to a sitemap; None for one there is not. A topic's page changes with its shown
+    version, its comments and the reviews of what it names, a need's with its reviews and its
+    topic, the three that list them with any of those; a verdict weighed again is no change, as a
+    crawler reads lastmod for the last significant one."""
+    topics = dict(c.execute(
+        "select t.d, max(s.created_at, ifnull((select max(created_at) from events where topic ="
+        " t.d and hidden_by is null), 0)) from topics t join events s on s.id = t.shown order by"
+        " t.d"))
+    needs = {}
+    for need, e, on in reviews_for(c):
+        needs[need] = max(needs.get(need, 0), e["created_at"])
+        for d in [r["d"] for r in kb.naming(c, on)] if ":" in on else [on]:
+            if d in topics:
+                topics[d] = max(topics[d], e["created_at"])
+    newest = max([*topics.values(), *needs.values()], default=0)
+    paths = [*((p, newest) for p in ("/", "/topics", "/for")),
+             *((topic_path(d), at) for d, at in topics.items()),
+             *((need_path(n), max(at, topics.get(n, 0))) for n, at in sorted(needs.items()))]
     pages = max(1, -(-len(paths) // SITEMAP))
     if not 1 <= number <= pages:
         return None
@@ -701,7 +715,9 @@ def sitemap(base, number, paths, pages):
             f"<sitemap><loc>{xml(base)}/sitemap.xml?page={n}</loc></sitemap>\n"
             for n in range(1, pages + 1)) + "</sitemapindex>\n")
     return f"{head}<urlset{ns}>\n" + "".join(
-        f"<url><loc>{xml(base + p)}</loc></url>\n" for p in paths) + "</urlset>\n"
+        f"<url><loc>{xml(base + p)}</loc>" + (
+            f"<lastmod>{datetime.fromtimestamp(at, timezone.utc).isoformat()}</lastmod>" if at
+            else "") + "</url>\n" for p, at in paths) + "</urlset>\n"
 
 
 def robots(base):

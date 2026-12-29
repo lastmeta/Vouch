@@ -433,8 +433,11 @@ far; an `/ask` with what the answer names first, each with its verdict's rank; a
   words with no review (`kb.found`), and a link to connect an agent. `/for`: each need, A to Z,
   how many reviews of how many things. The header links it as Needs.
 - `/sitemap.xml` as sitemaps.org says: `/`, `/topics`, `/for`, each topic's URL, each need's; more
-  than 50,000, an index of sitemaps, each `/sitemap.xml?page=<n>`. No `lastmod`: nothing the
-  store keeps says when a page last changed.
+  than 50,000, an index of sitemaps, each `/sitemap.xml?page=<n>`. Each URL's `lastmod` is the date
+  of the last thing said on its page, so a crawler reads again what changed (Bing and Google read
+  it for that): a topic's shown version, its comments and the reviews of what it names; a need's
+  reviews and its topic; for `/`, `/topics` and `/for` the newest of all. A verdict weighed again
+  is no change (`web.read_paths`).
 - `/ask?q=<words>`: what `ask` answers an agent for those words, for a person deciding whether
   to connect one, and for an agent that can only fetch, which the door (`/`, as
   an agent reads it) sends there: its runs in the answer's order, each topic a link to its page.
