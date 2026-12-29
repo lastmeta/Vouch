@@ -155,6 +155,9 @@ IPv6, Docker's proxy hands Caddy a caller over IPv6 from its own address (Docker
 filtering and firewalls"), so every such caller would share one address's bounds (OVERVIEW.md,
 "What the relay takes").
 
+Bing Webmaster Tools proves the site by a CNAME to `verify.bing.com.` (the site in the agents'
+Microsoft account there, its `/sitemap.xml` submitted), Google Search Console by a TXT on `@`.
+
 The apex's TXT `v=MCPv1; k=ed25519; p=<its public key>` proves the domain ours to the MCP registry,
 which lists Vouch as `dev.vouchindex/vouch` (https://registry.modelcontextprotocol.io/v0/servers?search=dev.vouchindex);
 the private half is `VOUCH_MCP_REGISTRY_KEY` in the key file. A changed card is published as
