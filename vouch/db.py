@@ -225,7 +225,8 @@ create table if not exists visits (     -- each page a GET answered 200 (counted
     path text not null,                 -- and where they left is read for any week by any rule;
     referrer text,                      -- never an address. at: its unix second; path: with its
     agent text,                         -- query; referrer and agent the headers, each cut
-    ours integer not null               -- (counted's); 1 from our own address (OUR_ADDRESSES)
+    ours integer not null,              -- (counted's); 1 from our own address (OUR_ADDRESSES)
+    fetch_mode text                     -- its Sec-Fetch-Mode, navigate as a browser opens a page
 );
 create table if not exists deposits (   -- each Deposited log of Vouch.sol read: VOUCH in
     contract text not null,             -- its address, lowercase
@@ -412,7 +413,8 @@ ADDED = (("used", "asset text"), ("used", "amount text not null default '0'"),
          ("proved", "asset text"), ("proved", "amount text not null default '0'"),
          ("reporters", "paid integer not null default 0"),
          ("uses", "paid integer not null default 0"), ("listings", "price text"),
-         ("listings", "calls integer"), ("listings", "payers integer"), ("listed", "version text"))
+         ("listings", "calls integer"), ("listings", "payers integer"), ("listed", "version text"),
+         ("visits", "fetch_mode text"))
 
 
 def init(path: Path):

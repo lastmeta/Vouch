@@ -785,7 +785,7 @@ class Counted:
         if scope["type"] not in ("http", "websocket"):
             return await self.app(scope, receive, send)
         headers = {k: v.decode("latin-1") for k, v in scope["headers"]
-                   if k in (b"user-agent", b"referer")}
+                   if k in (b"user-agent", b"referer", b"sec-fetch-mode")}
         agent, came = headers.get(b"user-agent", ""), headers.get(b"referer", "")
         ours = bool(scope.get("client")) and address(scope["client"][0]) in self.relay.ours
         if scope["type"] == "websocket":
@@ -816,7 +816,8 @@ class Counted:
                                        agent, came, ours))
         self.relay.visit(counted.visit(scope["method"], scope["path"],
                                        scope.get("query_string", b"").decode("latin-1"), status,
-                                       kind, agent, came, ours))
+                                       kind, agent, came, ours,
+                                       headers.get(b"sec-fetch-mode", "")))
 
 
 PIECE = 64 * 1024  # bytes of an answer's body handed to uvicorn at once, whose send waits while

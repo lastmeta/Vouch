@@ -60,14 +60,15 @@ def calls(method, path, status, body, agent, came, ours=False):
     return [(f"{method} {path[:SHORT]}", agent, came)]
 
 
-def visit(method, path, query, status, kind, agent, came, ours):
+def visit(method, path, query, status, kind, agent, came, ours, mode):
     """A page opened (a GET answered 200 with HTML) as a visit keeps it (path, referrer, agent,
-    ours), each cut, a header not sent None; None for any other call. kind: its answer's
-    Content-Type; ours: whether it came from our own address."""
+    ours, fetch_mode), each cut, a header not sent None; None for any other call. kind: its
+    answer's Content-Type; ours: whether it came from our own address; mode: its Sec-Fetch-Mode
+    (W3C Fetch Metadata)."""
     if method != "GET" or status != 200 or not kind.startswith("text/html"):
         return None
     return ((path + f"?{query}" * bool(query))[:PATH], came[:CAME] or None, agent[:LONG] or None,
-            int(ours))
+            int(ours), mode[:SHORT] or None)
 
 
 def keep(c, tally, seen, room):
@@ -79,4 +80,4 @@ def keep(c, tally, seen, room):
                          " and came = ?", (n, day, what, agent, came)).rowcount and room:
             c.execute("insert into called values (?, ?, ?, ?, ?)", (day, what, agent, came, n))
     if room:
-        c.executemany("insert into visits values (?, ?, ?, ?, ?)", seen)
+        c.executemany("insert into visits values (?, ?, ?, ?, ?, ?)", seen)
