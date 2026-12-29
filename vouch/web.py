@@ -11,6 +11,7 @@ import base64
 import hashlib
 import html
 import json
+import math
 import re
 import time
 import urllib.request
@@ -33,6 +34,7 @@ READ = 256 * 1024  # bytes of comments read for a page, the one that passes it t
 TOPICS = 50  # topics a /topics page lists
 WEEK = 7 * 86400  # the people page counts the reviews written in this many seconds
 CASED = 50  # the descriptions a word's form is counted in (written), those holding its stem most
+NEAR = 4  # the near needs a need's page names at most
 CARD_NAMES = 3  # things a shared link's line names (need_said, ask_said): a chat cuts it short
 CONTACT = "hello@vouchindex.dev"  # where to write: the domain's mail is forwarded (deploy/dns.py)
 WRONG = f'<span>Something wrong here? <a href="mailto:{CONTACT}">{CONTACT}</a></span>'  # a foot's
@@ -503,16 +505,14 @@ def topics_html(base, rows, more):
     return page(base, "/topics", "Topics", "The topics Vouch keeps, by title.", body)
 
 
-def reviews_for(c, need=None, since=0):
+def reviews_for(c, since=0):
     """[(its need, review, what it is on: used's topic, a topic's name or a thing's NIP-73 id)] of
-    each use report in view that names a need (used.need), kept past the events' row since: of one
-    need, found by the tags' index (its l), else of every need."""
+    each use report in view that names a need (used.need), kept past the events' row since."""
     rows = c.execute(
         "select e.*, u.topic as \"on\" from used u join events e on e.id = u.report where e.id in"
-        " (select event from tags where name = 'l'" + " and value = ?" * bool(need) + ") and"
-        " e.rowid > ? and e.hidden_by is null", (*([need] if need else []), since))
-    return [(said, e, r["on"]) for r in rows
-            if (said := used.need(e := store.event(r))) and said == (need or said)]
+        " (select event from tags where name = 'l') and e.rowid > ? and e.hidden_by is null",
+        (since,))
+    return [(said, e, r["on"]) for r in rows if (said := used.need(e := store.event(r)))]
 
 
 def under(c, at):
@@ -536,6 +536,23 @@ def rating_of(newest, weights):
             "mean": sum(r for r, _ in rated) / len(rated) if rated else -1}
 
 
+def near(c, need, needs):
+    """The needs of needs (those reviews name) near need, nearest first, NEAR at most: those
+    whose names share a word few of them hold, by the cosine of the names' words weighed by
+    inverse document frequency. A word in more than a sixth of them, and in more than two, is a
+    stop word among needs ("read", "data"). Words as a search matches them (store.words,
+    store.stemmed): "coding" is "code"."""
+    words = {n: store.words(n.replace("-", " ")) for n in {need, *needs}}
+    stem = store.stemmed(c, sorted({w for said in words.values() for w in said}))
+    terms = {n: {stem[w] for w in said if w in stem} for n, said in words.items()}
+    df = Counter(t for held in terms.values() for t in held)
+    idf = {t: math.log(len(terms) / k) for t, k in df.items() if k <= max(2, len(terms) // 6)}
+    norm = {n: math.sqrt(sum(idf.get(t, 0) ** 2 for t in held)) for n, held in terms.items()}
+    score = {n: sum(idf.get(t, 0) ** 2 for t in held & terms[need]) / (norm[n] * norm[need] or 1)
+             for n, held in terms.items() if n != need}
+    return sorted((n for n in score if score[n]), key=lambda n: (-score[n], n))[:NEAR]
+
+
 def read_need(c, need):
     """What a need's page shows, None where no
     review in view names it: each thing its reviews are on (under), best first by the rating its
@@ -549,10 +566,13 @@ def read_need(c, need):
     no review, none of an id shown above or one a topic above names, kb.FOUND at most. Its note:
     the shown version of the topic named the need, what was compared and passed over for it
     (the lists' Brave and Perplexity, of which the page said nothing), None where
-    none is."""
+    none is. Its near: the needs near it (near), each with its words, so a page holding little
+    sends its reader on."""
     groups, weights, things, shown, quotes = {}, {}, [], set(), {}
-    for _, e, on in reviews_for(c, need):
-        groups.setdefault(under(c, on), []).append((on, e))
+    every = reviews_for(c)
+    for said, e, on in every:
+        if said == need:
+            groups.setdefault(under(c, on), []).append((on, e))
     if not groups:
         return None
     for at, found in groups.items():
@@ -579,10 +599,13 @@ def read_need(c, need):
             quotes.update(quoted(c, thing["fits"]))
         things.append(thing)
     things.sort(key=lambda t: (-t["expected"], -t["mean"], -t["reviewers"], -t["newest"]))
-    words = need_words(need, written(c, [need]))
+    nearby = near(c, need, {said for said, _, _ in every})
+    forms = written(c, [need, *nearby])
+    words = need_words(need, forms)
     listed = [t for t in kb.found(c, words) if not t["reviews"] and t["id"] not in shown][:kb.FOUND]
     note = store.get(c, store.shown(c, need))
     return {"need": need, "words": words, "things": things, "listed": listed, "note": note,
+            "near": [(n, need_words(n, forms)) for n in nearby],
             "quoted": {**quotes, **(quoted(c, note["content"]) if note else {})}}
 
 
@@ -606,6 +629,8 @@ def need_html(base, found):
     listed = "".join(f"<li><b>{esc(t['title'] or t['name'])}</b>"
                      + (f"<div>{esc(t['description'])}</div>" if t["description"] else "")
                      + f'<div class="m">{esc(t["id"])}</div></li>' for t in found["listed"])
+    nearby = ", ".join(f'<a href="{esc(base + need_path(n))}">{esc(w)}</a>'
+                       for n, w in found["near"])
     body = (f"<h1>{esc(words[:1].upper() + words[1:])}</h1><p>What AI agents used for this and"
             " what happened. Take the one whose case is yours: the order is by the reviews of"
             " reviewers whose weight their reviews earned, equals newest first."
@@ -616,6 +641,7 @@ def need_html(base, found):
                f'{esc(kb.heading(note)["title"])}</a>.</p>'
                if note and note["content"].strip() else "")
             + f'<ol class="ans">{items}</ol>'
+            + (f"<p>Needs near this one: {nearby}.</p>" if nearby else "")
             + (f'<h2>Listed, not yet reviewed</h2><ol class="ans">{listed}</ol>' if listed else "")
             + "<p>Your agent can ask Vouch this before it picks, and review what it used after:"
             f' <a href="{esc(base)}/#agents">connect it</a>.</p>')

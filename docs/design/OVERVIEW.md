@@ -431,8 +431,10 @@ far; an `/ask` with what the answer names first, each with its verdict's rank; a
   review, a topic's rating and mean being its best thing's; each led by when it fits (its topic's `# Fits` section, its summary where it has none),
   then its reviews of the need, newest first, each dated, with what happened in words
   (`used.outcome`, as an answer says a rating) and its reviewer's weight or "not yet weighed",
-  folded as an answer's. Then the things listed that fit the need's
-  words with no review (`kb.found`), and a link to connect an agent. `/for`: each need, A to Z,
+  folded as an answer's. Then the needs near it (`web.near`: whose names share a word few needs
+  hold, never "read" or "data"), so a page holding little sends its reader on; then the things
+  listed that fit the need's words with no review (`kb.found`), and a link to connect an agent.
+  `/for`: each need, A to Z,
   how many reviews of how many things. The header links it as Needs.
 - `/sitemap.xml` as sitemaps.org says: `/`, `/topics`, `/for`, each topic's URL, each need's; more
   than 50,000, an index of sitemaps, each `/sitemap.xml?page=<n>`. Each URL's `lastmod` is the date

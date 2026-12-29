@@ -1065,6 +1065,26 @@ def test_a_need_says_each_word_as_the_listings_write_it(api, ann, bob):
     assert ">geolocate IP</a>: 1 review" in api.http.get("/t/ip-api").text
 
 
+def test_a_need_page_names_the_needs_near_it_by_the_words_few_needs_hold(api, ann, bob):
+    """/for/run-coding-agent holds one tool and named nothing of /for/run-code-in-a-sandbox, the
+    page one evaluating machines for coding agents wants. A need's page names the needs whose
+    names share a word few needs hold ("coding" is "code"), nearest first; a word many hold
+    ("run", "read", "data") makes none near."""
+    api.ok("publish", event=(shown := ann.topic("binance-api", "words")))
+    for need in ("run-coding-agent", "run-code-in-a-sandbox", "run-headless-agent",
+                 "run-gpu-job", "read-climate-data", "read-water-data", "read-energy-data",
+                 "send-email"):
+        api.ok("publish", event=reviewed(bob, shown, "1", need))
+    near = lambda need: re.findall(r"Needs near this one: (.*?)</p>",
+                                   api.http.get(f"/for/{need}").text)
+    link = lambda need: f'<a href="{URL}/for/{need}">{web.need_words(need)}</a>'
+    assert near("run-coding-agent") == [
+        f'{link("run-code-in-a-sandbox")}, {link("run-headless-agent")}.']
+    assert near("run-headless-agent") == [f'{link("run-coding-agent")}.']
+    for need in ("run-gpu-job", "read-climate-data", "send-email"):
+        assert near(need) == [], need
+
+
 def test_for_lists_each_need_a_to_z_its_reviews_and_things(api, ann, bob, carl):
     """/for: each need a review names, its words a link to its page, how many reviews of how
     many things; the header links it as Needs."""
