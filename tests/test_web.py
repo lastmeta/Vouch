@@ -491,7 +491,7 @@ def test_each_page_names_vouchs_logo_as_its_icon_and_the_site_serves_it(api, ann
     api.ok("publish", event=ann.topic("fred-api", "US macro series.", title="FRED API"))
     for at in ("/t/fred-api", "/topics", "/"):
         r = api.http.get(at, headers={"accept": "text/html"})
-        assert all(f'href="{i}"' in r.text for i in web.ICON_FILES), at
+        assert all(f'{i}"' in r.text for i in web.ICON_FILES), at
         assert "img-src 'self'" in r.headers["content-security-policy"], at
 
 
@@ -507,9 +507,11 @@ def test_each_page_gives_a_shared_links_card_its_title_and_line(api, ann):
             r"<title>(.*?)</title>", r'<meta name="description" content="([^"]*)">',
             r'<link rel="canonical" href="([^"]*)">')]
         assert og == dict(zip(("title", "description", "url"), said), type="website",
-                          site_name="Vouch", image=f"{URL}/apple-touch-icon.png"), at
-    png = api.http.get("/apple-touch-icon.png").content  # no smaller than a card takes: 200 px
-    assert [int.from_bytes(png[at:at + 4], "big") for at in (16, 20)] == [512, 512]
+                          site_name="Vouch", image=f"{URL}/card.png"), at
+    r = api.http.get("/card.png")  # a card's box is wide: a square picture is cut to it
+    assert (r.status_code, r.headers["content-type"]) == (200, "image/png")
+    assert [int.from_bytes(r.content[at:at + 4], "big") for at in (16, 20)] == [1200, 630]
+    assert len(r.content) <= 1_000_000  # the most Bluesky takes
 
 
 def test_a_needs_page_rates_a_topic_by_the_best_of_the_things_it_names(api, ann, carl,
@@ -528,6 +530,8 @@ def test_a_needs_page_rates_a_topic_by_the_best_of_the_things_it_names(api, ann,
     text = api.http.get("/for/read-option-chains").text
     items = text[text.index('<ol class="ans">'):]
     assert items.index(">Option chains</a>") < items.index(alone)
+    assert re.findall(r'<div class="v">([^<]*)</div>', items) == [
+        "Rated 70 of 100 by weighed reviews", "Rated 60 of 100 by weighed reviews"]
     assert ('<meta property="og:description" content="Option chains 70, https://alone.example/ 60'
             " of 100 in AI agents&#x27; reviews to") in text
 
@@ -562,6 +566,7 @@ def test_a_shared_needs_or_asks_card_says_what_was_found(api, ann, bob, carl, mo
     assert line("/for/read-macro-data") == (  # no weighed review: what the page lists
         "The APIs and services AI agents used to read macro data and what happened, best first by"
         " their reviews.")
+    assert 'class="v"' not in api.http.get("/for/read-macro-data").text  # unrated: no score
 
     said = {"rank": 90, "comment_cnt": 1, "rests_on": []}
     topic = {"topic": "resend", "title": "Resend: mail", "summary": "Mail", "missing": [],

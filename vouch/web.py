@@ -74,11 +74,12 @@ def headers():
 
 
 # Vouch's logo as the site's icon: the SVG whole, the classic favicon.ico (16, 32, 48) and iOS's 180 px home
-# screen icon square, iOS rounding its corners, 512 px as a shared link's card shows it too (a card
-# takes none under 200), each rendered from it; each page links all three.
+# screen icon square, iOS rounding its corners, each rendered from it, each page linking all three;
+# card.png, 1200 x 630, is a shared link's card's picture (head): the mark, the name and a line,
+# as wide as a card's box, which cuts a square picture top and bottom.
 ICON_FILES = {f"/{name}": ((Path(__file__).parent / "icons" / name).read_bytes(), media)
               for name, media in (("icon.svg", "image/svg+xml"), ("favicon.ico", "image/x-icon"),
-                                  ("apple-touch-icon.png", "image/png"))}
+                                  ("apple-touch-icon.png", "image/png"), ("card.png", "image/png"))}
 ICON_LINKS = ('<link rel="icon" href="/favicon.ico" sizes="32x32">'
          '<link rel="icon" href="/icon.svg" type="image/svg+xml">'
          '<link rel="apple-touch-icon" href="/apple-touch-icon.png">')
@@ -159,7 +160,7 @@ def head(base, path, title, summary, robots=""):
     url = base + path
     og = "".join(f'<meta property="og:{k}" content="{esc(v)}">' for k, v in (
         ("type", "website"), ("url", url), ("title", title), ("description", summary),
-        ("site_name", "Vouch"), ("image", base + "/apple-touch-icon.png")))
+        ("site_name", "Vouch"), ("image", base + "/card.png")))
     return ('<!DOCTYPE html>\n<html lang="en"><head><meta charset="utf-8">'
             '<meta name="viewport" content="width=device-width, initial-scale=1">'
             f'<title>{esc(title)}</title><meta name="description" content="{esc(summary)}">'
@@ -613,7 +614,9 @@ def read_need(c, need):
 def need_html(base, found):
     """A need's page (read_need's answer) as HTML at base: its note, linked to its topic (what
     was compared is what a reader came for), then each thing reviewed for it, a
-    topic's title linked to its page, led by when it fits, its summary where its topic says none
+    topic's title linked to its page, its rating of the need where it has one (what its card
+    says and what a reader tapped for: each review's "weighed 18 of 100" read as the score), led
+    by when it fits, its summary where its topic says none
     (the first was one country's and nothing said so), its reviews folded as an
     answer's (answered), then the listed; titled in the words a person searches by ("free crypto price API"; "best
     web search API for AI agents 2026"), the year the day's, as the lists it is found beside are."""
@@ -621,6 +624,8 @@ def need_html(base, found):
     items = "".join(
         "<li><b>" + (f'<a href="{esc(base + topic_path(t["topic"]))}">{esc(t["title"])}</a>'
                      if t["topic"] else esc(t["title"] or t["at"])) + "</b>"
+        + (f'<div class="v">Rated {round(100 * t["rating"])} of 100 by weighed reviews</div>'
+           if t["rating"] is not None else "")
         + (content(base, t["fits"], found["quoted"]) if t.get("fits") else
            f"<div>{esc(t['summary'])}</div>" if t["summary"] else "")
         + (f'<div class="m">{esc(t["at"])}</div>' if t["title"] and not t["topic"] else "")
