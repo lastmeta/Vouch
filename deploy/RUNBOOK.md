@@ -170,6 +170,12 @@ token stays in a file:
 
 Its undo: `mcp-publisher status --status deleted dev.vouchindex/vouch <version>`, logged in.
 
+Mail from hello@vouchindex.dev goes by SMTP2GO (free, 1,000 a month), where the domain is verified
+by the CNAMEs `em1462660` to return.smtp2go.net (the return path, which passes SPF) and
+`s1462660._domainkey` to dkim.smtp2go.net (DKIM), with a DMARC TXT on `_dmarc` (`p=none`). Mail to
+the domain is still forwarded as before (`deploy/dns.py mail <address>`). Take the three records
+off the day the account goes (`deploy/dns.py remove CNAME em1462660`, and so on).
+
 ## Backups
 
 The box keeps its newest 3 in `/shared/vouch/backups` (`VOUCH_KEEP`, compose.yml's backup), one
