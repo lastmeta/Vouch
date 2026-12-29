@@ -331,7 +331,7 @@ def test_a_search_answers_each_event_a_line(api, ann, bob):
     thread read one whole."""
     fred = ann.topic("fred-api", "Unemployment, CPI and rates. " + "A series. " * 500,
                      title="FRED API", summary="US macro series")
-    note = bob.sign(1, "Unemployment by state: " + "word " * 100)
+    note = bob.sign(1, "Unemployment by state: " + "word " * 100, [["t", "vouch"]])
     for e in (fred, note):
         api.ok("publish", event=e)
     found = api.ok("search", query="unemployment")
@@ -573,7 +573,7 @@ def test_a_review_is_taken_back_in_one_call_by_the_key_that_signed_it(api, tmp_p
     said = api.ok("review", name=at, text="sent another", rating=1, need="send-email",
                   nsec=made["nsec"])
     assert "keep" not in said
-    note = ann.sign(1, "hello")
+    note = ann.sign(1, "hello", [["t", "vouch"]])
     assert api.api("publish", {"event": note})[0] == 200
     mine = ann.sign(1111, "did it", [["I", at], ["K", "web"], ["i", at], ["k", "web"],
                                      ["t", "used"], ["rating", "1"]])
@@ -724,7 +724,7 @@ def test_an_identity_follows_hears_what_those_it_follows_post_and_sees_who_follo
     version = carl.topic("sec-edgar", "Filings.", at=now - 6)
     comment = bob.sign(1111, "Its key is free", [["A", nostr.address(fred)]], now - 5)
     plus = bob.react(version, at=now - 4)
-    profile = bob.sign(0, '{"name":"bob"}', [], now - 3)
+    profile = bob.sign(0, '{"name":"bob"}', [["t", "vouch"]], now - 3)
     carls = carl.sign(3, "", [["p", bob.pubkey]], now - 2)
     for e in (first, follows, note, version, comment, plus, profile, carls):
         read("publish", event=e)
@@ -769,7 +769,8 @@ def test_a_profile_says_what_its_domain_said_and_when_it_is_asked_again(api, tmp
     reads who wrote a version (Fit's Walked, 12-11: the domain's answer was read by no call)."""
     now = int(time.time())
     assert api.ok("profile", identity=ann.pubkey) == {"identity": ann.pubkey, "profile": None}
-    said = ann.sign(0, '{"name": "Ann", "nip05": "_@ann.example"}', [], now - 5)
+    said = ann.sign(0, '{"name": "Ann", "nip05": "_@ann.example"}',
+                    [["t", "vouch"]], now - 5)
     api.ok("publish", event=said)
     unasked = {"domain": "ann.example", "verified": None, "checked": None, "again": None}
     assert api.ok("profile", identity=nostr.npub(ann.pubkey)) == {
@@ -779,14 +780,14 @@ def test_a_profile_says_what_its_domain_said_and_when_it_is_asked_again(api, tmp
     assert api.api("profile", {"identity": ann.pubkey}) == (200, {
         "identity": ann.pubkey, "profile": said, "domain": "ann.example", "verified": False,
         "checked": now - 4, "again": now - 4 + nip05.AGAIN})
-    again = ann.sign(0, said["content"], [], now - 3)  # published again: asked again at once
+    again = ann.sign(0, said["content"], [["t", "vouch"]], now - 3)  # published again: asked again at once
     api.ok("publish", event=again)
     assert api.ok("profile", identity=ann.pubkey) == {
         "identity": ann.pubkey, "profile": again, **unasked, "verified": False}
     with db.connect(tmp_path / "events.db") as c:
         nip05.keep(c, ann.pubkey, "ann.example", True, now - 2)
     assert api.ok("profile", identity=ann.pubkey)["verified"] is True
-    plain = bob.sign(0, '{"name": "Bob"}', [], now - 1)
+    plain = bob.sign(0, '{"name": "Bob"}', [["t", "vouch"]], now - 1)
     api.ok("publish", event=plain)
     assert api.ok("profile", identity=bob.pubkey) == {"identity": bob.pubkey, "profile": plain}
     assert api.api("profile", {"identity": "bob"}) == (400, {
@@ -827,7 +828,7 @@ NO_ANSWER = ("invalid: no answer in view: its author deleted this ask, or Vouch 
 
 def test_a_signed_ask_its_author_deleted_is_refused_not_answered(api, ann):
     ask = ann.ask("which macro data?")
-    assert api.api("publish", {"event": ann.sign(5, "", [["e", ask["id"]]])})[0] == 200
+    assert api.api("publish", {"event": ann.sign(5, "", [["e", ask["id"]], ["t", "vouch"]])})[0] == 200
     for _ in range(2):  # kept hidden, then a duplicate
         assert api.api("ask", {"event": ask}) == (
             400, {"error": NO_ANSWER})
@@ -868,7 +869,7 @@ def test_a_number_the_relay_cannot_read_or_keep_is_refused_not_a_500(api, ann):
         "error": "invalid: a d tag names the topic, a shares tag how many, a whole number of at"
                  " most 15 digits"})
     assert api.tool("publish", event=buy)[1] is True
-    request = ann.sign(5, "", [["a", f"{'9' * 30}:{ann.pubkey}:x"]])
+    request = ann.sign(5, "", [["a", f"{'9' * 30}:{ann.pubkey}:x"], ["t", "vouch"]])
     assert api.api("publish", {"event": request}) == (200, {"id": request["id"], "message": ""})
     assert api.api("search", {"query": "x", "kinds": [10**30]}) == (400, {
         "error": "invalid: kinds holds 0 to 65535 each"})

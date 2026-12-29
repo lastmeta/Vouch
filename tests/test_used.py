@@ -106,7 +106,7 @@ def tx(n):
 
 
 def profile(who, domain, at):
-    return who.sign(0, json.dumps({"name": who.name, "nip05": f"_@{domain}"}), [], at)
+    return who.sign(0, json.dumps({"name": who.name, "nip05": f"_@{domain}"}), [["t", "vouch"]], at)
 
 
 def report(who, version, text="searched filings by company, in under a second", hash=None,

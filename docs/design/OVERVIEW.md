@@ -546,6 +546,7 @@ bounds (`limitation`) and a refusal says why by NIP-01's prefix.
 | What | Bound | Constant | One more | Standard |
 |---|---|---|---|---|
 | Kinds | Vouch's alone: 0, 1, 3, 5, 7, 1111, 30818 and the ledger's ([ECONOMICS.md](ECONOMICS.md)), as every event is kept for good; NIP-85's 30382, 30384 and 30385 the weight key's alone, kept by weigh, never sent | `relay.KINDS` | `blocked:` | |
+| The conversation | an event that says so (`t` `vouch`), starts something (a topic, a use report, a money event, a profile naming `_@domain`, a builder's claim, which a Nostr client cannot tag), names something in view (an event by `e`, `E` or `q`; a topic by `a` or `A`; by `I` a thing listed or reviewed; by `p` an identity that wrote here), replaces its author's profile or follow list kept, or is by one who wrote here: not any key's notes, reactions and follow lists, which clients and broadcasters send a relay and a search would answer with | `relay.belongs` | `blocked:`, how to say it is Vouch's | strfry's write policy; NIP-01's `blocked:` |
 | A message | 128 KB, so an event; an HTTP call's body too | `relay.MAX_MESSAGE` | WebSocket closed, 1009; HTTP 413 | strfry's default |
 | A message's form | a text frame of JSON, no lone surrogate (`\ud800` unpaired), nested no deeper than Python reads | | `NOTICE` `invalid:`; HTTP 400 | UTF-8 |
 | An event's tags | 2,000, each one-letter one a row and an index entry beside it | `store.MAX_TAGS` | `invalid:` | strfry's `maxNumTags`, nostr-rs-relay's `max_event_tags` |

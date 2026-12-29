@@ -147,6 +147,7 @@ def test_a_maker_shows_it_builds_its_product_by_its_profile(run, vouch):
     c.close()
     assert [e["id"] for e in held] == [more["id"]]
     assert json.loads(held[0]["content"]) == more["profile"]
+    assert held[0]["tags"] == [["t", "vouch"]]  # so one who has written nothing yet keeps it
     assert run("--as", "ann", "profile") == (0, more)
     ahead = nostr.sign(keys.secret("ann"), 0, '{"name": "Ann"}', [], int(time.time()) + 600)
     cli.publish(ahead)  # another client's, dated ahead of this box's clock
@@ -190,7 +191,7 @@ def test_an_identity_follows_and_unfollows_hears_what_they_post_and_sees_who_fol
     assert code == 0 and unfollowed["follows"] == [bob["pubkey"]]
     code, mine = run("--as", "ann", "follows")
     assert code == 0 and mine["list"]["id"] == unfollowed["id"]
-    assert mine["list"]["tags"] == [["p", bob["pubkey"]]]
+    assert mine["list"]["tags"] == [["p", bob["pubkey"]], ["t", "vouch"]]
     ann = keys.identity("ann", keys.secret("ann"))
     assert run("follows", "bob") == (0, {"identity": bob["pubkey"], "list": None,
                                          "followers": [ann["pubkey"]]})

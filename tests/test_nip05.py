@@ -79,7 +79,8 @@ def domain(tmp_path):
 
 
 def profile(who, nip05_, at=None, **more):
-    return who.sign(0, json.dumps({"name": who.name, "nip05": nip05_, **more}), [], at)
+    return who.sign(0, json.dumps({"name": who.name, "nip05": nip05_, **more}),
+                    [["t", "vouch"]], at)
 
 
 def test_a_profile_names_a_domain_by_its_root_identifier_alone():

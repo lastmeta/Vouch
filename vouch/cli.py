@@ -177,9 +177,15 @@ def signer(args):
     return who, secret
 
 
+def vouched(tags):
+    """tags with t vouch last, once: each of Vouch's events says so, which has the relay keep it
+    (relay.belongs)."""
+    return [*(t for t in tags if t != ["t", "vouch"]), ["t", "vouch"]]
+
+
 def sent(secret, kind, content, tags):
-    """An event signed with secret, tagged t vouch (each of Vouch's is), published; its id."""
-    e = nostr.sign(secret, kind, content, [*tags, ["t", "vouch"]])
+    """An event signed with secret, tagged t vouch, published; its id."""
+    e = nostr.sign(secret, kind, content, vouched(tags))
     publish(e)
     return e
 
@@ -342,7 +348,7 @@ def follow(args, more):
     named = list(dict.fromkeys(identity(n) for n in args.identities))
     tags = [t for t in was["tags"] if not (t[:1] == ["p"] and len(t) > 1 and t[1] in named)]
     tags += [["p", p] for p in named] if more else []
-    e = nostr.sign(secret, store.FOLLOWS, was["content"], tags,
+    e = nostr.sign(secret, store.FOLLOWS, was["content"], vouched(tags),
                    max(int(time.time()), was["created_at"] + 1))
     publish(e)
     return {"id": e["id"], "follows": list(dict.fromkeys(t[1] for t in nostr.tags(e, "p")))}
@@ -360,7 +366,8 @@ def profile(args):
     if not (given := {k: v for k in PROFILE if (v := getattr(args, k)) is not None}):
         return {**got, "id": was and was["id"], "profile": said}
     said |= given
-    e = nostr.sign(secret, 0, json.dumps(said, ensure_ascii=False), was["tags"] if was else [],
+    e = nostr.sign(secret, 0, json.dumps(said, ensure_ascii=False),
+                   vouched(was["tags"] if was else []),
                    max(int(time.time()), was["created_at"] + 1 if was else 0))
     publish(e)
     return {**post(url(), "profile", me), "id": e["id"], "profile": said}

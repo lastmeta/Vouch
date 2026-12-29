@@ -581,7 +581,7 @@ def info(relay):
                            "created_at_lower_limit": ledger.TIMELY_S,  # seconds back, and
                            "created_at_upper_limit": nostr.FUTURE_S,  # ahead, of now
                            "auth_required": False, "payment_required": False,
-                           "restricted_writes": True}}  # its kinds
+                           "restricted_writes": True}}  # its kinds, its own conversation
 
 
 def app(path, secret, reader=None, check=None, rpcs=None):

@@ -23,6 +23,19 @@ from vouch import db, kb, ledger, nostr, relay, server, store
 from conftest import VOUCH, Served, Who, stored
 
 
+@pytest.fixture(autouse=True)
+def any_posts(request, monkeypatch):
+    """The relay keeps any note here, as the tests of NIP-01 and of its bounds post plain ones
+    from new keys; a test that names own has it as it runs (relay.belongs)."""
+    if "own" not in request.fixturenames:
+        monkeypatch.setattr(relay, "belongs", lambda c, e: True)
+
+
+@pytest.fixture
+def own():
+    """The relay keeps its own conversation alone."""
+
+
 @pytest.fixture
 def tight(monkeypatch):
     """The relay's bounds made small and its clock stopped, so none comes back while a busy box
@@ -382,6 +395,65 @@ def test_a_kind_not_vouchs_own_is_blocked_and_not_kept(client, ann):
         said = client.publish(e)
         assert said[:3] == ["OK", e["id"], False] and said[3].startswith("blocked: "), said
     assert client.req("s", {"authors": [ann.pubkey]}) == []
+
+
+OUTSIDE = ('blocked: Vouch keeps its own conversation alone: tag it ["t","vouch"], or name what'
+           ' Vouch keeps')
+
+
+def test_a_strangers_posts_outside_the_conversation_are_blocked_and_not_kept(own, client, ann):
+    """OVERVIEW.md, "What the relay takes": clients and broadcasters send a relay any key's notes,
+    reactions and follow lists, which search then answered: some 22,000 of the 24,041 events
+    Vouch held on 12-29."""
+    other = Who("stranger")
+    note = other.sign(1, "gm, I love my email agent")
+    for e in (note, other.react(note), other.sign(3, "", [["p", "ab" * 32]]),
+              other.sign(0, '{"name": "s"}'), other.sign(5, "", [["e", "0" * 64]]),
+              other.sign(1, "and", [["e", note["id"]], ["p", other.pubkey], ["q", note["id"]]]),
+              other.sign(1111, "nice page", [["A", f"30818:{ann.pubkey}:fred"],
+                                             ["I", "https://example.com/"], ["K", "web"]])):
+        assert client.publish(e) == ["OK", e["id"], False, OUTSIDE]
+    assert client.req("s", {"authors": [other.pubkey]}) == []
+
+
+def test_an_event_of_the_conversation_is_kept_whoever_sends_it(own, vouch, client, ann, bob,
+                                                              carl, dave, erin):
+    """What says it is Vouch's (t vouch), starts something (a topic, a use report, a money event),
+    names what is held, or is by one who wrote here."""
+    def kept(e):
+        assert client.publish(e) == ["OK", e["id"], True, ""], e
+
+    def refused(e):
+        assert client.publish(e) == ["OK", e["id"], False, OUTSIDE], e
+
+    said = ann.sign(1, "hello", [["t", "vouch"]])
+    topic = bob.sign(30818, "US macro series", [["d", "fred"]])
+    used_it = carl.sign(1111, "worked", [["I", "https://api.example.com/"], ["K", "web"],
+                                         ["t", "used"], ["rating", "0.9"]])
+    for e in (said, topic, used_it,
+              VOUCH.sign(ledger.GRANT, "", ledger.granting(dave.pubkey, ledger.UNIT))):
+        kept(e)
+    # a builder's claim to a domain, which a Nostr client cannot tag, before anything else; a name
+    # its provider gave out claims none
+    kept(Who("builder").sign(0, '{"nip05": "_@sec.gov"}'))
+    refused(Who("named").sign(0, '{"nip05": "bob@sec.gov"}'))
+    with db.connect(vouch.path) as c:
+        c.execute("insert into listed values ('https://listed.example.com/', 'x', 'y', 0, null)")
+    at = f"30818:{bob.pubkey}:fred"
+    for n, tags in enumerate((
+            [["e", said["id"]]], [["E", said["id"]]], [["q", said["id"]]], [["a", at]],
+            [["A", at]], [["I", "https://api.example.com/"]],
+            [["I", "https://listed.example.com/"]], [["p", "ab" * 32], ["p", ann.pubkey]])):
+        kept(Who(f"new{n}").sign(1, "names it", tags))
+    kept(ann.sign(1, "untagged"))  # she wrote here
+    kept(ann.react(topic, at=int(time.time()) - 1))
+    # a follow list naming one who wrote here, emptied by one who wrote nothing else
+    follows = erin.sign(3, "", [["p", ann.pubkey]], int(time.time()) - 5)
+    kept(follows)
+    kept(erin.sign(3, "", []))
+    refused(erin.sign(1, "my own note, following is not writing"))
+    kept(ann.sign(5, "", [["e", said["id"]]]))
+    refused(Who("late").sign(7, "+", [["e", said["id"]]]))  # hidden: held no more
 
 
 def test_an_addresss_bucket_of_events_then_rate_limited(tight, vouch, client, ann):

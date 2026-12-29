@@ -38,6 +38,8 @@ MAX_VALUES = 2000  # values a connection's subscriptions hold together, each of 
 # what its message's 128 KB named, 25,000 values of two characters, a Python object each
 REQS = MAX_MESSAGE  # and the bytes of the REQs they came in, one message's, so no more of text
 KINDS = {0, 1, store.FOLLOWS, 5, 7, kb.COMMENT, kb.WIKI, *ledger.KINDS}  # all it keeps
+OUTSIDE = ('blocked: Vouch keeps its own conversation alone: tag it ["t","vouch"], or name what'
+           " Vouch keeps")
 WRITES = (30, 60)  # an address's bucket of events: how many it holds, the seconds till one is back
 EVENT = 4096  # bytes of an event that take one of them, as its id hashes it (nostr.serialized): a
 # bigger one takes one for each, at most all the bucket holds, and goes once it holds one, owing
@@ -88,6 +90,42 @@ def events(e):
         return max(1, math.ceil(len(nostr.serialized(e)) / EVENT))
     except (KeyError, TypeError):
         return 1
+
+
+def belongs(c, e):
+    """Whether an event new to the store is of Vouch's own conversation, so kept: clients and
+    broadcasters send a relay any key's notes, reactions and follow lists (OVERVIEW.md, "What the
+    relay takes"). It says so (t vouch); starts something (a topic, a use report, a money event,
+    a profile claiming a domain as its builder); names something in view (an event by e, E or q, a topic by a or A, a thing listed or commented
+    on by I, by p an identity that wrote here); replaces its author's profile or follow list kept;
+    or its author wrote here, more than a profile, a follow list or a deletion. A tag's name is one
+    query, never one a tag: a follow list holds 2,000."""
+    named = nostr.tagged(e)
+    if ("vouch" in named.get("t", ()) or e["kind"] in (kb.WIKI, *ledger.KINDS)
+            or used.parse(e) is not None or e["kind"] == 0 and nip05.claimed(e["content"])):
+        return True
+
+    def held(values, sql):
+        return bool(values) and bool(c.execute(
+            f"select 1 from json_each(?) j where {sql} limit 1", (json.dumps(list(values)),)
+        ).fetchone())
+
+    at = [(nostr.whole(kind, 5), pubkey, d) for kind, pubkey, d in (
+        (a.split(":", 2) + ["", ""])[:3] for a in named.get("a", set()) | named.get("A", set()))]
+    if nostr.replaceable(e["kind"]):
+        at.append((e["kind"], e["pubkey"], ""))
+    return (held(named.get("p", set()) | {e["pubkey"]},
+                 "exists (select 1 from events where pubkey = j.value and kind not in (0, 3, 5)"
+                 " and hidden_by is null)")
+            or held(named.get("e", set()) | named.get("E", set()) | named.get("q", set()),
+                    "exists (select 1 from events where id = j.value and hidden_by is null)")
+            or held(at, "exists (select 1 from events indexed by events_current where kind ="
+                        " j.value ->> 0 and pubkey = j.value ->> 1 and d = j.value ->> 2 and"
+                        " superseded_by is null and hidden_by is null)")
+            or held(named.get("I"),
+                    "exists (select 1 from listed where id = j.value) or exists (select 1 from tags"
+                    " t join events v on v.id = t.event where t.name = 'I' and t.value = j.value"
+                    " and v.kind = 1111 and v.hidden_by is null)"))
 
 
 class Buckets:
@@ -319,13 +357,15 @@ class Relay:
 
     def refuse(self, c, e):
         """Why an event new to the store is not kept, None when it is (store.accept's refuse):
-        one dated over 15 minutes back (ledger.late), and while the relay's bucket holds no
-        more than RESERVE, a free key's, and an identity with a stake's but while the bucket
+        one dated over 15 minutes back (ledger.late), one outside Vouch's conversation
+        (belongs), and while the relay's bucket holds no more than RESERVE, a free key's, and an identity with a stake's but while the bucket
         holds anything and its share (shares) the event's bytes, which the write then charges
         what it grew the file by (drawn): so its share is its whole stake's, however many keys
         and addresses that is split over."""
         if why := ledger.late(e):
             return f"invalid: {why}"
+        if not belongs(c, e):
+            return OUTSIDE
         if not (wait := self.spare()):
             return None
         last = f"the last {RESERVE} are kept for identities with a stake"
