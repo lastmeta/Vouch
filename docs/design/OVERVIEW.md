@@ -311,7 +311,9 @@ Vouch's relay answers each ask it receives:
    a verdict earned on another need orders nothing; each card has the rating they lead one to
    expect (`kb.expected`: Laplace's rule of succession, a uniform prior's posterior mean, their
    weighed rating taken as that share of successes in as many trials as their weights' effective
-   sample size, Kish's), each block goes best first by it, then a listing by its maker named in
+   sample size, Kish's), a topic's card the best of those of the things it names, as it compares
+   them and answers with that one (`kb.expectation`: pooled, the failures a page records put it
+   under things none had reviewed), each block goes best first by it, then a listing by its maker named in
    the ask, holding every word of it, which says "By its maker" (`gather.maker`: the namespace
    its source proves its publisher's, a GitHub login, a domain, an npm scope or the host serving
    it, named by every word of its registrable domain's own label, the public suffix list's, but
@@ -426,7 +428,7 @@ far; an `/ask` with what the answer names first, each with its verdict's rank; a
   rendered as `/t/` does and linked to it), then each thing reviewed for it, a thing a topic names under that
   topic, best first by the rating its weighed reviews expect (`kb.expected` over each key's
   newest), then by the plain mean of each key's newest, then its reviewers, then its newest
-  review; each led by when it fits (its topic's `# Fits` section, its summary where it has none),
+  review, a topic's rating and mean being its best thing's; each led by when it fits (its topic's `# Fits` section, its summary where it has none),
   then its reviews of the need, newest first, each dated, with what happened in words
   (`used.outcome`, as an answer says a rating) and its reviewer's weight or "not yet weighed",
   folded as an answer's. Then the things listed that fit the need's

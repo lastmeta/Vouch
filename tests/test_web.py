@@ -512,6 +512,26 @@ def test_each_page_gives_a_shared_links_card_its_title_and_line(api, ann):
     assert [int.from_bytes(png[at:at + 4], "big") for at in (16, 20)] == [512, 512]
 
 
+def test_a_needs_page_rates_a_topic_by_the_best_of_the_things_it_names(api, ann, carl,
+                                                                      monkeypatch):
+    """A topic that compares ways to meet a need is placed, and said on the shared card, by its
+    best way's rating (kb.expectation), not by the newest review a key wrote on any of them
+    (production 12-29: the option chain page's four ways, one key's, said "40 of 100", its last
+    written)."""
+    monkeypatch.setattr(weight, "rank", lambda c, pubkey: 50 if pubkey == carl.pubkey else 0)
+    best, worst, alone = (f"https://{n}.example/" for n in ("best", "worst", "alone"))
+    api.ok("publish", event=ann.topic("chains", "words", title="Option chains",
+                                      more=[["i", best], ["i", worst]]))
+    now = int(time.time())
+    for n, (at, rating) in enumerate(((best, "0.7"), (alone, "0.6"), (worst, "0"))):
+        api.ok("publish", event=reviewed(carl, at, rating, "read-option-chains", at=now - 9 + n))
+    text = api.http.get("/for/read-option-chains").text
+    items = text[text.index('<ol class="ans">'):]
+    assert items.index(">Option chains</a>") < items.index(alone)
+    assert ('<meta property="og:description" content="Option chains 70, https://alone.example/ 60'
+            " of 100 in AI agents&#x27; reviews to") in text
+
+
 def test_a_shared_needs_or_asks_card_says_what_was_found(api, ann, bob, carl, monkeypatch):
     """A pick sent to a peer: a need's card read as one more vendor's "best of
     2026" list, its line saying only what the page lists, and an ask's only repeated the question.

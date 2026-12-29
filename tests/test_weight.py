@@ -481,3 +481,28 @@ def test_an_answer_leads_with_the_thing_its_weighed_reviews_of_the_need_rate_bes
     assert page.count('<ol class="ans"') == 3 and '<ol class="ans" start="5">' in page
     other = kb.answering(c, "nostr relay for a chat app")  # says one of the need's three words
     assert {t.get("expected") for b in other for t in b} == {0.5}
+
+
+def test_a_topic_is_expected_at_the_best_of_the_things_it_names(c, ann, bob, monkeypatch):
+    """A topic compares ways to get one thing done, those that failed among them, and answers
+    with the best, so it is expected at that one's rating (kb.expectation), not at all of theirs
+    pooled: pooled, a page recording its failures went under listings none had reviewed
+    (production 12-29, the option chain page: its ways rated 0, 10, 70 and 40). One whose every
+    way failed goes under a topic none reviewed, as a thing does."""
+    by = Who("weight")
+    monkeypatch.setattr(weight, "KEY", by.pubkey)
+    now = int(time.time()) - 100
+    ways = [f"https://way{n}.example/" for n in range(4)]
+    said = "Free option chain data."
+    for e in (ann.sign(0, json.dumps({"nip05": "_@ann.dev"}), [], now),
+              bob.topic("dead", said, at=now, more=[["i", ways[3]]]),
+              bob.topic("untried", said, at=now + 1),
+              bob.topic("compared", said, at=now + 2, more=[["i", at] for at in ways[:3]]),
+              *(review(ann, {"id": at}, rating, at=now + n, need="read-option-chains")
+                for n, (at, rating) in enumerate(zip(ways, ("0", "0.1", "0.7", "0")), 3))):
+        assert store.accept(c, e)[0], e
+    nip05.keep(c, ann.pubkey, "ann.dev", True, now)
+    weight.publish(c, by.secret, now + 10)
+    topics = kb.answering(c, "free option chain data")[0]
+    assert [(t["topic"], round(t["expected"], 3)) for t in topics] == [
+        ("compared", 0.567), ("untried", 0.5), ("dead", 0.333)]

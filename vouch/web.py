@@ -522,40 +522,51 @@ def under(c, at):
     return next((r["d"] for r in kb.naming(c, at)), at) if ":" in at else at
 
 
+def rating_of(newest, weights):
+    """What a need's page rates a thing by (read_need): of newest, each key's newest review of
+    it, the rating by weight (None where none weighed rated it) and the newest of those, the
+    rating it expects (kb.expected) and the plain mean."""
+    rated = [(float(r), weights[p]) for p, e in newest.items()
+             if (r := used.rated(e)) is not None]
+    total = sum(w for _, w in rated)
+    return {"rating": sum(r * w for r, w in rated) / total if total else None,
+            "weighed_to": max((e["created_at"] for p, e in newest.items()
+                               if weights[p] and used.rated(e) is not None), default=None),
+            "expected": kb.expected([{"rating": r, "weight": w} for r, w in rated]),
+            "mean": sum(r for r, _ in rated) / len(rated) if rated else -1}
+
+
 def read_need(c, need):
     """What a need's page shows, None where no
     review in view names it: each thing its reviews are on (under), best first by the rating its
     weighed reviews expect (kb.expected over each key's newest, each weighed by weight.rank: an
-    unweighed key's has no say), then by the plain mean rating of each key's newest, then by its reviewers, then
-    by its newest review; each its title, summary, when its topic says it fits (kb.fits) and
-    reviews of the need, newest first, each
-    with its reviewer's weight; its rating of the need, its weighed reviewers' newest by weight
-    (None where none is weighed), and the newest of those. Then the things listed that fit the need's words (kb.found) with
+    unweighed key's has no say), then by the plain mean rating of each key's newest, then by its
+    reviewers, then by its newest review, a topic's rating and mean being its best thing's, as
+    it answers with that one (kb.expectation); each its title, summary, when its topic says it
+    fits (kb.fits) and reviews of the need, newest first, each with its reviewer's weight; its
+    rating of the need, its weighed reviewers' newest by weight (None where none is weighed),
+    and the newest of those. Then the things listed that fit the need's words (kb.found) with
     no review, none of an id shown above or one a topic above names, kb.FOUND at most. Its note:
     the shown version of the topic named the need, what was compared and passed over for it
     (the lists' Brave and Perplexity, of which the page said nothing), None where
     none is."""
     groups, weights, things, shown, quotes = {}, {}, [], set(), {}
-    for _, e, at in reviews_for(c, need):
-        groups.setdefault(under(c, at), []).append(e)
+    for _, e, on in reviews_for(c, need):
+        groups.setdefault(under(c, on), []).append((on, e))
     if not groups:
         return None
-    for at, reviews in groups.items():
-        reviews.sort(key=lambda e: (-e["created_at"], e["id"]))
-        newest = {}
-        for e in reviews:
-            newest.setdefault(e["pubkey"], e)
+    for at, found in groups.items():
+        found.sort(key=lambda r: (-r[1]["created_at"], r[1]["id"]))
+        newest = {}  # of each thing reviewed under it, each key's newest
+        for on, e in found:
+            newest.setdefault(on, {}).setdefault(e["pubkey"], e)
             weights.setdefault(e["pubkey"], weight.rank(c, e["pubkey"]))
-        rated = [(float(r), weights[p]) for p, e in newest.items()
-                 if (r := used.rated(e)) is not None]
-        total = sum(w for _, w in rated)
-        thing = {"at": at, "topic": None, "title": None, "summary": "",
-                 "rating": sum(r * w for r, w in rated) / total if total else None,
-                 "weighed_to": max((e["created_at"] for p, e in newest.items()
-                                    if weights[p] and used.rated(e) is not None), default=None),
-                 "expected": kb.expected([{"rating": r, "weight": w} for r, w in rated]),
-                 "mean": sum(r for r, _ in rated) / len(rated) if rated else -1,
-                 "reviewers": len(newest), "newest": reviews[0]["created_at"],
+        best = max((rating_of(by, weights) for by in newest.values()),
+                   key=lambda r: (r["expected"], r["mean"]))
+        reviews = [e for _, e in found]
+        thing = {"at": at, "topic": None, "title": None, "summary": "", **best,
+                 "reviewers": len({e["pubkey"] for e in reviews}),
+                 "newest": reviews[0]["created_at"],
                  "reviews": [{"id": e["id"], "created_at": e["created_at"],
                               "rating": used.rated(e),
                               "weight": weights[e["pubkey"]], "content": short(e["content"])}
@@ -616,8 +627,8 @@ def need_html(base, found):
 
 def need_said(words, things):
     """What a need's shared link says under its title (only what the page lists, it
-    read as one more vendor's "best of" list): each thing's weighed rating of the need, in the
-    page's order, else what the page lists."""
+    read as one more vendor's "best of" list): each thing's weighed rating of the need (a
+    topic's, its best's), in the page's order, else what the page lists."""
     if not (rated := [t for t in things if t["rating"] is not None]):
         return (f"The APIs and services AI agents used to {words} and what happened, best first by"
                 " their reviews.")

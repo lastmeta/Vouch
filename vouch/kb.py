@@ -330,7 +330,7 @@ def answering(c, text):
     """(topics, listed, reviewed): what answers an ask, as its answer names it: of what each index
     finds (match, found, by_reviews: its best RERANK by words), what the answer fits (cut)
     and holds whole (whole), each card with the rating its thing is expected to have for the
-    need the ask says (expected, of its fitting reviews), each block best first by it, then
+    need the ask says (expectation, of its fitting reviews), each block best first by it, then
     by its maker asked (ranked), a tie in its own order, by words, and only then cut to its
     first MOST topics, FOUND listings and FOUND things reviewed, the things reviewed those
     whose roots the topics and listings named leave (by_reviews): so among the things an ask
@@ -344,7 +344,7 @@ def answering(c, text):
     said = set(stems(c, text)[2])
 
     def best(b):
-        return sorted(({**t, "expected": expected(fitting(c, said, t))} for t in b),
+        return sorted(({**t, "expected": expectation(c, said, t)} for t in b),
                       key=lambda t: ranked(t)[:2], reverse=True)
     topics, listed = cut(match(c, text), found(c, text))
     topics, listed = best(topics)[:MOST], best(listed)[:FOUND]
@@ -363,6 +363,15 @@ def fitting(c, said, t):
     stem = store.stemmed(c, words) if words else {}
     return [r for id, r in rests.items() if (need := {stem[w] for w in needs[id] if w in stem})
             and len(need & said) > HALF * len(need)]
+
+
+def expectation(c, said, t):
+    """The rating a card is expected to have (expected) by its weighed reviews of the need the
+    ask's stems say (fitting): a thing's, over all its ids; a topic's, the best of the things
+    it names (each a verdict of its own), as it compares them, those that failed too, and
+    answers with the best."""
+    each = [[v] for v in t.get("verdicts", ())] if "topic" in t else [t.get("verdicts", ())]
+    return max((expected(fitting(c, said, {"verdicts": v})) for v in each), default=expected(()))
 
 
 def expected(rests):
