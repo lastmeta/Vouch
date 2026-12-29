@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Once, on a fresh Ubuntu 24.04 box, as root (RUNBOOK.md, "A new box"): Docker, 2 GB of swap, the
-# firewall (ssh, 80, 443), the network front and /root/sites every app's site joins the front by
-# (RUNBOOK.md, "The front"), Vouch's data folder, /root/vouch/.env with its domain, Vouch's key
+# firewall (ssh, 80, 443), the restart an update calls for at 08:00 UTC, the network front and
+# /root/sites every app's site joins the front by (RUNBOOK.md, "The front"), Vouch's data folder,
+# /root/vouch/.env with its domain, Vouch's key
 # and the weight key, and .env.pds with Bluesky's PDS's secrets. The keys come first on stdin, the dev box key file's lines, which bash runs
 # as the assignments they are, so neither is ever in argv, git or a log; Vouch's signs the seeded
 # topics, so the server's are the dev box's (keys.UNMADE: neither is made where
@@ -17,6 +18,11 @@ if [ ! -e /swapfile ]; then
 fi
 ufw allow OpenSSH >/dev/null && ufw allow 80/tcp >/dev/null && ufw allow 443 >/dev/null
 ufw --force enable >/dev/null
+# Ubuntu installs security updates each day (unattended-upgrades) and restarts for none unless told:
+# where one calls for it, the box restarts at 08:00 UTC, a quiet hour after the day's install (06:00
+# to 07:00), and every container comes back by its restart policy (RUNBOOK.md, "The front")
+printf 'Unattended-Upgrade::Automatic-Reboot "true";\nUnattended-Upgrade::Automatic-Reboot-Time "08:00";\n' \
+  > /etc/apt/apt.conf.d/52reboot
 docker network inspect front >/dev/null 2>&1 \
   || docker network create --subnet 172.16.80.0/24 --ip-range 172.16.80.128/25 front >/dev/null
 mkdir -p /root/vouch /root/sites

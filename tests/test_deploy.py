@@ -4,6 +4,7 @@ import os
 import re
 import shutil
 import subprocess
+import time
 from pathlib import Path
 
 import pytest
@@ -114,6 +115,26 @@ def test_check_live_says_the_tag_web_runs_not_the_one_env_names(box):
     assert check_live(box, "new", "vouch-web:old") == "✗ the box runs old, not new"
     assert check_live(box, "old", "vouch-web:old") == "✓ the box runs old"
     assert check_live(box, "new", "") == "✗ the box runs no web, not new"
+
+
+def test_check_live_says_a_restart_the_box_has_left_waiting(box, tmp_path):
+    """The box restarts itself where an update calls for it (setup.sh): the file that says so,
+    two days old, is a restart that never came."""
+    waiting = tmp_path / "reboot-required"
+    env = {**os.environ, "BOX": f"env -C {box / 'root'} bash -c", "AT": "127.0.0.1",
+           "RUNS": "vouch-web:old", "REBOOT": str(waiting)}
+
+    def said():
+        run = subprocess.run([DEPLOY / "check-live.sh", "old"], capture_output=True, text=True,
+                             env=env, timeout=120)
+        return [line for line in run.stdout.splitlines() if "restart" in line]
+
+    assert said() == ["✓ no restart is overdue on the box"]  # none called for
+    waiting.write_text("*** System restart required ***\n")
+    assert said() == ["✓ no restart is overdue on the box"]  # tonight's hour takes it
+    two_days = time.time() - 49 * 3600
+    os.utime(waiting, (two_days, two_days))
+    assert said()[0].startswith("✗ a restart has waited 2 days on the box")
 
 
 def stand_in_box(tmp_path):

@@ -47,10 +47,12 @@ network `front`; setup.sh makes the network and `/root/sites`. Another app joins
   proposes it to Vouch's maintainers.
 - certificates on demand (`tls { on_demand }`) are asked of TK Homes alone (the Caddyfile's
   `on_demand_tls`, one for the front): another app that needs them proposes it likewise.
+- the box restarts at 08:00 UTC when an update calls for it, so its containers come back by
+  themselves (`restart: unless-stopped` or `always`), with nothing in them started by hand.
 - its setup on the box makes only its folder `/root/<app>/` and its secrets. The box's own, Docker,
-  swap, ufw's OpenSSH, 80 and 443, updates and reboots (Ubuntu's, which setup.sh leaves as they
-  are: security updates each day, no reboot), is setup.sh's alone, since one app's setting there is
-  every app's: a box-wide need is proposed to Vouch's maintainers.
+  swap, ufw's OpenSSH, 80 and 443, updates and restarts (Ubuntu's security updates each day; where
+  one calls for a restart, the whole box's at 08:00 UTC), is setup.sh's alone, since one app's
+  setting there is every app's: a box-wide need is proposed to Vouch's maintainers.
 
 ## On this box first
 
@@ -113,8 +115,8 @@ and removes the rest, with dangling images and build cache unused for a day; the
 The NIP-11 document over HTTPS on the domain, http and www sent there, a REQ over wss answered to
 its EOSE, `/api/ask` answering (its ask not kept, `keep` false), `/mcp` listing its tools, `/topics`
 answering as a page and `/robots.txt` naming the sitemap, web running the tag's image, the box's
-disk under 80% full, and `vouch.admin check` in web quiet. ✓ or ✗ each (`-q`: the ✗ alone), exit 1
-on any ✗.
+disk under 80% full, no restart an update called for left waiting two days there (The front), and
+`vouch.admin check` in web quiet. ✓ or ✗ each (`-q`: the ✗ alone), exit 1 on any ✗.
 
 ## If a check fails
 

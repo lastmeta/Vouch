@@ -4,14 +4,16 @@
 # there, as /explain does to the home, a REQ over wss is answered to its EOSE, /api/ask answers an ask by text (keep false:
 # not kept, so no builder reads it in asked), /mcp lists its tools, /topics and /robots.txt answer as pages, Bluesky's PDS
 # answers /xrpc/_health, web runs the tag's image
-# (when one is given), its disk is under 80% full, and Vouch's own health check in web
+# (when one is given), its disk is under 80% full, no restart an update called for has waited two
+# days there (setup.sh), and Vouch's own health check in web
 # (vouch.admin check) is quiet, each call named vouch/check-live, as Vouch's own clients name
 # themselves (vouch/counted.py, OURS). A line each, ✓ or ✗; -q, only the ✗ lines (a daily
 # check's). Exit 1 on any ✗.
 # Another stack than the box's, as one on the dev box's Docker: BOX, the command that runs a line
 # in the folder holding its vouch/ (./box.sh, the box's /root, when unset); AT, the address its
 # names are reached at, on their own ports (DNS's when unset); CA, the certificate authority its
-# certificates are checked by (the system's when unset).
+# certificates are checked by (the system's when unset); REBOOT, the file there that says a restart
+# is called for (/var/run/reboot-required when unset).
 cd "$(dirname "$0")" || exit 1
 want= quiet=
 for a in "$@"; do [ "$a" = -q ] && quiet=1 || want=$a; done
@@ -19,11 +21,15 @@ bad=0
 say() { if [ "$1" = ok ]; then [ -n "$quiet" ] || echo "✓ $2"; else echo "✗ $2"; bad=1; fi; }
 read -ra box <<<"${BOX:-./box.sh}"
 env=$("${box[@]}" "sed -n 's/^VOUCH_DOMAIN=/host=/p' vouch/.env; (cd vouch && docker compose ps --format 'tag={{.Image}}' web)
-df --output=pcent / | sed -n '2s/^ */disk=/p'" 2>&1) || { echo "✗ the box: $env"; exit 1; }
+df --output=pcent / | sed -n '2s/^ */disk=/p'
+[ -z \"\$(find ${REBOOT:-/var/run/reboot-required} -mtime +1 2>/dev/null)\" ] || echo restart=waiting" 2>&1) || { echo "✗ the box: $env"; exit 1; }
 tag=$(sed -n 's/^tag=vouch-web://p' <<<"$env") host=$(sed -n 's/^host=//p' <<<"$env") disk=$(sed -n 's/^disk=//p' <<<"$env" | tr -dc 0-9)
 url=https://$host
 [ -z "$want" ] || { [ "$tag" = "$want" ] && say ok "the box runs $tag" || say no "the box runs ${tag:-no web}, not $want"; }
 [ "${disk:-100}" -lt 80 ] && say ok "the box's disk is $disk% full" || say no "the box's disk is ${disk:-?}% full (docker system df there)"
+grep -q '^restart=' <<<"$env" \
+  && say no "a restart has waited 2 days on the box, its own at 08:00 UTC not come (/var/log/unattended-upgrades there)" \
+  || say ok "no restart is overdue on the box"
 how=(-s --max-time 15 -A vouch/check-live ${AT:+--connect-to "::$AT:"} ${CA:+--cacert "$CA"})
 code() { curl "${how[@]}" -o /dev/null -w '%{http_code} %{redirect_url}' "$@"; }
 r=$(curl "${how[@]}" -H 'Accept: application/nostr+json' "$url/")
