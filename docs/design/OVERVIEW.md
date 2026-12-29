@@ -268,8 +268,9 @@ Vouch's relay answers each ask it receives:
    least half the best's, 100 at most (`kb.RERANK`), leaving out each root the answer names (a
    topic, a listing's id, an id a named topic's version names by `i`).
 2. **Answer**: a kind `1` reply from Vouch's own key: for each matching topic, 10 at most
-   (`kb.MOST`), its title, summary, the ask's words it lacks as Google's results say "Missing:"
-   (the first 10, `kb.MISSING`, and how many more), so a topic that only shares a common word reads
+   (`kb.MOST`), its title, summary, the ask's words it lacks, as "Not in its text:" (Google's
+   "Missing:" read as a claim of the thing; the first 10, `kb.MISSING`, and how many more), so a
+   topic that only shares a common word reads
    as the miss it is, what weighs the version it shows (the shares behind it and the
    VOUCH staked behind its `+`, where any is, so an agent tells a topic others weighed) and its
    name, which reads and reviews it (a reply kept as an event gives its link too), best first

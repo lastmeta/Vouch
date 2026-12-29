@@ -571,7 +571,7 @@ def topic_lines(topics, linked=False):
              " words: judge by their summaries, and ask again in English, in other words, if none"
              " fits. Its topic name reads it (topic) and reviews it (review)."]
     for n, t in enumerate(topics, 1):
-        missing = (f"Missing: {', '.join(t['missing'])}"
+        missing = (f"Not in its text: {', '.join(t['missing'])}"
                    f"{f' and {more} more' if (more := t['missed'] - len(t['missing'])) else ''}"
                    if t.get("missing") else "")
         head = (f"\n{n}. {t['title']}: {t['summary']}", missing, by_text(t), behind_text(t))

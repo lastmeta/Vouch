@@ -318,9 +318,9 @@ def fenced(self, tokens, idx, options, env):
 
 def cites(self, tokens, idx, options, env):
     """A run of a topic's words, each nostr: link in it to a review this site quotes (env, its
-    name to where) a link reading "the review", not a code no one reads."""
+    name to where and to what says it, quoted) a link in those words, not a code no one reads."""
     return nostr.LINKED.sub(
-        lambda m: f'<a href="{esc(env[m[1]])}">the review</a>' if m[1] in env else m[0],
+        lambda m: '<a href="{}">{}</a>'.format(*map(esc, env[m[1]])) if m[1] in env else m[0],
         self.text(tokens, idx, options, env))
 
 
@@ -335,14 +335,18 @@ SHOWN = 32_000  # characters of a topic's content a page renders: five times the
 
 
 def quoted(c, text):
-    """{name: path} of each nostr: link text makes (nostr.cited) to a use report a need's page
-    quotes (reviews_for): that need's page, at the review."""
+    """{name: (path, words)} of each nostr: link text makes (nostr.cited) to a use report a need's
+    page quotes (reviews_for): that need's page, at the review, and the link's words, which say
+    the need, the review's day and what happened (used.outcome), so two tell apart."""
     out = {}
     for name, id in nostr.cited(text):
-        row = id and c.execute("select e.tags from used u join events e on e.id = u.report where"
+        row = id and c.execute("select e.* from used u join events e on e.id = u.report where"
                                " u.report = ? and e.hidden_by is null", (id,)).fetchone()
-        if row and (need := used.need({"tags": json.loads(row[0])})):
-            out[name] = f"{need_path(need)}#{id}"
+        if row and (need := used.need(e := store.event(row))):
+            rated = used.rated(e)
+            out[name] = (f"{need_path(need)}#{id}", f"the review for {need_words(need)},"
+                         f" {day(e['created_at'])}: "
+                         + (used.outcome(rated) if rated is not None else "reviewed"))
     return out
 
 
@@ -366,7 +370,8 @@ def content(base, text, quoted):
     for t in tokens:
         if t.type in ("heading_open", "heading_close"):
             t.tag = f"h{min(int(t.tag[1]) + 2, 6)}"
-    out = MD.renderer.render(tokens, MD.options, {n: base + p for n, p in quoted.items()})
+    out = MD.renderer.render(tokens, MD.options,
+                             {n: (base + p, words) for n, (p, words) in quoted.items()})
     if len(text) > SHOWN:
         out += (f'<p class="m">Cut here, past its first {SHOWN:,} characters: the topic call,'
                 f" {esc(base)}/api/topic, holds it whole.</p>")

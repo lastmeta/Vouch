@@ -957,14 +957,17 @@ def test_a_need_page_opens_with_the_topic_named_the_need_its_tables_and_lines_to
 def test_a_review_a_topic_cites_is_a_link_to_it_on_its_needs_page(api, ann, bob):
     """At 390 px: a topic's page printed the review it cites as its code, one
     unbreakable word (nostr:nevent1q...) that laid the page out 766 wide. A citation of a review a
-    need's page quotes reads "the review", a link to that quote there, on the topic's page and on
-    the need's; one of an event not kept stays as written; any other long word wraps."""
+    need's page quotes is a link to that quote there, on the topic's page and on the need's, its
+    words the need, the review's day and what happened: two cited side by side both read "the
+    review" and said nothing of where they went. One of an event not kept stays as written; any
+    other long word wraps."""
     api.ok("publish", event=(tool := ann.topic("binance-api", "words")))
     api.ok("publish", event=(review := reviewed(bob, tool, "1", text="Klines for 3 years.")))
     other = nostr.nevent("ab" * 32)
     words = f"Twelve asks: nostr:{nostr.nevent(review['id'])}, and nostr:{other}."
     api.ok("publish", event=ann.topic(CRYPTO, words, title="Read crypto prices"))
-    link = f'<a href="{URL}/for/{CRYPTO}#{review["id"]}">the review</a>'
+    link = (f'<a href="{URL}/for/{CRYPTO}#{review["id"]}">the review for read crypto prices,'
+            f' {web.day(review["created_at"])}: it worked</a>')
     for at in (f"/t/{CRYPTO}", f"/for/{CRYPTO}"):
         text = api.http.get(at).text
         assert f"Twelve asks: {link}, and nostr:{other}." in text, at

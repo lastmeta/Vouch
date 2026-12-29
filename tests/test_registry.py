@@ -95,7 +95,8 @@ def test_each_topic_named_says_the_asks_words_it_lacks_so_a_miss_reads_as_one(re
     """The live miss of 12-13: its common words (ai, home, look, like) name four topics, none
     holding previews or renovation. As Google's results say "Missing:", each card and its line
     in the answer say the ask's words, as asked, that its topic lacks, so no find is dropped
-    and a miss reads as one."""
+    and a miss reads as one. The line says they are words of the text: "Missing: world, free"
+    under a keyless service read as "not free"."""
     found = kb.match(registry, "AI that previews what a home renovation will look like")
     assert [t["topic"] for t in found] == ["lit-coaching", "elevenlabs-api", "imf-portwatch",
                                            "tk-homes"]
@@ -103,16 +104,16 @@ def test_each_topic_named_says_the_asks_words_it_lacks_so_a_miss_reads_as_one(re
     assert found[0]["missing"] == ["previews", "renovation"]  # in the ask's order, as asked
     assert found[3]["missing"] == ["ai", "previews", "renovation", "like"]
     said = kb.answer_text(found)
-    assert said.count("\nMissing: ") == 4
-    assert f"\nMissing: {', '.join(found[3]['missing'])}\n" in said
+    assert said.count("\nNot in its text: ") == 4
+    assert f"\nNot in its text: {', '.join(found[3]['missing'])}\n" in said
     found = kb.match(registry, "SEC filings full text search")
-    assert found[0]["missing"] == [] and "Missing:" not in kb.answer_text(found)
+    assert found[0]["missing"] == [] and "Not in its text:" not in kb.answer_text(found)
     found = kb.match(registry, "Federal Reserve economic data series by API, with vintage history:"
                      " GDP, unemployment, inflation, rates, money supply, housing, wages, retail"
                      " sales, industrial production")  # its first MISSING said, and how many more
     assert found[0]["topic"] == "fred" and found[0]["missed"] == 11
     assert len(found[0]["missing"]) == kb.MISSING
-    assert "\nMissing: vintage, history, gdp, " in kb.answer_text(found)
+    assert "\nNot in its text: vintage, history, gdp, " in kb.answer_text(found)
     assert ", industrial and 1 more\n" in kb.answer_text(found)
 
 
