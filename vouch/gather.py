@@ -19,6 +19,7 @@ import json
 import re
 import time
 import urllib.request
+import zlib
 from datetime import datetime, timezone
 from urllib.error import HTTPError
 from urllib.parse import quote, urlencode, urlsplit
@@ -141,6 +142,11 @@ def ids(server):
     return list(found.items())
 
 
+def unpack(body):
+    """An answer's text as gathered keeps it (db.py): packed by zlib, or the text itself."""
+    return zlib.decompress(body).decode() if isinstance(body, bytes) else body
+
+
 def gathered(c, source, url, now, body):
     """The seq of an answer kept whole as read (db.py, gathered)."""
     return c.execute("insert into gathered (source, url, at, body) values (?, ?, ?, ?)",
@@ -219,8 +225,8 @@ def relist(c):
     from before listed kept the version a package is named at (db.init)."""
     pages = dict(c.execute("select name, page from listings where source = ?", (REGISTRY,)))
     for seq in sorted(set(pages.values())):
-        for s in json.loads(c.execute("select body from gathered where seq = ?",
-                                      (seq,)).fetchone()[0])["servers"]:
+        body = c.execute("select body from gathered where seq = ?", (seq,)).fetchone()[0]
+        for s in json.loads(unpack(body))["servers"]:
             if pages.get(s["server"]["name"]) == seq:
                 entry(c, seq, s)
 
@@ -374,7 +380,7 @@ def paid_at(c, at, chain):
     for (body,) in c.execute("select g.body from listed l join listings s using (source, name)"
                              " join gathered g on g.seq = s.page where l.id = ? and l.source = ?",
                              (at, BAZAAR)):
-        for a in ways(json.loads(body).get("accepts")):
+        for a in ways(json.loads(unpack(body)).get("accepts")):
             payee, token = a.get("payTo"), a.get("asset")
             if chain_of(a.get("network")) == chain and all(
                     isinstance(x, str) and HEX40.fullmatch(x) for x in (payee, token)):
@@ -399,7 +405,7 @@ def resource(c, url, item, now):
     said = (BAZAAR, name, text(item.get("serviceName")), text(item.get("description")))
     row = c.execute("select s.status, g.body from listings s join gathered g on g.seq = s.page"
                     " where s.source = ? and s.name = ?", (BAZAAR, name)).fetchone()
-    if row and builders(json.loads(row["body"])) == builders(item):
+    if row and builders(json.loads(unpack(row["body"]))) == builders(item):
         c.execute("update listings set status = 'active', updated = ?, calls = ?, payers = ?"
                   " where source = ? and name = ?", (updated, calls, payers, BAZAAR, name))
         return None if row["status"] == "active" else said

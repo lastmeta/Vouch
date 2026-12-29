@@ -5,6 +5,7 @@ each package version a listing names, or a review names unlisted, read once."""
 import io
 import json
 import time
+import zlib
 from urllib.error import HTTPError
 
 import pytest
@@ -639,6 +640,17 @@ def test_a_resource_is_kept_again_only_when_more_than_the_bazaars_stamps_changed
         WEATHER, cheaper]
     assert listings(c)[WEATHER["resource"]]["price"] == "20000 of USD Coin's smallest unit on" \
         " eip155:8453"
+
+
+def test_a_packed_answer_is_read_as_the_text_it_packs(c):
+    """A later Vouch keeps each answer packed by zlib: this one reads it as it reads the text, so
+    that change is undone by its own revert alone."""
+    gather.bazaar(c, Source(shelf([WEATHER])), now=T)
+    body = c.execute("select body from gathered").fetchone()[0]
+    c.execute("update gathered set body = ?", (zlib.compress(body.encode()),))
+    gather.bazaar(c, Source(shelf([WEATHER])), now=T + 86400)  # compared with it: not kept again
+    assert c.execute("select count(*) from gathered").fetchone()[0] == 1
+    assert gather.paid_at(c, "https://x402.weather.example/current?units=metric", 8453)
 
 
 def test_a_price_says_its_first_way_to_pay_and_how_many_others(c):

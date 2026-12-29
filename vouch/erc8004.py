@@ -228,7 +228,7 @@ def kept(c, source, url, body, now):
     text = body.decode(errors="replace")
     row = c.execute("select seq, body from gathered where url = ? order by seq desc limit 1",
                     (url,)).fetchone()
-    if row and row["body"] == text:
+    if row and gather.unpack(row["body"]) == text:
         return row["seq"]
     return gather.gathered(c, source, url, now, text)
 
