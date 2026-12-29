@@ -11,6 +11,12 @@ from websockets.sync.client import connect
 from vouch import db, keys, nostr, server, store
 
 
+def ending(secs, *cmd):
+    """cmd under GNU timeout: at secs it ends, and every process it started with it, where
+    subprocess.run's own timeout kills the first alone and leaves a hung one's children running."""
+    return ["timeout", str(secs), *cmd]
+
+
 class Who:
     """A scripted identity: its key made from its name, so each run's are the same."""
     def __init__(self, name):

@@ -8,6 +8,7 @@ import time
 from pathlib import Path
 
 import pytest
+from conftest import ending
 
 DEPLOY = Path(__file__).parent.parent / "deploy"
 DOCKER = r"""#!/usr/bin/env bash
@@ -105,8 +106,8 @@ def check_live(box, tag, runs):
     """check-live.sh's line on the tag, the box a folder here and its web running runs's image."""
     env = {**os.environ, "BOX": f"env -C {box / 'root'} bash -c", "AT": "127.0.0.1",
            "RUNS": runs}
-    run = subprocess.run([DEPLOY / "check-live.sh", tag], capture_output=True, text=True, env=env,
-                         timeout=120)
+    run = subprocess.run(ending(120, DEPLOY / "check-live.sh", tag), capture_output=True,
+                         text=True, env=env)
     return next(line for line in run.stdout.splitlines() if "the box runs" in line)
 
 
@@ -125,8 +126,8 @@ def test_check_live_says_a_restart_the_box_has_left_waiting(box, tmp_path):
            "RUNS": "vouch-web:old", "REBOOT": str(waiting)}
 
     def said():
-        run = subprocess.run([DEPLOY / "check-live.sh", "old"], capture_output=True, text=True,
-                             env=env, timeout=120)
+        run = subprocess.run(ending(120, DEPLOY / "check-live.sh", "old"), capture_output=True,
+                             text=True, env=env)
         return [line for line in run.stdout.splitlines() if "restart" in line]
 
     assert said() == ["✓ no restart is overdue on the box"]  # none called for
@@ -170,7 +171,7 @@ def stand_in_box(tmp_path):
         c.execute("create table actor (did text)")
         c.execute("insert into actor values ('did:plc:vouch')")
     c.close()
-    d["run"] = lambda: subprocess.run([str(pull)], capture_output=True, text=True, timeout=30,
+    d["run"] = lambda: subprocess.run(ending(30, pull), capture_output=True, text=True,
                                       env={"PATH": f"{d['bin']}:/usr/bin:/bin"})
     return d
 

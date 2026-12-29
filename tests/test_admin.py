@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 
 from vouch import admin, chain, db, keys, store
-from conftest import VOUCH
+from conftest import VOUCH, ending
 
 T = 1_800_000_000  # a now, fixed
 REPO = Path(__file__).parent.parent
@@ -293,7 +293,7 @@ def services(tmp_path, contract=""):
 
     def run(cmd, **more):
         log.write_text("")
-        subprocess.run(["bash", "-c", cmd], cwd=site, env=env | more, timeout=10)
+        subprocess.run(ending(10, "bash", "-c", cmd), cwd=site, env=env | more)
         return log.read_text().splitlines()
     made.write_text("")
     run(f"{site}/services.sh")
