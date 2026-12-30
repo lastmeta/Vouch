@@ -28,6 +28,7 @@ ASKER = re.compile(r"\b(?:my|our) (?:ai |coding )?agents?\b")  # who asks, as in
 # my agent use?": no word of what is asked for, so none a found thing is said to lack (stems)
 RARE = 1e-5  # a word under this share of all that is indexed says is hardly said (unsaid)
 FOUND = 5  # listings an answer names at most, beside its topics, one a namespace (found)
+OTHERS = 5  # of its namespace's other listings, those a maker asked by name is given the ids of
 WHOLE = FOUND  # things holding every word of an ask, as many as a block of listings, above which
 # one lacking a word goes (whole): fewer, and the ask is relaxed to the words held
 CANDIDATES = 1000  # rows of the listings' index an ask reads to find what to score, its words'
@@ -281,7 +282,8 @@ def found(c, text):
     as a list says them, its first id (gather.ids), how many reviews are on any of its ids and
     the verdict of each of its ids, as published (weight.shown), as an answer says it (told);
     and where its maker is named in the ask and it holds every word of it, its namespace (maker:
-    gather.maker), by which it leads its tie (ranked).
+    gather.maker), by which it leads its tie (ranked), and what else that namespace lists
+    (others, theirs).
     What is scored is read by champion lists (postings.read): each of the ask's words its share
     of CANDIDATES of its rows, best impact first, all of a rarer word's, then those listings' rows
     of the ask's words, so an ask reads as many rows whatever the registry's size."""
@@ -321,10 +323,26 @@ def found(c, text):
               "merged": postings.bm25f(tf[r["doc"]], {col: r[f"words_{col}"] for col in FIELDS},
                                        every, mean, all_df)}
              for r in named]
+    for t in cards:
+        if "maker" in t:
+            t.update(theirs(c, t["source"], t["name"]))
     one = {}
     for t in sorted(cards, key=lambda t: "maker" not in t):  # the maker's first, then by words
         one.setdefault(t["id"], t)
     return [t for t in cards if one[t["id"]] is t]
+
+
+def theirs(c, source, name):
+    """What else a listing's namespace lists in its source (one a publisher is named, found):
+    how many (others) and the first OTHERS' first ids (some), by name, none where no other."""
+    at = gather.space(name)[0]
+    prefix = f"{name.partition('://')[0]}://{at}/" if "://" in name else f"{at}/"
+    rows = ("from listing_docs d join listed l using (source, name) where l.n = 0 and d.source"
+            " = ? and d.name >= ? and d.name < ? and d.name != ?")
+    args = source, prefix, prefix[:-1] + "0", name  # '0' is what follows '/'
+    (n,) = c.execute(f"select count(*) {rows}", args).fetchone()
+    return {"others": n, "some": [r[0] for r in c.execute(
+        f"select l.id {rows} order by d.name limit ?", (*args, OTHERS))]} if n else {}
 
 
 def by_reviews(c, text, topics=(), listed=()):
@@ -623,6 +641,10 @@ def listed_lines(listed, by=""):
                 if "price" in t else "")
             made = (f"\nBy its maker: {t['maker']}, named in your ask, {PROVES[t['source']]}"
                     if "maker" in t else "")
+            if "others" in t:
+                rest = t["others"] - len(t["some"])
+                made += (f"\n{t['others']} more by {t['maker']}: {', '.join(t['some'])}"
+                         + (f", and {rest} more" if rest else ""))
             lines.append(f"\n{n}. {name}: {t['description']}{made}{paid}\n{reviews}: its id"
                          f" {t['id']}"
                          + "".join(map(verdict_lines, t.get("verdicts", ()))))

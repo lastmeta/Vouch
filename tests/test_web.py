@@ -16,7 +16,7 @@ import pytest
 
 from conftest import Who
 from test_server import URL, Served
-from vouch import db, gather, kb, nostr, used, web, weight
+from vouch import db, gather, kb, nostr, store, used, web, weight
 
 SM = "{http://www.sitemaps.org/schemas/sitemap/0.9}"
 EVIL = "<script>alert(1)</script><img src=x onerror=alert(2)>&amp; \"'"
@@ -73,6 +73,61 @@ def test_a_topic_is_a_page_whose_every_stranger_byte_is_escaped(api, ann, bob):
                   "COMMENT &lt;script&gt;", "PLAIN &lt;script&gt;", "&amp;amp;"):
         assert words in html, words
     assert f'<link rel="canonical" href="{URL}/t/fred-api">' in html
+
+
+def test_a_topic_page_leads_with_its_newest_reviews_each_its_outcome_those_counted_marked(
+        api, ann, bob, carl, dave, monkeypatch):
+    """Walked on a phone: a topic's reviews ran oldest first, "does it still hold?" at the very
+    bottom, none with what it rated and none said to be one the verdict counts. Newest first, a
+    key's earlier reviews of a thing folded under its latest, each what happened and its reviewer's
+    weight, those the verdict averages marked, one on a thing the topic names among them, naming it
+    and folded under no other's; a comment that is no review stands alone. A year of one key's
+    re-runs takes one place."""
+    left = "pkg:npm/left-pad"
+    shown = ann.topic("pad-api", "US.", title="Pad API", more=[["i", left], ["k", "pkg"]])
+    api.ok("publish", event=shown)
+    now = int(time.time()) - 500
+    old = reviewed(bob, shown, "1", "read", "Bob first.", now)
+    other = reviewed(bob, shown, "0.5", CRYPTO, "Bob second.", now + 100)
+    last = reviewed(bob, shown, "0", "read", "Bob latest.", now + 200)
+    mine = reviewed(carl, shown, "0.8", text="Carl once.", at=now + 300)
+    said = comment(dave, shown, "Dave asks a thing.", when=now + 400)
+    thing = reviewed(bob, left, "1", text="Bob on the package.", at=now + 50)
+    for e in (old, other, last, mine, said, thing):
+        api.ok("publish", event=e)
+    counted = [last, other, mine, thing]
+    monkeypatch.setattr(web.kb, "verdicts", lambda c, version: [{
+        "thing": left, "rank": 57, "comment_cnt": 6, "created_at": now,
+        "rests_on": [{"review": e["id"]} for e in counted]}])
+    monkeypatch.setattr(weight, "rank", lambda c, pubkey: 93 if pubkey == bob.pubkey else 0)
+
+    def lis(text):
+        body = text[text.index("<h2>Comments</h2>"):text.index("<h2>Ask and review</h2>")]
+        return body, [body.index(w) for w in ("Dave asks", "Carl once", "Bob latest",
+                                               "Bob second", "Bob first", "Bob on the")
+                      if w in body]
+
+    body, at = lis(api.http.get("/t/pad-api").text)
+    assert len(at) == 6 and at == sorted(at), body
+    assert ("<p><b>It failed</b>, by a reviewer weighed 93 of 100, <b>counted in the verdict</b>"
+            "</p>") in body
+    assert ("<p><b>It mostly worked</b>, by a reviewer not yet weighed, <b>counted in the"
+            " verdict</b></p>") in body
+    assert "<p><b>It worked</b>, by a reviewer weighed 93 of 100</p>" in body  # Bob first
+    assert (f"<p><b>It worked</b> on {left}, by a reviewer weighed 93 of 100, <b>counted in the"
+            " verdict</b></p>") in body
+    assert "<summary>2 earlier by this reviewer, 1 counted in the verdict</summary>" in body
+    assert body.index("Bob latest") < body.index("<summary>2 earlier") < body.index("Bob second")
+    assert body.count("use report: a claim, it names no transaction") == 5  # not Dave's question
+    # A page holding few: those counted first, then the newest, a key's re-runs one place
+    monkeypatch.setattr(web, "COMMENTS", 3)
+    monkeypatch.setattr(store, "MAX_LIMIT", 1)  # the newest comment alone read, and counted
+    body, _ = lis(api.http.get("/t/pad-api").text)
+    for word in ("Carl once", "Bob latest", "Bob second", "Bob on the"):
+        assert word in body, word
+    assert "Dave asks" not in body and "More comments: the topic call" in body
+    monkeypatch.setattr(web, "COMMENTS", 20)
+    assert "Dave asks" in lis(api.http.get("/t/pad-api").text)[0]  # read newest first
 
 
 def test_a_topics_content_is_a_page_its_links_http_alone(api, ann):
@@ -175,7 +230,13 @@ def test_topics_lists_each_a_page_at_a_time_by_the_title_it_shows_each_its_verdi
     first = api.http.get("/topics").text
     assert first.index("b-topic") < first.index("a-topic") and "c-topic" not in first
     assert f'href="{URL}/t/a-topic"' in first and "<script" not in first.lower()
-    assert first.count("<br>No verdict yet</li>") == 2
+    assert first.count('</a> <span class="m">no verdict yet</span></li>') == 2
+    assert "S b-topic" not in first  # a line each, no paragraph
+    assert '">ALFRED</a>' in web.topics_html(URL, [("alfred", "ALFRED: FRED's vintages", "x")], False)
+    assert web.glance([{"rank": 57, "rests_on": [{"review": "a"}, {"agent": "b"}]}]) == (
+        "57 of 100 (1 review)")
+    assert web.glance([{"rank": 90}, {"rank": 40}, {"rests_on": []}]) == (
+        "2 rated, up to 90 of 100")
     assert f'href="{URL}/topics?after=a-topic"' in first
     last = api.http.get("/topics?after=a-topic").text
     assert last.index("d-topic</a>") < last.index("c-topic") and "a-topic" not in last

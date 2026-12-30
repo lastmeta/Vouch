@@ -26,11 +26,11 @@ from markdown_it.common.utils import normalizeReference
 
 from vouch import EACH, SOURCE, kb, ledger, nostr, store, used, weight
 
-COMMENTS = 20  # a topic page's comments, the first page of them
+COMMENTS = 20  # a topic page's threads of comments (read_topic), its first page
 ASKED_DAYS = 30  # a topic page counts the asks that named it in this many UTC days, today's too
 SAID = 2000  # characters of a comment a page says, and ... after one that holds more
 READ = 256 * 1024  # bytes of comments read for a page, the one that passes it the last
-TOPICS = 50  # topics a /topics page lists
+TOPICS = 200  # topics a /topics page lists, a line each: a phone finds in one page
 WEEK = 7 * 86400  # the people page counts the reviews written in this many seconds
 CASED = 50  # the descriptions a word's form is counted in (written), those holding its stem most
 NEAR = 4  # the near needs a need's page names at most
@@ -388,16 +388,15 @@ def read_topic(c, name):
     and who wrote it (kb.showing), the verdicts it says (kb.verdicts), how many versions by how
     many authors, how many asks named it in the last ASKED_DAYS days (asked_topics), where each review it
     cites is quoted (quoted), each need
-    its reviews name, on it or on a thing it names, and how many (most first), the first COMMENTS
-    of its comments, each with where its proof stands where it is a use report (used.proofs), and
-    whether more are left; None when it shows none."""
+    its reviews name, on it or on a thing it names, and how many (most first), its threads of
+    comments (threads) and whether more are left; None when it shows none."""
     d = kb.normalize(name)
     if not (found := kb.showing(c, d)):
         return None
     now, line = found
     count, authors = store.counted(c, d)
-    comments, _, more = store.after(c, "events_comments", "topic", d, "", READ)
-    proofs = used.proofs(c, [e["id"] for e in comments[:COMMENTS]])
+    verdicts = kb.verdicts(c, now)
+    comments, more = threads(c, d, verdicts)
     since = ledger.day_of(int(time.time())) - ASKED_DAYS + 1
     (asks,) = c.execute("select coalesce(sum(a.n), 0) from asked_topics t join asked a on a.id"
                         " = t.ask where t.topic = ? and t.day >= ?", (d, since)).fetchone()
@@ -408,12 +407,64 @@ def read_topic(c, name):
                              ons):
         if need := used.need({"tags": json.loads(tags)}):
             needs[need] = needs.get(need, 0) + 1
-    return {"topic": d, "event": now, "line": line, "verdicts": kb.verdicts(c, now),
+    return {"topic": d, "event": now, "line": line, "verdicts": verdicts,
             "versions": count, "authors": authors, "asks": asks,
             "needs": sorted(needs.items(), key=lambda n: (-n[1], n[0])), "forms": written(c, needs),
-            "quoted": quoted(c, now["content"]),
-            "comments": [{**e, "proof": proofs.get(e["id"])} for e in comments[:COMMENTS]],
-            "more": more or len(comments) > COMMENTS}
+            "quoted": quoted(c, now["content"]), "comments": comments, "more": more}
+
+
+def threads(c, d, verdicts):
+    """(threads, more) of topic d's comments, the newest first: each a key's use reports of one
+    thing (the topic, or one it names by its NIP-73 id, I), its latest first, else one comment
+    that is none. Each comment holds where its proof stands where
+    it is a use report (used.proofs; then its rating and its reviewer's weight, weight.rank) and
+    whether a verdict's rank averages it (counted). Read are the newest READ bytes of comments
+    and each counted one, so the verdict's reviews are all there; of the threads COMMENTS are
+    kept, those holding a counted review first, then the newest, so a key's year of re-runs takes
+    one place."""
+    counted = {r["review"] for v in verdicts for r in v["rests_on"] if "review" in r}
+    found, _, more = store.on(c, "events indexed by events_comments where topic = ?", [d], "",
+                              READ, newest=True)
+    found += store.page(c, sorted(counted - {e["id"] for e in found}), READ)[0]
+    proofs, by, ranks = used.proofs(c, [e["id"] for e in found]), {}, {}
+    for e in sorted(found, key=lambda e: (e["created_at"], e["id"]), reverse=True):
+        e = {**e, "proof": proofs.get(e["id"]), "counted": e["id"] in counted}
+        if e["proof"]:
+            if e["pubkey"] not in ranks:
+                ranks[e["pubkey"]] = weight.rank(c, e["pubkey"])
+            e.update(rating=used.rated(e), weight=ranks[e["pubkey"]])
+        key = (e["pubkey"], nostr.tag(e, "I")) if e["proof"] else e["id"]
+        by.setdefault(key, []).append(e)
+    kept = sorted(by.values(), key=lambda t: not any(e["counted"] for e in t))[:COMMENTS]
+    kept.sort(key=lambda t: (t[0]["created_at"], t[0]["id"]), reverse=True)
+    return kept, more or len(by) > COMMENTS
+
+
+def comment_said(e):
+    """A comment on a topic's page: where it is a use report, what happened, on which thing where
+    it is on one the topic names, and its reviewer's weight, as a need's page says them
+    (review_said), and whether the verdict counts it; then who wrote it, when, and its words."""
+    lead, proof = "", ""
+    if e["proof"]:
+        rated = used.outcome(e["rating"]) if e["rating"] is not None else "reviewed"
+        on = f" on {esc(thing)}" if (thing := nostr.tag(e, "I")) else ""
+        lead = (f"<p><b>{rated[:1].upper() + rated[1:]}</b>{on}, {weighed_by(e['weight'])}"
+                + (", <b>counted in the verdict</b>" if e["counted"] else "") + "</p>")
+        proof = f"use report: {esc(PROOF[e['proof']])} \u00b7 "
+    return (f'{lead}<p class="m">{proof}{esc(nostr.npub(e["pubkey"]))}, {day(e["created_at"])}</p>'
+            f"<pre>{esc(short(e['content']))}</pre>")
+
+
+def thread_item(thread):
+    """A thread (threads) as a list item: its latest comment, a key's earlier ones folded under."""
+    latest, *earlier = thread
+    fold = ""
+    if earlier:
+        n = sum(e["counted"] for e in earlier)
+        fold = (f'<details class="e"><summary>{len(earlier)} earlier by this reviewer'
+                + (f", {n} counted in the verdict" if n else "") + '</summary><ul class="said">'
+                + "".join(f"<li>{comment_said(e)}</li>" for e in earlier) + "</ul></details>")
+    return f"<li>{comment_said(latest)}{fold}</li>"
 
 
 def http(url):
@@ -515,11 +566,7 @@ def ask_and_review(base, d):
 def topic_html(base, found):
     """A topic's page (read_topic's answer) as HTML at base."""
     d, e, line = found["topic"], found["event"], found["line"]
-    items = []
-    for c in found["comments"]:
-        mark = f"<b>use report: {esc(PROOF[c['proof']])}</b> " if c["proof"] else ""
-        items.append(f"<li><p>{mark}{esc(nostr.npub(c['pubkey']))}, {day(c['created_at'])}</p>"
-                     f"<pre>{esc(short(c['content']))}</pre></li>")
+    items = "".join(map(thread_item, found["comments"]))
     more = (f"<p>More comments: the topic call, {esc(base)}/api/topic.</p>"
             if found["more"] else "")
     asks, forms = found["asks"], found["forms"]
@@ -537,7 +584,8 @@ def topic_html(base, found):
             f"{labeled('Trial open', kb.trial_text(line))}{labeled('By', kb.by_text(line))}"
             f"{labeled('Weighed by', kb.behind_text(line))}</dl>{honest(base)}"
             f"<h2>Content</h2>{content(base, e['content'], found['quoted'])}"
-            f"<h2>Comments</h2>{'<ul>' + ''.join(items) + '</ul>' if items else '<p>None yet.</p>'}"
+            f"<h2>Comments</h2>"
+            f"{f'<ul class=\"said\">{items}</ul>' if items else '<p>None yet.</p>'}"
             f"{more}{ask_and_review(base, d)}"
             "<details><summary>Its Nostr ids and versions</summary><dl>"
             f"<dt>Topic</dt><dd>{esc(d)}</dd>"
@@ -583,8 +631,8 @@ def missing(base, name):
 def read_topics(c, after):
     """(rows, more): the first TOPICS topics that show a version, by the title each shows, its
     case aside, then by name (db.py, topics_title), after the topic named, or the title its name
-    would be where none shows by it; each its name, title and summary as a list says them, and
-    its verdicts' lines (kb.verdicts), else that it has none yet; whether more are left."""
+    would be where none shows by it; each its name, its title as a list says it and its verdicts
+    in a few words (glance); whether more are left."""
     found = c.execute(
         "select d, shown from topics where shown is not null and (title, d) > (coalesce("
         "(select title from topics where d = ?1 and shown is not null), ?1), ?1) order by title,"
@@ -593,21 +641,31 @@ def read_topics(c, after):
     for row in found[:TOPICS]:
         pubkey, tags, _, _ = store.head(c, row["shown"])
         version = {"kind": kb.WIKI, "pubkey": pubkey, "tags": tags}
-        said = [kb.verdict_line(v) for v in kb.verdicts(c, version) if "comment_cnt" in v]
-        rows.append((row["d"], *kb.heading(version).values(), said or ["No verdict yet"]))
+        rows.append((row["d"], kb.heading(version)["title"], glance(kb.verdicts(c, version))))
     return rows, len(found) > TOPICS
 
 
+def glance(verdicts):
+    """A topic's verdicts in a few words, for its line on /topics: its rank and how many reviews
+    it rests on; a topic comparing several things, how many are ranked and the best."""
+    ranked = [v for v in verdicts if "rank" in v]
+    if not ranked:
+        return "no verdict yet"
+    if len(ranked) > 1:
+        return f"{len(ranked)} rated, up to {max(v['rank'] for v in ranked)} of 100"
+    n = sum("review" in r for r in ranked[0]["rests_on"])
+    return f"{ranked[0]['rank']} of 100" + (f" ({n} review{'s' * (n != 1)})" if n else "")
+
+
 def topics_html(base, rows, more):
-    """/topics as HTML at base: each topic a line, its title a link, its summary and its
-    verdicts, as an answer's lines on /ask."""
-    items = "".join(f'<li><b><a href="{esc(base + topic_path(d))}">{esc(title)}</a></b>'
-                    f"{': ' + esc(summary) if summary else ''}"
-                    + "".join(f"<br>{esc(line)}" for line in lines) + "</li>"
-                    for d, title, summary, lines in rows)
+    """/topics as HTML at base: each topic a line, its name (card_name: its title to its colon)
+    a link and its verdicts in a few words; what a topic says is on its own page."""
+    items = "".join(f'<li><a href="{esc(base + topic_path(d))}">{esc(card_name(title))}</a>'
+                    f' <span class="m">{esc(said)}</span></li>' for d, title, said in rows)
     link = (f'<p><a href="{esc(base + "/topics?after=" + quote(rows[-1][0]))}">More topics</a></p>'
             if more else "")
-    body = f"<h1>Services</h1>{'<ul>' + items + '</ul>' if items else '<p>None yet.</p>'}{link}"
+    body = (f"<h1>Services</h1>"
+            f"{f'<ul class=\"lines\">{items}</ul>' if items else '<p>None yet.</p>'}{link}")
     return page(base, "/topics", "Services", "The APIs and services Vouch has a page on, by title.",
                 body)
 
@@ -770,13 +828,17 @@ def need_said(words, things):
             f" {OWN}. What happened with each.")
 
 
+def weighed_by(weight_):
+    """Who a review is by, as a reader judges it: its reviewer's weight, else not yet weighed."""
+    return (f"by a reviewer weighed {weight_} of 100" if weight_ else
+            "by a reviewer not yet weighed")
+
+
 def review_said(r):
     """A review on a need's page: its day, what happened (used.outcome) and reviewer's weight,
     then its words."""
     rated = used.outcome(r["rating"]) if r["rating"] is not None else "reviewed"
-    by = (f"by a reviewer weighed {r['weight']} of 100" if r["weight"] else
-          "by a reviewer not yet weighed")
-    return f'{day(r["created_at"])}, {rated}, {by}: "{r["content"]}"'
+    return f'{day(r["created_at"])}, {rated}, {weighed_by(r["weight"])}: "{r["content"]}"'
 
 
 def unreviewed(base, need):
@@ -1008,6 +1070,8 @@ STYLE = (
     "border-radius:.6rem}.page li{margin:.5rem 0;overflow-wrap:anywhere}dt{font-weight:650;"
     "margin-top:.5rem}dd{margin-left:1rem}details{margin-top:2rem;color:var(--mute)}"
     "summary{cursor:pointer}.page form{max-width:none;margin:.5rem 0 1.5rem}"
+    ".page .lines li{margin:.15rem 0}.said p{margin:.15rem 0}details.e{margin:.2rem 0 0}"
+    ".said .m,.lines .m,details.e{color:var(--mute);font-size:.92rem}"
     "@media(min-width:48rem){.grid.c4{grid-template-columns:repeat(4,1fr)}"
     ".grid.c3{grid-template-columns:repeat(3,1fr)}.grid.c2{grid-template-columns:repeat(2,1fr)}"
     ".hero{padding:5.5rem 0 4.5rem}section{padding:5rem 0}pre.copy{padding:1.1rem 6rem 1.1rem 1.2rem}}"

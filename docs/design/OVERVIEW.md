@@ -317,7 +317,9 @@ Vouch's relay answers each ask it receives:
    the ask, holding every word of it, which says "By its maker" (`gather.maker`: the namespace
    its source proves its publisher's, a GitHub login, a domain, an npm scope or the host serving
    it, named by every word of its registrable domain's own label, the public suffix list's, but
-   those a maker adds after its name, `gather.ADDED`),
+   those a maker adds after its name, `gather.ADDED`; such a listing also says how many more its
+   namespace lists in its source and the first `kb.OTHERS` of their ids, as one a publisher is
+   named and a maker asking by name saw one and no way to the rest),
    a tie in the order above, and only then is cut to its 10 topics or 5 things (retrieve, rerank,
    cut to the page), each index handing its best 100 by words (`kb.RERANK`, a reranking's depth):
    so one proven good that its
@@ -421,16 +423,20 @@ far; an `/ask` with what the answer names first, each with its verdict's rank; a
   as text, no image, each link http(s) alone and `rel="nofollow ugc"`, each fenced block with a
   Copy button, its first `web.SHOWN` characters (the page made off the server's loop: what a
   stranger wrote bounds what it takes), a `nostr:` citation of a review a need's page quotes a link to it there reading
-  "the review". Then the first page
-  of its comments, a use report marked with where its proof stands, and where more are, the
-  `topic` call that reads on; then, for a reader who fetched the page for a task ("Ask and
+  "the review". Then its comments,
+  newest first (`web.threads`): a key's use reports of a thing its latest, its earlier ones folded
+  under it, each with what happened, the thing where it is one the topic names, its reviewer's
+  weight and whether a verdict's rank averages it, then where its proof stands; the counted ones
+  are all read and kept first, so a verdict's "4 weighed reviews" are traced to four; where more
+  are, the `topic` call that reads them; then, for a reader who fetched the page for a task ("Ask and
   review"), the `/ask?q=` URL a fetch alone asks by and the `/api/review` call for this topic,
   its values left to fill in (run unedited, refused); at its foot, folded, its name, the version
   shown (its id, date and author's npub), how many versions by how many identities, and its
   naddr.
 - `/topics`: the topics, a page of them at a time by the title each shows, its case aside,
-  then by name, each a title and summary as a list says them and its verdicts' lines, else
-  that it has none yet, `?after=<name>` reading on.
+  then by name, a line each (a phone's find in page is its filter): its name (the title to its
+  colon) and its verdict in a few words (`web.glance`), else that it has none yet,
+  `?after=<name>` reading on.
 - `/for/<need>`: a need as reviews name it (`used.FOR`'s l, named as a topic is; another spelling
   is sent to it, 301; none in view, 404), for a person or agent that searched for one: first
   the content of the topic named the need, where one is (what was compared and passed over,
@@ -588,7 +594,7 @@ bounds (`limitation`) and a refusal says why by NIP-01's prefix.
 | A free ask kept | text 2,048 characters, a row an address's event, kept while the relay's growth bucket holds more than its reserve; the same text the same day a count | `asked.TEXT`, `relay.WRITES`, `relay.RESERVE` | answered, not kept | |
 | A call counted | its client's name 200 characters, its method's or tool's 64, 1,000 rows a day in each run of the relay (counted in memory), written a minute apart, a row new to the store kept while the relay's growth bucket holds more than its reserve; the same row the same day a count | `counted.LONG`, `counted.SHORT`, `relay.TALLIED`, `relay.TALLY`, `relay.RESERVE` | answered, not counted | |
 | A visit kept | a page a GET answered 200 with HTML: its path and query 2,100 characters, its Referer 500, its client's name 200, its Sec-Fetch-Mode 64; 10,000 a day in each run of the relay, written with the calls counted, kept while the relay's growth bucket holds more than its reserve | `counted.PATH`, `counted.CAME`, `counted.LONG`, `relay.VISITED`, `relay.RESERVE` | answered, not kept | |
-| A web page | one call, as `topic`'s: a topic's page its content, 20 comments of at most 2,000 characters; `/topics` 50 topics; `/sitemap.xml` 50,000 URLs | `web.COMMENTS`, `web.SAID`, `web.TOPICS`, `web.SITEMAP` | the next page, linked | sitemaps.org |
+| A web page | one call, as `topic`'s: a topic's page its content, 20 threads of comments of at most 2,000 characters each, read from the newest 256 KB and the counted reviews; `/topics` 200 topics; `/sitemap.xml` 50,000 URLs | `web.COMMENTS`, `web.SAID`, `web.TOPICS`, `web.SITEMAP` | the next page, linked | sitemaps.org |
 | A proof asked | one report's transaction at a time, on a thread of its own, as it is kept: its chain's RPC ("Use reports"), 5 s each read, 256 KB, 5 tries a minute apart; at most 16 addresses of a version and 8 versions of a topic read | `used.TIMEOUT`, `used.MOST`, `used.TRIES`, `used.RETRY`, `used.ADDRESSES`, `used.BUILDERS` | not proven, or not yet asked | NIP-73's ids; the next row's way |
 | A trial | 16 open on a topic, and 16 more of the topic's builders' own, holding at least 1 VOUCH and at most 1,000 refunds, a money event of at most 4 KB; a proof reads a topic's open trials | `ledger.Params` | `invalid:` | |
 | A domain asked | one at a time, on a thread of its own, as a profile comes to name it and a day after: https alone to an address on the public internet, 5 s each read, 64 KB, no redirect followed | `nip05.TIMEOUT`, `nip05.MOST`, `nip05.AGAIN` | not the identity's, till asked again | NIP-05's client |

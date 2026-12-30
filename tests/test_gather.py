@@ -505,6 +505,27 @@ def test_a_listing_asked_by_its_makers_name_leads_its_tie_and_says_so(c):
     assert kb.ranked(rated) > kb.ranked(listed[0]) > kb.ranked({**listed[1], "expected": 0.5})
 
 
+def test_a_makers_listing_asked_by_name_names_its_others(c):
+    """An answer names one listing a publisher, so a maker asking for its own name saw one and no
+    way to the rest (walked on a phone). The listing whose maker is named says how many more its
+    namespace lists, and the first few's ids, to read them by; none where it lists no other."""
+    many = [remote(f"io.github.tavily-ai/{n}", f"Other thing number {n}.") for n in range(7)]
+    gather.read(c, Source(page([remote("io.github.tavily-ai/tavily-mcp", "Search the web."),
+                                remote("io.github.other/tavily", "Tavily wrapper."), *many])),
+                now=T)
+    topics, listed, _ = kb.answering(c, "tavily")
+    [own] = [t for t in listed if "maker" in t]
+    assert own["name"] == "io.github.tavily-ai/tavily-mcp"
+    assert (own["others"], len(own["some"])) == (7, 5)
+    text = kb.answer_text(topics, listed)
+    assert (f"\n7 more by io.github.tavily-ai: {', '.join(own['some'])}, and 2 more\n") in text
+    assert own["some"][0] == "https://io.github.tavily-ai.0.example/mcp"
+    assert all("others" not in t for t in listed if "maker" not in t)
+    gather.read(c, Source(page([remote("com.solo/solo", "Solo.")])), now=T + 1)
+    [solo] = [t for t in kb.answering(c, "solo")[1] if "maker" in t]
+    assert "others" not in solo and "more by" not in kb.answer_text([], [solo])
+
+
 def test_a_listed_thing_is_named_once_however_many_names_give_its_id(c):
     """Listings of several namespaces naming one id (two registry names of one npm package,
     production 12-23) are one thing to review: named once, by the best of them by words, or by its
