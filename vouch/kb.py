@@ -724,9 +724,11 @@ def topic(c, name, cursor="", most=math.inf):
 
 def verdicts(c, version):
     """The verdicts a topic's version says, as published (weight.shown): each thing's it names
-    (weight.named), else the topic's own by its address."""
-    said = [weight.shown(c, weight.THING, at) for at, _ in weight.named(version)] or [
-        weight.shown(c, weight.TOPIC, nostr.address(version))]
+    (weight.named), else the topic's own by its address; where the topic is named as a need its
+    reviews were for, by those reviews alone."""
+    need = nostr.tag(version, "d")
+    said = [weight.shown(c, weight.THING, at, need) for at, _ in weight.named(version)] or [
+        weight.shown(c, weight.TOPIC, nostr.address(version), need)]
     return [v for v in said if v]
 
 
@@ -736,7 +738,8 @@ def verdict_text(v):
     n = sum("review" in r for r in v["rests_on"])
     chained, cnt = len(v["rests_on"]) - n, v["comment_cnt"]
     of = f"of {cnt} comment{'s' if cnt != 1 else ''}"
-    return (f"{v['rank']} of 100: {n} weighed review{'s' if n != 1 else ''} {of}"
+    for_need = f" for {v['need']}" if "need" in v else ""
+    return (f"{v['rank']} of 100{for_need}: {n} weighed review{'s' if n != 1 else ''} {of}"
             + (f", {chained} weighed ERC-8004 rating{'s' * (chained != 1)}" if chained else "")
             if "rank" in v else f"none yet: no weighed review {of}")
 

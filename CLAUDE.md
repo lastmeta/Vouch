@@ -24,7 +24,8 @@ real run. Open work and problems found go in your report: the repo keeps no issu
   published by Vouch's key), `nip05.py` (a builder: the domain its profile names asked whether it is its),
   `used.py` (use reports: a payment's transaction proved on its chain, and the counts), `weight.py`
   (a reviewer's weight, by EigenTrust over the reviews run again, and a thing's verdict, its
-  ratings averaged by that weight, published as NIP-85 ranks; a weighed key's ERC-8004 rating by
+  ratings (a key's the mean over the needs it rated it for) averaged by that weight, published as
+  NIP-85 ranks; a weighed key's ERC-8004 rating by
   its address, and what a reader is told of a thing's), `asked.py`
   (the asks by text alone kept, without who asked), `gather.py` (what the MCP registry lists, read
   in by `python -m vouch.admin gather`, each answer kept whole, the active listings indexed for an

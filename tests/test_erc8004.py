@@ -318,7 +318,7 @@ def test_a_things_page_a_topics_read_and_an_asks_answer_say_its_erc8004_ratings(
     assert kb.thing(c, MCP)["verdict"] == {"thing": MCP, "rests_on": [],
                                            "erc8004": {**said, "weighed": 0}}
     assert "verdict" not in kb.thing(c, "https://weather.ai/sse")
-    own = used.review(ann.secret, MCP, "Forecast held.", "0.8", "weather", event=None,
+    own = used.review(ann.secret, MCP, "Forecast held.", "0.8", "forecast", event=None,
                       topic=None)[0]
     pad = carl.topic("weather", "Forecasts by MCP.", at=now, more=[["i", MCP], ["k", "web"]])
     for e in (own, pad):
@@ -332,6 +332,11 @@ def test_a_things_page_a_topics_read_and_an_asks_answer_say_its_erc8004_ratings(
                       "pubkey": bob.pubkey, "rating": "0.9", "weight": 100}],
         "erc8004": {**said, "weighed": 2}}
     assert kb.topic(c, "weather")["verdicts"] == [verdict]
+    named = carl.topic("forecast", "Forecasts by MCP.", at=now, more=[["i", MCP], ["k", "web"]])
+    assert store.accept(c, named)[0]
+    [by_need] = kb.topic(c, "forecast")["verdicts"]  # a rating by ERC-8004 names no need
+    assert (by_need["rank"], by_need["need"]) == (80, "forecast")
+    assert [r["review"] for r in by_need["rests_on"]] == [own["id"]]
     lines = (f"\nVerdict on {MCP}: 85 of 100: 1 weighed review of 1 comment, 1 weighed ERC-8004"
              f' rating\nIt mostly worked, by a reviewer weighed 100 of 100: "Forecast held."\nERC-8004 on'
              f" {MCP}: 4 ratings by 3 addresses, 2 weighed; plain mean 30 of 100")

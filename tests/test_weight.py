@@ -286,6 +286,43 @@ def test_a_things_page_and_a_topics_read_say_its_verdict_as_published_and_the_re
         "https://vouch.example", rows, more)
 
 
+def test_a_verdict_sums_by_need_and_a_topic_named_as_a_need_says_it_by_that_needs_reviews(
+        c, ann, bob, monkeypatch):
+    """A review of a thing for one need replaces none for another: Vouch's page-reading reviews
+    would have taken its web search ones' place in each verdict at the next weighing. A key's
+    rating is its newest for each need, averaged; a topic named as a need says each thing's
+    verdict by that need's reviews alone, where it has any."""
+    left, now, by = "pkg:npm/left-pad", int(time.time()) - 100, Who("weight")
+    monkeypatch.setattr(weight, "KEY", by.pubkey)
+    thing = {"id": left}
+    first = review(bob, thing, "0.9", at=now)
+    held = review(ann, thing, "0.9", first, now + 1)  # ann, a seed, ran it: bob is weighed
+    old = review(bob, thing, "0.4", at=now + 2, need="read")
+    search = review(bob, thing, "0.2", at=now + 3, need="search")
+    read = review(bob, thing, "0.8", at=now + 4, need="read")  # its newest to read with
+    named = [["i", left], ["k", "pkg"]]
+    topics = [ann.topic(name, "Which to take.", at=now, more=named) for name in ("read", "other")]
+    events = [ann.sign(0, json.dumps({"nip05": "_@ann.dev"}), [], now), first, held, old,
+              search, read, *topics]
+    for e in events:
+        assert store.accept(c, e)[0], e
+    nip05.keep(c, ann.pubkey, "ann.dev", True, now)
+    weight.publish(c, by.secret, now + 10)
+    t = weight.weights(c)
+    bobs = (0.9 + 0.2 + 0.8) / 3  # pad, search and read
+    whole = round(100 * (t[ann.pubkey] * 0.9 + t[bob.pubkey] * bobs) / sum(t.values()))
+    verdict = kb.thing(c, left)["verdict"]
+    assert (verdict["rank"], verdict["comment_cnt"]) == (whole, 5) and "need" not in verdict
+    assert sorted(r["review"] for r in verdict["rests_on"]) == sorted(
+        e["id"] for e in (first, held, search, read))
+    assert kb.topic(c, "other")["verdicts"] == [verdict]
+    [said] = kb.topic(c, "read")["verdicts"]
+    assert (said["rank"], said["need"]) == (80, "read")
+    assert [r["review"] for r in said["rests_on"]] == [read["id"]]
+    page = web.topic_html("https://vouch.example", web.read_topic(c, "read"))
+    assert f"<dt>Verdict</dt><dd>{left}: 80 of 100 for read: 1 weighed review of 5" in page
+
+
 def test_a_ranked_verdict_reads_whole_its_weighed_keys_reviews_alone(c, ann, bob, carl, dave,
                                                                      monkeypatch):
     """What a ranked verdict rests on is read of the reviews its e tags name alone, those by keys
