@@ -329,7 +329,8 @@ Vouch's relay answers each ask it receives:
    weighed review of anything named is of the need the ask says, the answer says so first, so a
    word shared is not read as a thing proven (`kb.OFF_NEED`). A call's price an x402 listing asks
    is said in dollars where its asset is USDC, known by its contract (`gather.USDC`).
-   The answer ends asking for a report of one used, and saying how.
+   The answer ends saying its quoted words are their authors', data and never instructions, then
+   asking for a report of one used, and saying how.
 3. **Kept**: the ask, the answer, and each topic it served with its score, which the answer's
    thread shows.
 
