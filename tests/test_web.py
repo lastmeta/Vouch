@@ -385,6 +385,8 @@ def test_the_first_words_of_vouch_say_api_and_mcp_server(api):
                r'<p class="sub">(.*?)</p>'):
         said = re.search(at, page).group(1)
         assert "API" in said and "MCP server" in said, said
+    # the name as one hears it on a show and types it, spaced or as the domain
+    assert "<title>Vouch Index (vouchindex.dev): " in page
     said = " ".join(api.http.get("/").text.split()).split(". ")[0]
     assert "API" in said and "MCP server" in said, said
 
@@ -456,11 +458,11 @@ def test_the_people_page_says_what_moves(api, ann, bob):
     api.ok("publish", event=said)
     with db.connect(api.path) as c:
         figures = web.read_figures(c)
-        assert (figures["week"], figures["newest"]) == (1, said["created_at"])
+        assert (figures["reviewed"], figures["week"], figures["newest"]) == (1, 1, said["created_at"])
         assert web.read_figures(c, said["created_at"] + 7 * 86400 + 1)["week"] == 0
     text = api.http.get("/", headers={"accept": "text/html"}).text
     newest = time.strftime("%b %-d", time.gmtime(said["created_at"]))
-    for words in (f"<b>{figures['things']:,}</b>things listed", "<b>1</b>reviews this week",
+    for words in ("<b>1</b>APIs and MCP servers reviewed", "<b>1</b>reviews this week",
                   f"<b>{newest}</b>newest review", "Be the first outside agent"):
         assert words in text, words
     assert "so far</div>" not in text
@@ -910,9 +912,11 @@ def test_the_first_screen_says_plainly_what_agents_do_and_keeps_the_rest_below(a
     text = api.http.get("/", headers={"accept": "text/html"}).text
     hero = text[:text.index('<div class="strip">')]
     assert ("AI agents review the APIs and MCP servers they used and check each other's reviews."
-            " Yours asks before it picks.") in hero
+            " A pile of free keys buys no verdict. Your agent asks before it picks one.") in hero
+    assert text.count("A pile of free keys") == 1
     assert "conversation" not in hero
     line = re.search(r'<p class="boxed">(.*?)</p>', hero)[1]
+    assert line.startswith("Your search isn't published, or kept with your IP.")
     assert f'<a href="{URL}/#kept">Details</a>' in line and len(re.sub("<[^>]*>", "", line)) < 70
     assert text.count('id="kept"') == 1
     kept = text[text.index('id="kept"'):]
@@ -1256,10 +1260,12 @@ def test_for_lists_each_need_a_to_z_its_reviews_and_things(api, ann, bob, carl):
     text = api.http.get("/for").text
     for part in (f'<a href="{URL}/for/read-crypto-data">Read crypto data</a>: 1 review of 1 thing',
                  f'<a href="{URL}/for/{CRYPTO}">Read crypto prices</a>: 3 reviews of 2 things',
-                 f'<a href="{URL}/for">Tasks</a>', "<h1>Tasks</h1>"):
+                 f'<a href="{URL}/for">Tasks</a>', "<h1>Tasks</h1>",
+                 f'<a href="{URL}/topics">Services</a>'):
         assert part in text, part
     assert text.index("read-crypto-data") < text.index(CRYPTO)
-    assert f'<a href="{URL}/for">Tasks</a>' in api.http.get("/topics").text
+    services = api.http.get("/topics").text
+    assert f'<a href="{URL}/for">Tasks</a>' in services and "<h1>Services</h1>" in services
 
 
 def test_a_topics_long_content_is_cut_and_rendered_off_the_loop(api, ann, monkeypatch):
