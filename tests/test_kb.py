@@ -1172,6 +1172,18 @@ def test_an_ask_is_matched_on_the_words_that_tell_topics_apart(c, ann, bob):
     assert store.query(c, {"search": "investing"}) == ([], None)
 
 
+def test_a_picks_missing_words_leave_out_the_asks_framing(c, ann):
+    """"Which X should my agent use?" asks for X: "use" is a stop word, its stem the country's
+    too, so the word alone, and "my agent" names who asks: neither reads as a word a pick lacks,
+    while "agent" said of what is asked for still does."""
+    kept(c, ann.topic("fred", "US interest rates data API"),
+         ann.topic("ecb", "euro interest rates data API"))
+    named = kb.match(c, "Which euro interest rates API should my coding agent use, using Python?")
+    assert [(t["topic"], t["missing"]) for t in named] == [("ecb", ["python"])]
+    assert [t["topic"] for t in kb.match(c, "US")] == ["fred"]  # the country is no stop word
+    assert kb.match(c, "interest rates for a browser agent")[0]["missing"] == ["browser", "agent"]
+
+
 def test_a_topic_is_named_only_when_it_holds_two_of_the_asks_words_or_all_of_a_shorter_ask(c, ann):
     """Lucene's minimum_should_match: one word in common, such as 'api', names no topic."""
     kept(c, ann.topic("edgar", "SEC EDGAR filings API, its User-Agent rule"),

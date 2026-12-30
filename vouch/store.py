@@ -24,8 +24,9 @@ FOLLOWS = 3  # NIP-02's follow list: its p tags those its author follows, its ne
 POSTS = (1, COMMENT, WIKI)  # what one posts, which those following it read (notified): a note,
 # a comment, a topic's version
 # NLTK's English stop words (nltk_data, corpora/stopwords/english), the ones \w+ can yield, and
-# best and top: an ask's question words (which, what, how, should) tell no topic apart, nor do
-# those two, every ask here asking for the best
+# best and top, use, uses and using: an ask's question words (which, what, how, should) tell no
+# topic apart, nor do best and top, every ask here asking for the best, nor use, every one asking
+# what to use (the word, not its stem, "us", which is the country's too)
 STOP = set("""a about above after again against ain all am an and any are aren as at be because been
     before being below best between both but by can couldn d did didn do does doesn doing don down
     during each few for from further had hadn has hasn have haven having he her here hers herself
@@ -34,7 +35,7 @@ STOP = set("""a about above after again against ain all am an and any are aren a
     same shan she should shouldn so some such t than that the their theirs them themselves then
     there these they this those through to too top under until up ve very was wasn we were weren
     what when where which while who whom why will with won wouldn y you your yours yourself
-    yourselves""".split())
+    yourselves use uses using""".split())
 LINKED = re.compile(r"\]\([^)\s]*(\)?)|^\[[^\]\n]+\]:[ \t]*\S+[ \t]*$", re.M)  # a link's target,
 # and one no ) closes, so each is read once however many open (unlinked)
 ENDS = re.compile(r"(?<=[.!?])\s+|\n")  # where a sentence ends: after a word ending in . ! or ?,

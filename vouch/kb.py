@@ -24,6 +24,8 @@ LISTED = 192  # characters of a title or a summary a list says: what NIP-54's cl
 HALF, FIELDS = postings.HALF, postings.FIELDS  # of an ask's words; BM25F's columns
 MISSING = 5  # of the ask's words a topic lacks, a card names them up to as many, else says how
 # many: a pasted paragraph's words listed back under each choice were screens on a phone
+ASKER = re.compile(r"\b(?:my|our) (?:ai |coding )?agents?\b")  # who asks, as in "which X should
+# my agent use?": no word of what is asked for, so none a found thing is said to lack (stems)
 RARE = 1e-5  # a word under this share of all that is indexed says is hardly said (unsaid)
 FOUND = 5  # listings an answer names at most, beside its topics, one a namespace (found)
 WHOLE = FOUND  # things holding every word of an ask, as many as a block of listings, above which
@@ -198,10 +200,12 @@ def match(c, text):
 
 
 def stems(c, text):
-    """(asked, stem, said) of an ask's text: its words (store.words), each one's stem
-    (store.stemmed), and its stems, each once, in the ask's order."""
-    stem = store.stemmed(c, asked := store.words(text))
-    return asked, stem, list(dict.fromkeys(stem.values()))
+    """(asked, stem, said) of an ask's text: the words a found thing may be said to lack
+    (lacking), its words (store.words) less those of the phrase naming who asks (ASKER), each
+    one's stem (store.stemmed), and the stems of them all, each once, in the ask's order."""
+    stem = store.stemmed(c, words := store.words(text))
+    asked = store.words(ASKER.sub(" ", store.fold(text)))
+    return asked, stem, list(dict.fromkeys(stem[w] for w in words if w in stem))
 
 
 def need_terms(c, needs):
