@@ -2,6 +2,7 @@
 off the box."""
 import gzip
 import os
+import shutil
 import subprocess
 import time
 from pathlib import Path
@@ -33,10 +34,19 @@ def test_the_older_backups_here_are_gzipped_and_a_killed_pulls_part_goes(tmp_pat
     running.mkdir()
     os.utime(killed, (now - 7200, now - 7200))
 
-    for _ in range(2):  # the second run finds nothing left to do
+    (tmp_path / "bin").mkdir()  # a gzip as slow as a gigabyte's
+    (tmp_path / "bin" / "gzip").write_text(
+        f'#!/bin/sh\n[ "$1" != -1f ] || sleep 0.3\nexec {shutil.which("gzip")} "$@"\n')
+    (tmp_path / "bin" / "gzip").chmod(0o755)
+    env = {**os.environ, "PATH": f"{tmp_path / 'bin'}:{os.environ['PATH']}"}
+
+    for turn in range(2):  # the second run finds nothing left to do
         run = subprocess.run(["bash", str(deploy / "pull-backups.sh"), "-q"],
-                             capture_output=True, text=True)
+                             capture_output=True, text=True, env=env)
         assert (run.returncode, run.stdout, run.stderr) == (0, "", "")
+        if not turn:  # the run is back before the gzip ends, which goes on by itself
+            assert (here / names[-3] / "events.db").exists()
+        subprocess.run(["flock", str(here), "true"], check=True, timeout=30)  # the gzip ended
         assert sorted(p.name for p in here.iterdir()) == [".part-running", *names[2:]]
         for name in names[2:-2]:
             assert [p.name for p in (here / name).iterdir()] == ["events.db.gz"]

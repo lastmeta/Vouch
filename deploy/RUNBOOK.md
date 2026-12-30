@@ -183,7 +183,7 @@ each day and one before each deploy: each is a whole copy of a store `relay.GROW
 a day, so more would fill its disk before check-live's 80% can say so. Off the box, a run a day of
 `deploy/pull-backups.sh` pulls the newest, when newer, into the dev box's
 `/shared/vouch-live/backups` (the newest holds every event, so one between looks is not pulled), the
-history: the newest 7, all but the newest 2 with `events.db` gzipped, the oldest going while they take more than 10 GB of its shared disk. It
+history: the newest 7, all but the newest 2 with `events.db` gzipped (after the run has returned), the oldest going while they take more than 10 GB of its shared disk. It
 says when one went so, or the newest there is over 26 hours old:
 
     deploy/pull-backups.sh

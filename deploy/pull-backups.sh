@@ -41,10 +41,17 @@ if ./box.sh 'python3 - "$(docker volume inspect -f "{{.Mountpoint}}" vouch_pds-d
 then [ -n "$quiet" ] || echo "pulled $f"
 else echo "pulling the PDS failed"; rm -f "$part"; bad=1; fi
 ls "$pds" | grep -xE 'pds-[0-9]{8}-[0-9]{6}\.tar\.gz' | sort | head -n -$keep | while read -r old; do rm -f "$pds/$old"; done
-kept | head -n -2 | while read -r old; do
-  [ ! -f "$here/$old/events.db" ] || nice gzip -1f "$here/$old/events.db"
-  rm -f "$here/$old"/events.db-{shm,wal}  # a reader's, of the file as it was
-done
+# Gzipped apart from this run: a 1 GB store takes longer than a caller's time limit leaves (CHECK's,
+# 12-30), and a caller cut here leaves it to finish. It holds a lock on the folder, so two runs never
+# write one file, and who needs the .gz waits on it (flock <here> true).
+exec 9<"$here"
+if flock -n 9; then
+  kept | head -n -2 | setsid -f bash -c 'while read -r old; do
+    [ ! -f "$0/$old/events.db" ] || nice gzip -1f "$0/$old/events.db"
+    rm -f "$0/$old"/events.db-{shm,wal}  # left by a reader of the file as it was
+  done' "$here" >/dev/null 2>&1
+fi
+exec 9<&-
 while [ "$(du -sb "$here" | cut -f1)" -gt $most ] && old=$(kept | head -n -1 | head -1) \
   && [ -n "$old" ]; do rm -rf "${here:?}/$old"; over=1 bad=1; done
 newest=$(kept | tail -1)
