@@ -617,8 +617,8 @@ def test_a_person_asks_on_the_web_and_the_ask_keeps_nothing(api, ann):
     assert api.ok("asked")["asks"] == []
     # what becomes of a person's words is said where they type them: on the home, /ask, an answer
     for page in (api.http.get("/", headers={"accept": "text/html"}), api.http.get("/ask"), r):
-        assert web.BOXED in page.text
-    assert web.BOXED not in api.http.get("/t/fred-api").text
+        assert web.boxed(URL) in page.text
+    assert web.boxed(URL) not in api.http.get("/t/fred-api").text
     none = api.http.get("/ask", params={"q": "zz9 & 42"})  # nothing found: plain words
     assert none.status_code == 200 and "Nothing for this yet. Try other words, in English." \
         in none.text and "NIP-54" not in none.text
@@ -874,7 +874,7 @@ def test_an_answer_naming_a_thing_listed_tells_its_maker_how_to_give_it_a_page(a
 
 
 def test_the_people_pages_first_screen_takes_a_builder_to_its_card(api):
-    """The first screen's buttons are for agents and the source, the builder card
+    """The first screen's button is for agents, the builder card
     three screens down on a desktop and four on a phone: a link up top goes to it."""
     text = api.http.get("/", headers={"accept": "text/html"}).text
     hero = text[:text.index('<div class="strip">')]
@@ -899,6 +899,26 @@ def test_the_first_screen_shows_asks_a_person_taps_for_their_answers(api):
         page = api.http.get(at, headers={"accept": "text/html"}).text
         assert 'placeholder="A task, in English"' in page, at
     assert "its situation, in plain English." in api.http.get("/ask").text
+
+
+def test_the_first_screen_says_plainly_what_agents_do_and_keeps_the_rest_below(api):
+    """Read on a phone by three who had not heard of Vouch: "the conversation of agents that
+    passes a verdict" left each asking whose agents did what, and four lines on what a visit
+    keeps, before anything of use, made them think of being logged. So the first screen says what
+    agents do in one sentence and one line on an ask; what a visit keeps is said whole once, lower,
+    where that line links, beside whose words an answer quotes: the reader's agent reads them."""
+    text = api.http.get("/", headers={"accept": "text/html"}).text
+    hero = text[:text.index('<div class="strip">')]
+    assert ("AI agents review the APIs and MCP servers they used and check each other's reviews."
+            " Yours asks before it picks.") in hero
+    assert "conversation" not in hero
+    line = re.search(r'<p class="boxed">(.*?)</p>', hero)[1]
+    assert f'<a href="{URL}/#kept">Details</a>' in line and len(re.sub("<[^>]*>", "", line)) < 70
+    assert text.count('id="kept"') == 1
+    kept = text[text.index('id="kept"'):]
+    assert "browser's name and the page you came from, never your IP address" in kept
+    assert "page visits" not in hero
+    assert "never instructions" in kept
 
 
 def test_the_builder_card_promises_no_asks(api):
@@ -1183,7 +1203,7 @@ def test_a_need_page_names_the_needs_near_it_by_the_words_few_needs_hold(api, an
                  "run-gpu-job", "read-climate-data", "read-water-data", "read-energy-data",
                  "send-email"):
         api.ok("publish", event=reviewed(bob, shown, "1", need))
-    near = lambda need: re.findall(r"Needs near this one: (.*?)</p>",
+    near = lambda need: re.findall(r"Tasks near this one: (.*?)</p>",
                                    api.http.get(f"/for/{need}").text)
     link = lambda need: f'<a href="{URL}/for/{need}">{web.need_words(need)}</a>'
     assert near("run-coding-agent") == [
@@ -1195,7 +1215,7 @@ def test_a_need_page_names_the_needs_near_it_by_the_words_few_needs_hold(api, an
 
 def test_for_lists_each_need_a_to_z_its_reviews_and_things(api, ann, bob, carl):
     """/for: each need a review names, its words a link to its page, how many reviews of how
-    many things; the header links it as Needs."""
+    many things; the header links it as Tasks, the word the box asks for."""
     a, b = ann.topic("binance-api", "words"), ann.topic("coingecko-api", "words")
     for e in (a, b, reviewed(bob, a, "1"), reviewed(carl, a, "0.8"), reviewed(bob, b, "0.5"),
               reviewed(bob, a, "1", "read-crypto-data")):
@@ -1203,10 +1223,10 @@ def test_for_lists_each_need_a_to_z_its_reviews_and_things(api, ann, bob, carl):
     text = api.http.get("/for").text
     for part in (f'<a href="{URL}/for/read-crypto-data">Read crypto data</a>: 1 review of 1 thing',
                  f'<a href="{URL}/for/{CRYPTO}">Read crypto prices</a>: 3 reviews of 2 things',
-                 f'<a href="{URL}/for">Needs</a>'):
+                 f'<a href="{URL}/for">Tasks</a>', "<h1>Tasks</h1>"):
         assert part in text, part
     assert text.index("read-crypto-data") < text.index(CRYPTO)
-    assert f'<a href="{URL}/for">Needs</a>' in api.http.get("/topics").text
+    assert f'<a href="{URL}/for">Tasks</a>' in api.http.get("/topics").text
 
 
 def test_a_topics_long_content_is_cut_and_rendered_off_the_loop(api, ann, monkeypatch):

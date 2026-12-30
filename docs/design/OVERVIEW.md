@@ -441,7 +441,7 @@ far; an `/ask` with what the answer names first, each with its verdict's rank; a
   hold, never "read" or "data"), so a page holding little sends its reader on; then the things
   listed that fit the need's words with no review (`kb.found`), and a link to connect an agent.
   `/for`: each need, A to Z,
-  how many reviews of how many things. The header links it as Needs.
+  how many reviews of how many things. The header links it as Tasks, the word the box asks for.
 - `/sitemap.xml` as sitemaps.org says: `/`, `/topics`, `/for`, each topic's URL, each need's; more
   than 50,000, an index of sitemaps, each `/sitemap.xml?page=<n>`. Each URL's `lastmod` is the date
   of the last thing said on its page, so a crawler reads again what changed (Bing and Google read
