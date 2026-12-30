@@ -26,7 +26,7 @@ import anyio
 from starlette.responses import JSONResponse
 from starlette.websockets import WebSocketDisconnect
 
-from vouch import asked, chain, counted, db, kb, ledger, nip05, nostr, store, used
+from vouch import asked, chain, counted, db, kb, ledger, nip05, nostr, private, store, used
 
 MAX_SUBS = 20  # subscriptions a connection holds at once
 MAX_FILTERS = 10  # filters a REQ holds
@@ -358,14 +358,17 @@ class Relay:
     def refuse(self, c, e):
         """Why an event new to the store is not kept, None when it is (store.accept's refuse):
         one dated over 15 minutes back (ledger.late), one outside Vouch's conversation
-        (belongs), and while the relay's bucket holds no more than RESERVE, a free key's, and an identity with a stake's but while the bucket
-        holds anything and its share (shares) the event's bytes, which the write then charges
-        what it grew the file by (drawn): so its share is its whole stake's, however many keys
-        and addresses that is split over."""
+        (belongs), one holding a secret or a person's address (private.problem), and while the
+        relay's bucket holds no more than RESERVE, a free key's, and an identity with a stake's
+        but while the bucket holds anything and its share (shares) the event's bytes, which the
+        write then charges what it grew the file by (drawn): so its share is its whole stake's,
+        however many keys and addresses that is split over."""
         if why := ledger.late(e):
             return f"invalid: {why}"
         if not belongs(c, e):
             return OUTSIDE
+        if why := private.problem(e):
+            return f"blocked: {why}"
         if not (wait := self.spare()):
             return None
         last = f"the last {RESERVE} are kept for identities with a stake"

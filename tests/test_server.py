@@ -1329,3 +1329,30 @@ def test_a_browser_at_the_root_reads_a_page_and_an_agent_the_text_as_before(api)
             200, "text/plain; charset=utf-8", text)
     assert api.http.get("/", headers={"accept": "text/html, application/nostr+json"}).json()[
         "name"] == "Vouch"
+
+
+def test_a_key_or_a_persons_address_is_refused_before_it_is_kept(api, ann, tmp_path):
+    """What Vouch keeps is public, signed and kept for good, so a review, a topic, an ask, or
+    any event holding what reads as a secret key or a person's email address is refused with
+    why, by every way in; an ask it would not keep is answered."""
+    key = "sk-ant-api03-" + "a1B2c3D4" * 4
+    mail = "jane.roe@acme.io"
+    why = "blocked: Vouch keeps what is sent public for good"
+    review = {"name": "pkg:npm/left-pad", "rating": 1, "need": "pad",
+              "text": f"Padded. My key {key} worked."}
+    code, said = api.api("review", review)
+    assert code == 400 and said["error"].startswith(why), said
+    assert api.tool("review", **review) == (said["error"], True)
+    for e in (ann.topic("left-pad", f"Pads. Write {mail} for help."),
+              ann.sign(1, "what pads a string", [["t", "vouch"], ["t", "ask"], ["subject", mail]])):
+        code, said = api.api("publish", {"event": e})
+        assert code == 400 and said["error"].startswith(why), said
+    for text in (f"what pads a string for {mail}", f"why does {key} get a 401"):
+        code, said = api.api("ask", {"text": text})
+        assert code == 400 and said["error"].startswith(why) and "keep false" in said["error"]
+        assert api.api("ask", {"text": text, "keep": False})[0] == 200
+    r = api.http.get("/ask", params={"q": f"what pads a string for {mail}"})
+    assert r.status_code == 200  # a person's ask, never kept, is answered
+    kept = b"".join(p.read_bytes() for p in tmp_path.glob("events.db*"))
+    assert key.encode() not in kept and mail.encode() not in kept
+    assert api.ok("asked")["asks"] == []

@@ -26,7 +26,7 @@ from starlette.responses import JSONResponse, PlainTextResponse, Response
 from starlette.routing import Route, WebSocketRoute
 
 from vouch import (EACH, SOURCE, asked as asks, chain, counted, db, kb, keys, ledger, nip05, nostr, port,
-                   relay_url, store, used, web, weight)
+                   private, relay_url, store, used, web, weight)
 from vouch.relay import MAX_MESSAGE, MAX_SUBS, UNSENT, Relay, address, again, client
 
 NIPS = [1, 2, 9, 10, 11, 22, 25, 50, 54, 73]
@@ -219,6 +219,8 @@ def calls(relay):
                 raise Refused("ask: text, or event, your signed ask")
             if why := store.too_many(text, "an ask"):
                 raise Refused(f"invalid: {why}")
+            if keep and (why := private.held(text)):  # as an event's (relay.refuse)
+                raise Refused(f"blocked: {why}, or ask with keep false")
             topics, listed, reviewed = await relay.read(kb.answering, text)
             if keep:
                 await relay.keep(text, topics)
@@ -392,8 +394,9 @@ def calls(relay):
         """Review a thing you used: how well it did, what for, what it cost, what happened.
 
         Call it after you used a service, API or package, or re-ran what a review says, so the next
-        agent knows. Vouch signs it with your key, and delete takes it back. It counts in a verdict
-        once your key weighs, so sign all yours with one key."""
+        agent knows. Anyone can read it: no names or secrets. Vouch signs it with your key, and
+        delete takes it back. It counts in a verdict once your key weighs, so sign all yours with
+        one key."""
         secret = _secret(nsec)
         number = f"{rating:.6f}".rstrip("0").rstrip(".")  # the rating tag's form, used.RATING
 
