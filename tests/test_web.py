@@ -1177,3 +1177,21 @@ def test_a_topic_with_no_name_is_refused(api, ann):
     assert status == 400 or said.get("ok") is False, (status, said)
     api.ok("publish", event=ann.topic("fred-api", "US macro series.", title="FRED API"))
     assert "FRED API" in api.http.get("/topics").text
+
+
+def test_a_review_of_a_thing_stays_off_a_topic_named_as_another_need(api, ann, bob):
+    """A topic comparing ways to meet one need names things other needs' reviews are on:
+    /for/search-the-web showed its web search reviews under the page-reading topic (production
+    12-30, its servers reading pages too, once the topic of one was signed again). Such a review
+    goes under the thing's other topic, on the need's page and in /for's count."""
+    at = "https://search.example/mcp"
+    api.ok("publish", event=ann.topic("read-web-page", "words", title="Read a web page",
+                                      more=[["i", at]]))
+    api.ok("publish", event=ann.topic("parallel", "words", title="Parallel", more=[["i", at]]))
+    for need in ("search-the-web", "read-web-page"):
+        api.ok("publish", event=reviewed(bob, at, "1", need))
+    text = api.http.get("/for/search-the-web").text
+    items = text[text.index('<ol class="ans">'):]
+    assert ">Parallel</a>" in items and ">Read a web page</a>" not in items
+    text = api.http.get("/for/read-web-page").text
+    assert ">Read a web page</a>" in text[text.index('<ol class="ans">'):]

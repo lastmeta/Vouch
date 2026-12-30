@@ -513,11 +513,15 @@ def reviews_for(c, since=0):
     return [(said, e, r["on"]) for r in rows if (said := used.need(e := store.event(r)))]
 
 
-def under(c, at):
-    """What a need's page shows a review under, by what it is on (reviews_for): a topic by its
+def under(c, at, need, needs):
+    """What need's page shows a review under, by what it is on (reviews_for): a topic by its
     name; a thing (a ':' in it, which no topic's name holds) under the first topic naming it
-    (kb.naming), else itself."""
-    return next((r["d"] for r in kb.naming(c, at)), at) if ":" in at else at
+    (kb.naming) that is not another need's (needs, those reviews name: read-web-page compares
+    page readers, so a web search review of one that searches too goes under its own topic),
+    else itself."""
+    if ":" not in at:
+        return at
+    return next((r["d"] for r in kb.naming(c, at) if r["d"] == need or r["d"] not in needs), at)
 
 
 def rating_of(newest, weights):
@@ -568,9 +572,10 @@ def read_need(c, need):
     sends its reader on."""
     groups, weights, things, shown, quotes = {}, {}, [], set(), {}
     every = reviews_for(c)
+    needs = {said for said, _, _ in every}
     for said, e, on in every:
         if said == need:
-            groups.setdefault(under(c, on), []).append((on, e))
+            groups.setdefault(under(c, on, need, needs), []).append((on, e))
     if not groups:
         return None
     for at, found in groups.items():
@@ -597,7 +602,7 @@ def read_need(c, need):
             quotes.update(quoted(c, thing["fits"]))
         things.append(thing)
     things.sort(key=lambda t: (-t["expected"], -t["mean"], -t["reviewers"], -t["newest"]))
-    nearby = near(c, need, {said for said, _, _ in every})
+    nearby = near(c, need, needs)
     forms = written(c, [need, *nearby])
     words = need_words(need, forms)
     listed = [t for t in kb.found(c, words) if not t["reviews"] and t["id"] not in shown][:kb.FOUND]
@@ -695,7 +700,7 @@ def read_needs(c):
         n[0] += 1
         n[1].add(at)
     forms = written(c, needs)
-    return [(need, need_words(need, forms), n, len({under(c, at) for at in ons}))
+    return [(need, need_words(need, forms), n, len({under(c, at, need, needs.keys()) for at in ons}))
             for need, (n, ons) in sorted(needs.items())]
 
 
