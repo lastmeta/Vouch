@@ -622,11 +622,11 @@ def test_a_person_asks_on_the_web_and_the_ask_keeps_nothing(api, ann):
     # a word nothing says, as a typo is, is named, found or not; "api" and "of" are not
     typo = api.http.get("/ask", params={"q": "Emial api of a domian"}).text
     assert ("Nothing for this yet. Hardly anything here says “emial”, “domian”: check the spelling,"
-            " or try other words.") in typo
+            " or try other words, in English.") in typo
     four = api.http.get("/ask", params={"q": "emial domian crpyto seires"}).text
     assert "“emial”, “domian”, “crpyto”: check" in four  # three at most
     found = api.http.get("/ask", params={"q": "macro seires api"}).text
-    assert "<p>Hardly anything here says “seires”: check the spelling, or try other words.</p>" \
+    assert "<p>Hardly anything here says “seires”: check the spelling, or try other words, in English.</p>" \
         in found and 'class="ans"' in found
     assert "Hardly anything" not in api.http.get("/ask", params={"q": "macro series api"}).text
     assert api.http.get("/ask", params={"q": "a " * 1100 + " ".join(map(str, range(1100)))}

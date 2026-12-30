@@ -227,7 +227,8 @@ def spelled(unsaid):
     """The line naming the words of an ask that hardly anything says (kb.unsaid), so their
     writer sees a typo; none where there are none."""
     words = ", ".join(f"\u201c{esc(x)}\u201d" for x in unsaid)
-    return words and f"Hardly anything here says {words}: check the spelling, or try other words."
+    return words and (f"Hardly anything here says {words}: check the spelling, or try other words,"
+                      " in English.")
 
 
 def nothing(q, typo=""):
