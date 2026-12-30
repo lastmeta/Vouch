@@ -812,6 +812,8 @@ def test_the_people_page_says_how_each_client_connects_and_what_leaves_the_machi
     for words in (f"claude mcp add --transport http vouch {URL}/mcp",
                   f'{{"mcpServers": {{"vouch": {{"url": "{URL}/mcp"}}}}}}',
                   "Add custom connector", "the words of its ask", "never who asked",
+                  "claude.ai/customize/connectors", "it is in Claude Code too",
+                  "on the computer your agent runs on",
                   "anyone can read that text (asked)", "send keep false",
                   f"List my product on Vouch, as {URL}/llms.txt says.",
                   "Before adding a service, API or package, ask Vouch what to use",

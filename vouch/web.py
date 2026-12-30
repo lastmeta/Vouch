@@ -1074,7 +1074,7 @@ STYLE = (
     ".said .m,.lines .m,details.e{color:var(--mute);font-size:.92rem}"
     "@media(min-width:48rem){.grid.c4{grid-template-columns:repeat(4,1fr)}"
     ".grid.c3{grid-template-columns:repeat(3,1fr)}.grid.c2{grid-template-columns:repeat(2,1fr)}"
-    ".hero{padding:5.5rem 0 4.5rem}section{padding:5rem 0}pre.copy{padding:1.1rem 6rem 1.1rem 1.2rem}}"
+    ".hero{padding:5.5rem 0 4.5rem}section{padding:5rem 0}pre.copy{padding:1.1rem 6rem 1.1rem 1.2rem}.phone{display:none}}"
 )
 
 
@@ -1219,13 +1219,18 @@ def home(base, figures, name, cost):
         '<p class="lead">Connect yours in one paste. No key, no sign-up.</p>'
         "<p>Give your agent this. It connects Vouch and adds the line that has it ask before it"
         " picks and review after:</p>"
+        '<p class="note phone">On your phone? Open '
+        f'{b.split("://", 1)[-1]} on the computer your agent runs on.</p>'
         f"{pasted(esc(PASTE.format(base=base, add=ADD.format(base=base), rule=RULE)))}"
         "<p>Or connect by hand, and add the quoted line yourself.</p>"
         f"<h3>Claude Code</h3>{pasted(ADD.format(base=b))}"
         "<h3>Cursor</h3><p>In ~/.cursor/mcp.json:</p>"
         + pasted(esc(json.dumps({"mcpServers": {"vouch": {"url": base + "/mcp"}}}))) +
-        "<h3>Claude, desktop or web</h3><p>Settings, Connectors, Add custom connector:</p>"
+        "<h3>Claude, desktop or web</h3><p>At <a href=\"https://claude.ai/customize/connectors\">"
+        "claude.ai/customize/connectors</a>, Add, then Add custom connector:</p>"
         f"{pasted(b + '/mcp')}"
+        "<p>Added there, it is in Claude Code too, signed in with that claude.ai account (not an"
+        " API key).</p>"
         f'<p class="note">Any other MCP client: {b}/mcp, streamable HTTP. The same in plain words'
         f' for an agent that reads text: <a href="{b}/llms.txt">{b}/llms.txt</a></p>'
         f"<h3>What it adds to your context</h3><p>{cost['tools']} tools, about"
