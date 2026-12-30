@@ -121,6 +121,16 @@ def need(e):
     return next((t[1] for t in e["tags"] if t[0] == "l" and t[2:3] == [FOR]), "")
 
 
+def reviews_for(c, since=0):
+    """[(its need, review, what it is on: used's topic, a topic's name or a thing's NIP-73 id)] of
+    each use report in view that names a need (used.need), kept past the events' row since."""
+    rows = c.execute(
+        "select e.*, u.topic as \"on\" from used u join events e on e.id = u.report where e.id in"
+        " (select event from tags where name = 'l') and e.rowid > ? and e.hidden_by is null",
+        (since,))
+    return [(said, e, r["on"]) for r in rows if (said := need(e := store.event(r)))]
+
+
 def ran(e):
     """The id of the review e ran again, None when it ran none: e is a review replying to a
     comment (NIP-22's parent, e and k 1111)."""

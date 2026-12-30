@@ -4,6 +4,7 @@ and answered by Vouch's own key; a topic's, a thread's and a thing's views."""
 import math
 import re
 import time
+from collections import Counter
 
 from vouch import gather, ledger, nip05, nostr, postings, store, used, weight
 
@@ -36,6 +37,9 @@ PRIOR = 1, 2  # Laplace's rule of succession: one success in two trials more, so
 # weighed is expected to rate 1/2 (expected)
 PROVES = {gather.REGISTRY: "is its publisher's, as the MCP registry proved",  # a maker's
           gather.NPM: "is its publisher's, as npm proved", gather.BAZAAR: "serves it"}  # (found)
+# verbs a need's name opens with that an ask says another way or not at all, its object naming the
+# task without it (must_say): "list an MCP server" and "notify search engines" are not theirs
+VERBS = {"find", "get", "host", "read", "rent", "run", "send"}
 PAID = ("price", "calls", "payers")  # what a listing of a thing paid for by x402 says beside
 # (gather.bazaar), said where it is
 
@@ -200,6 +204,38 @@ def stems(c, text):
     return asked, stem, list(dict.fromkeys(stem.values()))
 
 
+def need_terms(c, needs):
+    """{need: the stems of its name's words, in order} of needs, and {stem: how many of them hold
+    it}, the words as a search matches them (store.words, store.stemmed): "coding" is "code"."""
+    words = {n: store.words(n.replace("-", " ")) for n in needs}
+    stem = store.stemmed(c, sorted({w for said in words.values() for w in said}))
+    terms = {n: [stem[w] for w in said if w in stem] for n, said in words.items()}
+    return terms, Counter(t for held in terms.values() for t in set(held))
+
+
+def must_say(terms):
+    """Of a need's stems (need_terms), those an ask holds to say it: all, but the verb it opens
+    with (VERBS) and a closing "data", each left out where two remain. So "youtube transcripts"
+    says get-youtube-transcripts, and an app "for email" not send-email, nor a balance read
+    read-us-margin-balances."""
+    if len(terms) > 2 and terms[0] in VERBS:
+        terms = terms[1:]
+    return set(terms[:-1] if len(terms) > 2 and terms[-1] == "data" else terms)
+
+
+def need_asked(c, said):
+    """(need, the stems that say it) of the need the ask's stems said say whole (must_say), of
+    those reviews name; of several, the one of the rarest words among the needs (their inverse
+    document frequencies, summed); None where they say none."""
+    terms, df = need_terms(c, {need for need, _, _ in used.reviews_for(c)})
+    whole = {need: sum(math.log(len(terms) / df[t]) for t in must)
+             for need, held in terms.items() if (must := must_say(held)) and must <= said}
+    if not whole:
+        return None
+    need = max(sorted(whole), key=whole.get)
+    return need, must_say(terms[need])
+
+
 def unsaid(c, text):
     """The words of an ask, three of them at most, that hardly anything here says, as a typo is:
     of four letters or more, held by no topic, listing or review, or by under RARE of them all
@@ -357,12 +393,18 @@ def answering(c, text):
     reviewed for DNS led a GPU job's ask over the GPU host reviewed for one; cut by words
     before it was reranked, the relay its index found sixth, rated 1, was left out for its
     first, rated 0 (production, 12-19)."""
-    said = set(stems(c, text)[2])
+    _, stem, stemmed = stems(c, text)
+    said = set(stemmed)
+    must = (need_asked(c, said) or (None, set()))[1]
+
+    def judge(t):
+        off = bool(must and (t["missed"] > MISSING  # past those it names: taken as lacking one
+                             or must & {stem.get(w) for w in t["missing"]}))
+        return {**t, "expected": expectation(c, said, t, off),
+                **({} if fitting(c, said, t, off) else {"off_need": True})}
 
     def best(b):
-        return sorted(({**t, "expected": expectation(c, said, t),
-                        **({} if fitting(c, said, t) else {"off_need": True})} for t in b),
-                      key=lambda t: ranked(t)[:2], reverse=True)
+        return sorted(map(judge, b), key=lambda t: ranked(t)[:2], reverse=True)
     topics, listed = cut(match(c, text), found(c, text))
     topics, listed = best(topics)[:MOST], best(listed)[:FOUND]
     topics, listed, reviewed = whole(*cut(topics, listed, best(by_reviews(c, text, topics,
@@ -370,25 +412,34 @@ def answering(c, text):
     return topics, listed, reviewed[:FOUND]
 
 
-def fitting(c, said, t):
+def fitting(c, said, t, off=False):
     """The weighed reviews a card's verdicts rest on (weight.shown's rests_on, each once) whose
     need the ask says: more than HALF of its words (used.need), stemmed as an ask's are, among
-    the ask's stems said; a review naming no need, or an ERC-8004 rating, fits none."""
+    the ask's stems said; a review naming no need, or an ERC-8004 rating, fits none. A card off
+    the need the ask says whole (off: it lacks a word of need_asked's) rests on the reviews of a
+    need said whole (must_say) alone, so none said in part lifts it over what holds that need."""
     rests = {r["review"]: r for v in t.get("verdicts", ()) for r in v["rests_on"] if "review" in r}
     needs = {id: store.words(used.need(store.get(c, id))) for id in rests}
     words = list({w for need in needs.values() for w in need})
     stem = store.stemmed(c, words) if words else {}
-    return [r for id, r in rests.items() if (need := {stem[w] for w in needs[id] if w in stem})
-            and len(need & said) > HALF * len(need)]
+
+    def says(id):
+        need = [stem[w] for w in needs[id] if w in stem]
+        if off:
+            must = must_say(need)
+            return must and must <= said
+        return len(said & set(need)) > HALF * len(set(need))
+    return [r for id, r in rests.items() if says(id)]
 
 
-def expectation(c, said, t):
+def expectation(c, said, t, off=False):
     """The rating a card is expected to have (expected) by its weighed reviews of the need the
     ask's stems say (fitting): a thing's, over all its ids; a topic's, the best of the things
     it names (each a verdict of its own), as it compares them, those that failed too, and
     answers with the best."""
     each = [[v] for v in t.get("verdicts", ())] if "topic" in t else [t.get("verdicts", ())]
-    return max((expected(fitting(c, said, {"verdicts": v})) for v in each), default=expected(()))
+    return max((expected(fitting(c, said, {"verdicts": v}, off)) for v in each),
+               default=expected(()))
 
 
 def expected(rests):

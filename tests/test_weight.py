@@ -549,3 +549,29 @@ def test_a_topic_is_expected_at_the_best_of_the_things_it_names(c, ann, bob, mon
     topics = kb.answering(c, "free option chain data")[0]
     assert [(t["topic"], round(t["expected"], 3)) for t in topics] == [
         ("compared", 0.567), ("untried", 0.5), ("dead", 0.333)]
+
+
+def test_a_review_of_a_need_said_in_part_lifts_nothing_above_what_holds_the_need_said(
+        c, ann, bob, monkeypatch):
+    """Where the ask says a need whole (kb.need_asked), a thing lacking one of that need's words
+    rests on no review of a need the ask says only in part: asked which web search MCP server,
+    the MCP Registry's page, reviewed for listing one and saying no "web", led the search's
+    (production, 12-30). One holding the need's words keeps such a review."""
+    by = Who("weight")
+    monkeypatch.setattr(weight, "KEY", by.pubkey)
+    now, ask = int(time.time()) - 100, "which web search MCP server should my agent use"
+    ways = [("registry", "Where an agent lists its MCP server.", "1", "list-mcp-server"),
+            ("search", "A web search MCP server.", "0.8", "search-the-web"),
+            ("compared", "Web search MCP servers compared.", "1", "compare-web-search")]
+    events = [ann.sign(0, json.dumps({"nip05": "_@ann.dev"}), [], now)]
+    for n, (name, said, rating, need) in enumerate(ways, 1):
+        at = f"https://{name}.example/"
+        events += [bob.topic(name, said, at=now + n, more=[["i", at]]),
+                   review(ann, {"id": at}, rating, at=now + n, need=need)]
+    for e in events:
+        assert store.accept(c, e)[0], e
+    nip05.keep(c, ann.pubkey, "ann.dev", True, now)
+    weight.publish(c, by.secret, now + 10)
+    topics = kb.answering(c, ask)[0]
+    assert [(t["topic"], round(t["expected"], 3), t.get("off_need", False)) for t in topics] == [
+        ("compared", 0.667, False), ("search", 0.6, False), ("registry", 0.5, True)]

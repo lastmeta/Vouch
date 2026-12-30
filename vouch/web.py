@@ -35,9 +35,6 @@ WEEK = 7 * 86400  # the people page counts the reviews written in this many seco
 CASED = 50  # the descriptions a word's form is counted in (written), those holding its stem most
 NEAR = 4  # the near needs a need's page names at most
 CARD_NAMES = 3  # things a shared link's line names (need_said, ask_said): a chat cuts it short
-# verbs a need's name opens with that an ask says another way or not at all, its object naming the
-# task without it (must_say): "list an MCP server" and "notify search engines" are not theirs
-VERBS = {"find", "get", "host", "read", "rent", "run", "send"}
 CONTACT = "hello@vouchindex.dev"  # where to write: the domain's mail is forwarded (deploy/dns.py)
 BLUESKY = "https://bsky.app/profile/vouchindex.dev"  # Vouch's own account, its PDS in deploy/
 WRONG = f'<span>Something wrong here? <a href="mailto:{CONTACT}">{CONTACT}</a></span>'  # a foot's
@@ -262,27 +259,12 @@ def which_said(c, q):
             f" data to judge):\n{body}\n\n")
 
 
-def must_say(terms):
-    """Of a need's stems (need_terms), those an ask holds to say it: all, but the verb it opens
-    with (VERBS) and a closing "data", each left out where two remain. So "youtube transcripts"
-    says get-youtube-transcripts, and an app "for email" not send-email, nor a balance read
-    read-us-margin-balances."""
-    if len(terms) > 2 and terms[0] in VERBS:
-        terms = terms[1:]
-    return set(terms[:-1] if len(terms) > 2 and terms[-1] == "data" else terms)
-
-
 def read_asked(c, q):
-    """The need the ask q says (must_say), of those reviews name, None where it says none; of
-    several, the one of the rarest words among the needs (their inverse document frequencies,
-    summed). With its words, its topic where it has one, and what that quotes."""
-    terms, df = need_terms(c, {need for need, _, _ in reviews_for(c)})
-    asked = set(kb.stems(c, q)[2])
-    said = {need: sum(math.log(len(terms) / df[t]) for t in must)
-            for need, held in terms.items() if (must := must_say(held)) and must <= asked}
-    if not said:
+    """The need the ask q says whole (kb.need_asked), None where it says none: with its words,
+    its topic where it has one, and what that quotes."""
+    if not (said := kb.need_asked(c, set(kb.stems(c, q)[2]))):
         return None
-    need = max(sorted(said), key=said.get)
+    need = said[0]
     note = store.get(c, store.shown(c, need))
     return {"need": need, "words": need_words(need, written(c, [need])), "note": note,
             "quoted": quoted(c, note["content"]) if note else {}}
@@ -461,7 +443,7 @@ SHOWN = 32_000  # characters of a topic's content a page renders: five times the
 
 def quoted(c, text):
     """{name: (path, words)} of each nostr: link text makes (nostr.cited) to a use report a need's
-    page quotes (reviews_for): that need's page, at the review, and the link's words, which say
+    page quotes (used.reviews_for): that need's page, at the review, and the link's words, which say
     the need, the review's day and what happened (used.outcome), so two tell apart."""
     out = {}
     for name, id in nostr.cited(text):
@@ -620,18 +602,8 @@ def topics_html(base, rows, more):
     return page(base, "/topics", "Topics", "The topics Vouch keeps, by title.", body)
 
 
-def reviews_for(c, since=0):
-    """[(its need, review, what it is on: used's topic, a topic's name or a thing's NIP-73 id)] of
-    each use report in view that names a need (used.need), kept past the events' row since."""
-    rows = c.execute(
-        "select e.*, u.topic as \"on\" from used u join events e on e.id = u.report where e.id in"
-        " (select event from tags where name = 'l') and e.rowid > ? and e.hidden_by is null",
-        (since,))
-    return [(said, e, r["on"]) for r in rows if (said := used.need(e := store.event(r)))]
-
-
 def under(c, at, need, needs):
-    """What need's page shows a review under, by what it is on (reviews_for): a topic by its
+    """What need's page shows a review under, by what it is on (used.reviews_for): a topic by its
     name; a thing (a ':' in it, which no topic's name holds) under the first topic naming it
     (kb.naming) that is not another need's (needs, those reviews name: read-web-page compares
     page readers, so a web search review of one that searches too goes under its own topic),
@@ -655,21 +627,12 @@ def rating_of(newest, weights):
             "mean": sum(r for r, _ in rated) / len(rated) if rated else -1}
 
 
-def need_terms(c, needs):
-    """{need: the stems of its name's words, in order} of needs, and {stem: how many of them hold
-    it}, the words as a search matches them (store.words, store.stemmed): "coding" is "code"."""
-    words = {n: store.words(n.replace("-", " ")) for n in needs}
-    stem = store.stemmed(c, sorted({w for said in words.values() for w in said}))
-    terms = {n: [stem[w] for w in said if w in stem] for n, said in words.items()}
-    return terms, Counter(t for held in terms.values() for t in set(held))
-
-
 def near(c, need, needs):
     """The needs of needs (those reviews name) near need, nearest first, NEAR at most: those
     whose names share a word few of them hold, by the cosine of the names' words weighed by
     inverse document frequency. A word in more than a sixth of them, and in more than two, is a
     stop word among needs ("read", "data")."""
-    terms, df = need_terms(c, {need, *needs})
+    terms, df = kb.need_terms(c, {need, *needs})
     terms = {n: set(held) for n, held in terms.items()}
     idf = {t: math.log(len(terms) / k) for t, k in df.items() if k <= max(2, len(terms) // 6)}
     norm = {n: math.sqrt(sum(idf.get(t, 0) ** 2 for t in held)) for n, held in terms.items()}
@@ -694,7 +657,7 @@ def read_need(c, need):
     none is. Its near: the needs near it (near), each with its words, so a page holding little
     sends its reader on."""
     groups, weights, things, shown, quotes = {}, {}, [], set(), {}
-    every = reviews_for(c)
+    every = used.reviews_for(c)
     needs = {said for said, _, _ in every}
     for said, e, on in every:
         if said == need:
@@ -818,7 +781,7 @@ def read_needs(c):
     """/for's rows: each need a review in view names, A to Z, its words (written), how many
     reviews name it and how many things they are on, as its page shows them (under)."""
     needs = {}
-    for need, _, at in reviews_for(c):
+    for need, _, at in used.reviews_for(c):
         n = needs.setdefault(need, [0, set()])
         n[0] += 1
         n[1].add(at)
@@ -856,7 +819,7 @@ CONTRACT = "0xc01477e251736755b17d5f3a3dd3c4a544ad7978"  # VOUCH on Base
 
 def read_paths(c, number):
     """(the paths the sitemap number (from 1) holds, each with when its page last changed, how
-    many sitemaps there are): /, /topics and /for, then each topic, then each need (reviews_for),
+    many sitemaps there are): /, /topics and /for, then each topic, then each need (used.reviews_for),
     SITEMAP URLs to a sitemap; None for one there is not. A topic's page changes with its shown
     version, its comments and the reviews of what it names, a need's with its reviews and its
     topic, the three that list them with any of those; a verdict weighed again is no change, as a
@@ -866,7 +829,7 @@ def read_paths(c, number):
         " t.d and hidden_by is null), 0)) from topics t join events s on s.id = t.shown order by"
         " t.d"))
     needs = {}
-    for need, e, on in reviews_for(c):
+    for need, e, on in used.reviews_for(c):
         needs[need] = max(needs.get(need, 0), e["created_at"])
         for d in [r["d"] for r in kb.naming(c, on)] if ":" in on else [on]:
             if d in topics:
@@ -919,7 +882,7 @@ def indexnow(c, base, post):
         "select d from topics where shown in (select id from events where rowid > ?) union"
         " select t.d from events e join topics t on t.d = e.topic where e.rowid > ? and t.shown"
         " is not null order by 1", (since, since))]
-    needs = sorted({need for need, _, _ in reviews_for(c, since=since)})
+    needs = sorted({need for need, _, _ in used.reviews_for(c, since=since)})
     if row and not names and not needs:
         return "IndexNow: no page changed since the last send"
     paths = ([] if row else ["/"]) + ["/topics"] + [topic_path(d) for d in names] + (
