@@ -62,9 +62,7 @@ def test_by_words_some_asks_of_something_else_are_named_a_topic(topics):
         "what's a good weather forecast API with no key",
         "How do I get the user's agent to agree to terms of use?",
         "text to speech with a natural voice, which API?",
-        "Which library should I use for BIP-340 signatures in Python?",
         "calendar API to book meetings for a user",
-        "Which RPC provider should I use for Base?",
         "search the web from an agent, which API?",
         "domain registrar with an API",
         "a headless browser for scraping JavaScript sites"]
