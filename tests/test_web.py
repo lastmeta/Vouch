@@ -865,14 +865,41 @@ def test_an_answer_naming_a_thing_listed_tells_its_maker_how_to_give_it_a_page(a
     listed = {"name": "in.gst/check", "title": "GST check", "description": "Checks a GSTIN.",
               "id": "https://gst.example/mcp", "reviews": 0, "verdicts": [], "expected": 0.5}
     text = web.ask_html(URL, "validate an Indian GSTIN", ([], [listed], []))
-    told = ("<p>Made one of these? Your agent can give it its own page: tell it</p>"
-            + web.listing(URL))
+    told = ("<p>Made one of these? Your agent can list it here free, on a page of its own: tell"
+            " it</p>" + web.listing(URL))
     assert told in text and text.index("GST check") < text.index(told), text
     assert f"<script>{web.COPY}</script>" in text
     assert ".page pre:not(.copy){" in web.STYLE  # else a page's pre ground hid its light text
     for none in (web.ask_html(URL, "validate an Indian GSTIN", ([], [], [])),
                  web.ask_html(URL, "", "")):
         assert "Made one" not in none and "<script" not in none
+
+
+@pytest.mark.parametrize("q", ["register my AI agent so others can discover it",
+                               "Where can I list my MCP server?",
+                               "publish our SaaS where agents will look",
+                               "how do I get my API discovered"])
+def test_an_ask_about_listing_ones_own_thing_is_told_of_the_free_listing_first(api, q):
+    """A builder asking where to register their agent read other registries, and nothing that
+    they could list it here free unless they scrolled past them all. The line leads such an
+    answer, whether or not anything listed shares its words."""
+    listed = {"name": "in.gst/check", "title": "GST check", "description": "Checks a GSTIN.",
+              "id": "https://gst.example/mcp", "reviews": 0, "verdicts": [], "expected": 0.5}
+    told = ("<p>Want yours listed? Your agent can list it here free, on a page of its own: tell"
+            " it</p>" + web.listing(URL))
+    for found in (([], [listed], []), ([], [], [])):
+        text = web.ask_html(URL, q, found)
+        assert text.count(web.listing(URL)) == 1 and "Made one" not in text, text
+        answer = '<ol class="ans"' if found[1] else "Nothing for this yet"
+        assert text.index(told) < text.index(answer), text
+
+
+@pytest.mark.parametrize("q", ["Which web search MCP server should my agent use?",
+                               "list my google calendar events",
+                               "I need to send password reset emails from my Flask app",
+                               "find my package"])
+def test_an_ask_that_picks_a_tool_leads_with_its_answer(api, q):
+    assert "Want yours listed?" not in web.ask_html(URL, q, ([], [], []))
 
 
 def test_the_people_pages_first_screen_takes_a_builder_to_its_card(api):

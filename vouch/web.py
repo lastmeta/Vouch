@@ -282,13 +282,20 @@ def asked_html(base, asked):
             f" with each.</p>{table}")
 
 
+# an ask about listing the asker's own thing: a maker's, who is told of the free listing first
+MINE = re.compile(r"\b(?:register|list|publish|submit|promote|advertise|market)\s+(?:my|our)\s+"
+                  r"(?:[\w.-]+\s+){0,2}?(?:agent|server|api|tool|product|service|saas|app|skill"
+                  r"|plugin|startup|project|library)s?\b"
+                  r"|\b(?:my|our)\b[^.?!]{0,60}\b(?:discoverable|discovered|listed)\b", re.I)
+
+
 def ask_html(base, q, found, unsaid=(), asked=None):
     """/ask as HTML at base: the search box, and for words q what ask answers an agent (found,
     kb.answering's (topics, listed, reviewed)), its runs in the answer's order (kb.shown),
     each topic a link to its page, above them the need asked (asked, read_asked's); its Nostr
     address left to the agent; under an answer naming a thing listed, how its maker gives it a
-    page (listing: a builder found theirs listed with nothing to tap); or why q is refused (found
-    a str). unsaid, q's words hardly anything says (kb.unsaid), are named first (spelled)."""
+    page (listing: a builder found theirs listed with nothing to tap), and above the answer to
+    an ask about listing one's own (MINE); or why q is refused (found a str). unsaid, q's words hardly anything says (kb.unsaid), are named first (spelled)."""
     if not q or isinstance(found, str):
         body = (f"<h1>Ask Vouch</h1><p>{esc(found or 'What an agent asks before it picks a tool:'
                 ' what it needs done and its situation, in plain English.')}</p>")
@@ -303,9 +310,11 @@ def ask_html(base, q, found, unsaid=(), asked=None):
             + f"<p>What Vouch answers an agent that asks this, by MCP at {esc(base)}/mcp.</p>"
             + honest(base) + (asked_html(base, asked) if asked else "")
             + "".join(parts)) if parts else nothing(q, typo)
-    told = (f"<p>Made one of these? Your agent can give it its own page: tell it</p>{listing(base)}"
-            if found[1] else "")
-    body = f"{boxed(base)}<h1>{esc(short(q, 200))}</h1>{said}{told}"
+    theirs = bool(MINE.search(q))
+    told = (f"<p>{'Want yours listed?' if theirs else 'Made one of these?'} Your agent can list it"
+            f" here free, on a page of its own: tell it</p>{listing(base)}"
+            if theirs or found[1] else "")
+    body = f"{boxed(base)}<h1>{esc(short(q, 200))}</h1>{told + said if theirs else said + told}"
     return page(base, "/ask", short(q, 100), ask_said([t for run in runs for t in run[0]]), body,
                 q, "noindex")
 
