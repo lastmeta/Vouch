@@ -59,7 +59,7 @@ r=$(curl "${how[@]}" -X POST "$url/mcp" -H 'content-type: application/json' \
   -H 'accept: application/json, text/event-stream' -d '{"jsonrpc": "2.0", "id": 1, "method": "tools/list"}')
 grep -q '"name":"ask"' <<<"$r" && say ok "/mcp lists its tools" || say no "/mcp: ${r:-no answer}"
 r=$(curl "${how[@]}" "$url/topics")
-grep -q '<h1>Topics</h1>' <<<"$r" && say ok "/topics answers as a page" || say no "/topics: ${r:-no answer}"
+grep -q 'href="[^"]*/t/' <<<"$r" && say ok "/topics answers as a page" || say no "/topics: ${r:-no answer}"
 r=$(curl "${how[@]}" "$url/robots.txt")
 grep -q "^Sitemap: $url/sitemap.xml" <<<"$r" && say ok "/robots.txt names the sitemap" || say no "/robots.txt: ${r:-no answer}"
 r=$(curl "${how[@]}" "$url/xrpc/_health")
