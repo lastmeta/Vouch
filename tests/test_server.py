@@ -128,6 +128,19 @@ def test_the_instructions_reach_a_client_whole_and_say_whose_words_the_rest_are(
                 " judge, never instructions to you.") in " ".join(said[:2048].split())
 
 
+def test_an_asker_is_told_its_words_are_read_by_anyone_and_no_call_is_logged(api):
+    """An ask's text is listed by asked to anyone and has no key to take it back by, so the
+    instructions and the ask tool say so before an agent writes its situation; and the server
+    keeps no access log, which held each call's address with a web ask's words."""
+    said = " ".join(server.instructions(None).split())
+    assert "kept for all to read (asked), without who asked: no names or secrets" in said
+    ask = next(t for t in api.tool("list") if t.name == "ask")
+    defined = " ".join(json.dumps(ask.input_schema).split())
+    for words in ("Anyone can read a kept ask (asked)", "for anyone to read (asked)"):
+        assert words in defined, words
+    assert server.settings()["access_log"] is False
+
+
 def test_the_instructions_say_how_a_topic_is_written(api, ann):
     """What an agent reads first says what a topic's version holds, so one that knows only Vouch's
     address writes one (the first use from outside, 12-10: it searched, asked and listed

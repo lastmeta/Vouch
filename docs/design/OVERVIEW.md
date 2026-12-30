@@ -345,7 +345,9 @@ signing nothing. What is kept of one (`vouch/asked.py`, the tables `asked` and `
 (whitespace runs a space, the first 2,048 characters), its UTC day,
 and the topics its answer named, or none. The same text on the same day is one row and a count, its
 topics, the first 10, those any of its asks named. Never kept: an address, a key, or a time finer
-than the day. A row new to the relay takes one of its address's events (the bucket of "What the
+than the day; the server writes no access log (`server.settings`), which would hold the address. The
+ask tool, the home and llms.txt say that anyone reads an ask's words, and /ask's box what becomes
+of a person's. A row new to the relay takes one of its address's events (the bucket of "What the
 relay takes") and is kept only while the relay's growth bucket holds more than its reserve, a free
 key's; a count more takes nothing but the call. An ask not kept is answered all the same, and one
 with `keep` false is never kept: our own checks' asks (`deploy/check-live.sh`), or an agent's that

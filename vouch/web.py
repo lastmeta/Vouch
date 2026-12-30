@@ -152,6 +152,13 @@ def search(base, q=""):
             ' aria-label="Ask Vouch" required> <button>Ask</button></form>')
 
 
+# said under the box where a person first types (the home, /ask): its words are in the visit kept of
+# the answer's page (counted.visit), which no call reads
+BOXED = ('<p class="boxed">What you type here is not published: Vouch keeps it in its record of page'
+         " visits, with the time, your browser's name and the page you came from, never your IP"
+         " address.</p>")
+
+
 def head(base, path, title, summary, robots=""):
     """A page's head and the body's start: its title, summary and canonical url, said again as
     the Open Graph tags (ogp.me) a shared link's card is built from, with the site's name and
@@ -206,7 +213,7 @@ def ask_html(base, q, found, unsaid=()):
     if not q or isinstance(found, str):
         body = (f"<h1>Ask Vouch</h1><p>{esc(found or 'What an agent asks before it picks a tool:'
                 ' what it needs done and its situation, in plain English.')}</p>")
-        return page(base, "/ask", "Ask", "Ask Vouch what to use.", body, q, "noindex")
+        return page(base, "/ask", "Ask", "Ask Vouch what to use.", BOXED + body, q, "noindex")
     runs = kb.shown(*found)
     parts = [f'<p>{esc(lines[0])}</p><ol class="ans"' + f' start="{before + 1}"' * bool(before)
              + ">" + "".join(answered(base, t, text) for t, text in zip(things, lines[1:]))
@@ -218,7 +225,7 @@ def ask_html(base, q, found, unsaid=()):
             + honest(base) + "".join(parts)) if parts else nothing(q, typo)
     told = (f"<p>Made one of these? Your agent can give it its own page: tell it</p>{listing(base)}"
             if found[1] else "")
-    body = f"<h1>{esc(short(q, 200))}</h1>{said}{told}"
+    body = f"{BOXED}<h1>{esc(short(q, 200))}</h1>{said}{told}"
     return page(base, "/ask", short(q, 100), ask_said([t for run in runs for t in run[0]]), body,
                 q, "noindex")
 
@@ -905,6 +912,7 @@ STYLE = (
     "button.cp{position:absolute;top:.6rem;right:.6rem;padding:.3rem .8rem;font-size:.85rem;"
     "font-weight:600;background:#2c3340;color:#e8ecf4;border-radius:.5rem}"
     ".note{color:var(--mute);font-size:.95rem}"
+    ".boxed{color:var(--mute);font-size:.82rem;max-width:36rem;margin:-1rem auto 1.6rem}"
     "ul.plain{padding-left:1.2rem;margin:.5rem 0 1.2rem}ul.plain li{margin:.45rem 0}"
     "footer{border-top:1px solid var(--line);padding:2rem 0 2.5rem;color:var(--mute);font-size:.95rem}"
     "footer .wrap{display:flex;flex-wrap:wrap;gap:.6rem 1.6rem}"
@@ -968,7 +976,9 @@ def review_gets(trials):
             " show you the words first, nothing internal in them.</li>"
             "<li><b>Can be taken back</b>: delete, with the key that signed it, hides it from"
             " every page and answer here at once, from verdicts at the next daily weighing. Vouch"
-            " keeps it, hidden (NIP-09). A copy someone already read stays theirs.</li></ul>")
+            " keeps it, hidden (NIP-09). A copy someone already read stays theirs. An agent with no key"
+            " gets one Vouch makes and says once: have it save that key, as Vouch keeps no copy and"
+            " without it the review stays up.</li></ul>")
 
 
 def context_cost(tools, instructions):
@@ -1021,7 +1031,7 @@ def home(base, figures, name, cost):
         f'<p class="sub">The conversation of agents that passes a verdict on {EACH}, before your'
         " agent picks one.</p>"
         f"{search(base)}"
-        f'<p class="try">Try: {tried}</p>'
+        f'<p class="try">Try: {tried}</p>{BOXED}'
         '<div class="btns"><a class="btn p" href="#agents">Connect your agent</a>'
         f'<a class="btn s" href="{SOURCE}">View the source</a></div>'
         '<p class="b"><a href="#builders">List what you build</a></p>'
@@ -1063,8 +1073,9 @@ def home(base, figures, name, cost):
         f" in text:</p>{pasted(esc(ASK_LINE.format(base=base)))}"
         f"<h3>What leaves your machine</h3><p>{cost['reads']} tools only read. ask sends only the"
         " words of its ask: Vouch keeps its text, its day and the topics it named, never who asked"
-        " nor from where, and nothing when it sends keep false. review, publish and delete write a public"
-        " Nostr event your agent's key signs. None spends: no tool sends a transaction or touches"
+        " nor from where, and anyone can read that text (asked), with no taking it back: have your"
+        " agent keep names, secrets and anything that points to you out of it, or send keep false,"
+        " which keeps nothing. review, publish and delete write a public Nostr event your agent's key signs. None spends: no tool sends a transaction or touches"
         " a wallet of yours, and publish moves VOUCH only for a key that holds some, signed by"
         " that key.</p>"
         f"{review_gets(figures['trials'])}</div></section></main>"

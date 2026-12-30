@@ -615,6 +615,10 @@ def test_a_person_asks_on_the_web_and_the_ask_keeps_nothing(api, ann):
     assert 'value="macro series api"' in r.text and '<meta name="robots" content="noindex">' in r.text
     assert "nostr:naddr" not in r.text
     assert api.ok("asked")["asks"] == []
+    # what becomes of a person's words is said where they type them: on the home, /ask, an answer
+    for page in (api.http.get("/", headers={"accept": "text/html"}), api.http.get("/ask"), r):
+        assert web.BOXED in page.text
+    assert web.BOXED not in api.http.get("/t/fred-api").text
     none = api.http.get("/ask", params={"q": "zz9 & 42"})  # nothing found: plain words
     assert none.status_code == 200 and "Nothing for this yet. Try other words, in English." \
         in none.text and "NIP-54" not in none.text
@@ -694,6 +698,7 @@ def test_the_people_page_says_how_each_client_connects_and_what_leaves_the_machi
     for words in (f"claude mcp add --transport http vouch {URL}/mcp",
                   f'{{"mcpServers": {{"vouch": {{"url": "{URL}/mcp"}}}}}}',
                   "Add custom connector", "the words of its ask", "never who asked",
+                  "anyone can read that text (asked)", "send keep false",
                   f"List my product on Vouch, as {URL}/llms.txt says."):
         assert html.escape(words, quote=True) in text, words
 
@@ -878,7 +883,8 @@ def test_be_the_first_lands_on_what_a_review_gets_shows_and_how_it_is_taken_back
                   "Can be taken back</b>: delete, with the key that signed it",
                   "hides it from every page and answer here at once, from verdicts at the next daily"
                   " weighing", "Vouch keeps it, hidden (NIP-09)",
-                  "A copy someone already read stays theirs"):
+                  "A copy someone already read stays theirs",
+                  "have it save that key", "without it the review stays up"):
         assert words in block, words
     api.ok("publish", event=ann.topic("fred-api", "US macro series.", title="FRED API"))
     now = int(time.time())  # the grant a second before the trial: the ledger orders by time
