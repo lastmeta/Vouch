@@ -222,9 +222,11 @@ def calls(relay):
             if keep and (why := private.held(text)):  # as an event's (relay.refuse)
                 raise Refused(f"blocked: {why}, or ask with keep false")
             topics, listed, reviewed = await relay.read(kb.answering, text)
+            lead = await relay.read(web.which_said, text)
             if keep:
                 await relay.keep(text, topics)
-            return {"ask": None, "answer": None, "text": kb.answer_text(topics, listed, reviewed),
+            return {"ask": None, "answer": None,
+                    "text": lead + kb.answer_text(topics, listed, reviewed),
                     **brief(topics, listed, reviewed)}
         if not keep:
             raise Refused("invalid: keep false is for text alone; a signed ask is an event, kept")

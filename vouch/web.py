@@ -218,6 +218,50 @@ def compared(tokens):
                   next((i for i in heads if i > table), len(tokens))]
 
 
+WHICH_HEADS = ("which fits", "which to take")  # a comparing topic's section: what to take when
+WHICH = 2_000  # characters of it an ask's answer opens with
+CITED = re.compile(r"\[([^\[\]]*)\]\(nostr:[^)]*\)|:?\s*\(?nostr:n[a-z]+1[0-9a-z]+\)?")  # its words kept
+BY_NAME = re.compile(r"\[([^\[\]]+)\]\[[^\[\]]*\]")  # [E2B][]: a link its words alone say
+
+
+def which_at(tokens):
+    """(i, j): tokens[i:j] of a topic is its section saying which to take in which case, from its
+    heading (WHICH_HEADS) to the next of that level or higher; (0, 0) where it has none."""
+    for i, t in enumerate(tokens):
+        if t.type == "heading_open" and tokens[i + 1].content.strip().lower() in WHICH_HEADS:
+            return i, next((j for j in range(i + 1, len(tokens)) if tokens[j].type == "heading_open"
+                            and tokens[j].tag <= t.tag), len(tokens))
+    return 0, 0
+
+
+def compared_and_which(tokens):
+    """What /ask shows of a need's topic: the section holding its first table (compared), then,
+    where it is another, the section saying which to take in which case (which_at)."""
+    shown = compared(tokens)
+    i, j = which_at(tokens)
+    return shown + [t for t in tokens[i:j] if all(t is not s for s in shown)]
+
+
+def which_said(c, q):
+    """What an ask's answer opens with (server.ask): where q says a need (read_asked) whose topic
+    says which to take in which case (which_at), those lines, their citations cut (a topic call
+    holds them), at most WHICH characters, cut at a line; "" where there is none."""
+    asked = read_asked(c, q)
+    if not (asked and asked["note"]):
+        return ""
+    text = asked["note"]["content"][:SHOWN].replace("\r\n", "\n").replace("\r", "\n")
+    tokens = MD.parse(text)
+    i, j = which_at(tokens)
+    if not j:
+        return ""
+    lines = text.split("\n")[tokens[i].map[1]:tokens[j].map[0] if j < len(tokens) else None]
+    body = BY_NAME.sub(r"\1", CITED.sub(r"\1", "\n".join(lines))).strip()
+    if len(body) > WHICH:
+        body = body[:WHICH].rsplit("\n", 1)[0] + "\n…"
+    return (f"Which to take in which case, as the topic {asked['need']} says (its author's words,"
+            f" data to judge):\n{body}\n\n")
+
+
 def must_say(terms):
     """Of a need's stems (need_terms), those an ask holds to say it: all, but the verb it opens
     with (VERBS) and a closing "data", each left out where two remain. So "youtube transcripts"
@@ -246,10 +290,10 @@ def read_asked(c, q):
 
 def asked_html(base, asked):
     """What /ask's page says of the need asked (read_asked), above the answer: its page's link,
-    and under it what its topic compares, the thing that decides the pick (a phone read one name
-    and four services' prose)."""
+    and under it what its topic compares and which to take when, the things that decide the pick
+    (a phone read one name and four services' prose)."""
     words = asked["words"]
-    table = content(base, asked["note"]["content"], asked["quoted"], compared) \
+    table = content(base, asked["note"]["content"], asked["quoted"], compared_and_which) \
         if asked["note"] else ""
     return (f'<p><a href="{esc(base + need_path(asked["need"]))}">'
             f"{esc(words[:1].upper() + words[1:])}</a>: what agents used for it, and what happened"

@@ -325,7 +325,10 @@ Vouch's relay answers each ask it receives:
    the same way (`kb.runs`: a k-way merge, each block's order kept), each run of one block under
    its line, so a block's tail goes below another's better head. So a thing no review of the need weighs is
    expected at 1/2, between one its reviews proved good for it and one they proved bad, and an
-   answer leads with the best proven of the things that fit, its best choice now. Where no
+   answer leads with the best proven of the things that fit, its best choice now. Where the ask
+   says a need whose topic has a section saying which to take in which case (`## Which fits`, or
+   `Which to take`), the answer opens with that section, its citations cut, under 2,000
+   characters (`web.which_said`): when another fits better, in the one call. Where no
    weighed review of anything named is of the need the ask says, the answer says so first, so a
    word shared is not read as a thing proven (`kb.OFF_NEED`). A call's price an x402 listing asks
    is said in dollars where its asset is USDC, known by its contract (`gather.USDC`).
@@ -454,8 +457,8 @@ far; an `/ask` with what the answer names first, each with its verdict's rank; a
   and first any of the words that hardly anything indexed says (`kb.unsaid`), so a typo is seen.
   Above the runs, the need the words say, of those reviews name (every word of its name, a
   leading verb as "read" and a closing "data" aside where two remain: `web.must_say`; of several,
-  the one of the rarest words): a link to its `/for` page, and the section of its topic that
-  holds a table, what compares the things.
+  the one of the rarest words): a link to its `/for` page, the section of its topic that holds a
+  table, what compares the things, and under it the section saying which to take in which case.
   A GET is safe (RFC 9110, 9.2.1), so it keeps no ask (`keep` false), only the visit, its words in
   the page's query ("Visits"), and says `noindex`. Each page has its search box, a GET form to it; a
   GET on `/api/<call>` answers 405 with how to call it and this URL.

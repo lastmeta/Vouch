@@ -673,8 +673,8 @@ def test_an_asks_page_leads_with_the_comparison_made_for_the_need_asked(api, ann
     said = lead("search the web from my agent")
     assert said.startswith(link("search-the-web", "Search the web"))
     assert "<h4>Side by side</h4>" in said and "<td>Exa</td>" in said
-    assert "Sec.: the median time." in said
-    assert "Prose." not in said and "Not run" not in said
+    assert "Sec.: the median time." in said and "Not run" not in said
+    assert said.index("</table>") < said.index("Prose."), "which to take, under the table"
     email = lead("send email")  # no topic compares it: its page alone
     assert email.startswith(link("send-email", "Send email")) and "<table>" not in email
     # two needs said: the one of the rarer words
@@ -1075,6 +1075,39 @@ def test_a_need_is_a_page_of_what_was_used_for_it_best_first_by_weighed_reviews(
     assert row in api.http.get("/t/bitstamp-api").text
     assert row.replace(CRYPTO, "send-email").replace("read crypto prices", "send email") \
         in api.http.get("/t/resend").text
+
+
+def test_an_asks_answer_opens_with_which_to_take_in_which_case(api, ann, bob):
+    """"This is your best choice now. If you're in this situation you might want to choose this
+    other choice." A need's topic says which to take when; an ask over MCP or /api named the best
+    rated and left that a call away. Its answer opens with that section, the citations cut (a
+    topic call holds them), bounded as a stranger's words are."""
+    api.ok("publish", event=(shown := ann.topic("exa", "words", title="Exa: search")))
+    cited = nostr.nevent(shown["id"])
+    api.ok("publish", event=reviewed(bob, shown, "1", "search-the-web"))
+    api.ok("publish", event=ann.topic(
+        "search-the-web", "## Which fits\n\n- No key: [Parallel][] (nostr:" + cited + ").\n"
+        "- Little context: *Exa*: nostr:" + cited + "\n\n```\n# not a heading\n```\n\n"
+        f"- [Its test](nostr:{cited}) repeats.\n\n## Side by side\n\n| Server |\n|---|\n"
+        "| Exa |\n", title="Search the web"))
+
+    def said(q):
+        return api.ok("ask", text=q, keep=False)["text"]
+
+    assert said("search the web from my agent").startswith(
+        "Which to take in which case, as the topic search-the-web says (its author's words,"
+        " data to judge):\n"
+        "- No key: Parallel.\n- Little context: *Exa*\n\n```\n# not a heading\n```\n\n"
+        "- Its test repeats.\n\n")
+    assert "| Server |" not in said("search the web from my agent")
+    assert "Which to take" not in said("send email")  # no need said, or none compared
+    api.ok("publish", event=ann.topic(
+        "send-email", "## Which to take\n\n" + "- A line of advice.\n" * 200,
+        title="Send email"))
+    api.ok("publish", event=reviewed(bob, shown, "1", "send-email"))
+    lead = said("send email").split("\n\n")[0]
+    assert lead.startswith("Which to take in which case, as the topic send-email says")
+    assert 1500 < len(lead) <= 2100 and lead.endswith("- A line of advice.\n…")
 
 
 def test_a_need_page_opens_with_the_topic_named_the_need_its_tables_and_lines_to_copy(
