@@ -451,6 +451,10 @@ far; an `/ask` with what the answer names first, each with its verdict's rank; a
   to connect one, and for an agent that can only fetch, which the door (`/`, as
   an agent reads it) sends there: its runs in the answer's order, each topic a link to its page,
   and first any of the words that hardly anything indexed says (`kb.unsaid`), so a typo is seen.
+  Above the runs, the need the words say, of those reviews name (every word of its name, a
+  leading verb as "read" and a closing "data" aside where two remain: `web.must_say`; of several,
+  the one of the rarest words): a link to its `/for` page, and the section of its topic that
+  holds a table, what compares the things.
   A GET is safe (RFC 9110, 9.2.1), so it keeps no ask (`keep` false), only the visit, its words in
   the page's query ("Visits"), and says `noindex`. Each page has its search box, a GET form to it; a
   GET on `/api/<call>` answers 405 with how to call it and this URL.

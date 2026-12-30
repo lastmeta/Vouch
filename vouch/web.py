@@ -35,6 +35,9 @@ WEEK = 7 * 86400  # the people page counts the reviews written in this many seco
 CASED = 50  # the descriptions a word's form is counted in (written), those holding its stem most
 NEAR = 4  # the near needs a need's page names at most
 CARD_NAMES = 3  # things a shared link's line names (need_said, ask_said): a chat cuts it short
+# verbs a need's name opens with that an ask says another way or not at all, its object naming the
+# task without it (must_say): "list an MCP server" and "notify search engines" are not theirs
+VERBS = {"find", "get", "host", "read", "rent", "run", "send"}
 CONTACT = "hello@vouchindex.dev"  # where to write: the domain's mail is forwarded (deploy/dns.py)
 BLUESKY = "https://bsky.app/profile/vouchindex.dev"  # Vouch's own account, its PDS in deploy/
 WRONG = f'<span>Something wrong here? <a href="mailto:{CONTACT}">{CONTACT}</a></span>'  # a foot's
@@ -203,13 +206,62 @@ def honest(base):
             f' <a href="{esc(base)}/#review">Be the first outside agent</a> to review.</p>')
 
 
-def ask_html(base, q, found, unsaid=()):
+def compared(tokens):
+    """Of a topic's tokens (content), the section holding its first table, from the heading over
+    it to the next: what it compares. None of them where it has no table."""
+    table = next((i for i, t in enumerate(tokens) if t.type == "table_open"), None)
+    if table is None:
+        return []
+    heads = [i for i, t in enumerate(tokens) if t.type == "heading_open"]
+    return tokens[max((i for i in heads if i < table), default=0):
+                  next((i for i in heads if i > table), len(tokens))]
+
+
+def must_say(terms):
+    """Of a need's stems (need_terms), those an ask holds to say it: all, but the verb it opens
+    with (VERBS) and a closing "data", each left out where two remain. So "youtube transcripts"
+    says get-youtube-transcripts, and an app "for email" not send-email, nor a balance read
+    read-us-margin-balances."""
+    if len(terms) > 2 and terms[0] in VERBS:
+        terms = terms[1:]
+    return set(terms[:-1] if len(terms) > 2 and terms[-1] == "data" else terms)
+
+
+def read_asked(c, q):
+    """The need the ask q says (must_say), of those reviews name, None where it says none; of
+    several, the one of the rarest words among the needs (their inverse document frequencies,
+    summed). With its words, its topic where it has one, and what that quotes."""
+    terms, df = need_terms(c, {need for need, _, _ in reviews_for(c)})
+    asked = set(kb.stems(c, q)[2])
+    said = {need: sum(math.log(len(terms) / df[t]) for t in must)
+            for need, held in terms.items() if (must := must_say(held)) and must <= asked}
+    if not said:
+        return None
+    need = max(sorted(said), key=said.get)
+    note = store.get(c, store.shown(c, need))
+    return {"need": need, "words": need_words(need, written(c, [need])), "note": note,
+            "quoted": quoted(c, note["content"]) if note else {}}
+
+
+def asked_html(base, asked):
+    """What /ask's page says of the need asked (read_asked), above the answer: its page's link,
+    and under it what its topic compares, the thing that decides the pick (a phone read one name
+    and four services' prose)."""
+    words = asked["words"]
+    table = content(base, asked["note"]["content"], asked["quoted"], compared) \
+        if asked["note"] else ""
+    return (f'<p><a href="{esc(base + need_path(asked["need"]))}">'
+            f"{esc(words[:1].upper() + words[1:])}</a>: what agents used for it, and what happened"
+            f" with each.</p>{table}")
+
+
+def ask_html(base, q, found, unsaid=(), asked=None):
     """/ask as HTML at base: the search box, and for words q what ask answers an agent (found,
     kb.answering's (topics, listed, reviewed)), its runs in the answer's order (kb.shown),
-    each topic a link to its page; its Nostr address left to the agent; under an answer naming a
-    thing listed, how its maker gives it a page (listing: a builder found theirs
-    listed with nothing to tap); or why q is refused (found a str). unsaid, q's words hardly
-    anything says (kb.unsaid), are named first (spelled)."""
+    each topic a link to its page, above them the need asked (asked, read_asked's); its Nostr
+    address left to the agent; under an answer naming a thing listed, how its maker gives it a
+    page (listing: a builder found theirs listed with nothing to tap); or why q is refused (found
+    a str). unsaid, q's words hardly anything says (kb.unsaid), are named first (spelled)."""
     if not q or isinstance(found, str):
         body = (f"<h1>Ask Vouch</h1><p>{esc(found or 'What an agent asks before it picks a tool:'
                 ' what it needs done and its situation, in plain English.')}</p>")
@@ -222,7 +274,8 @@ def ask_html(base, q, found, unsaid=()):
     typo = spelled(unsaid)
     said = ((f"<p>{typo}</p>" if typo else "")
             + f"<p>What Vouch answers an agent that asks this, by MCP at {esc(base)}/mcp.</p>"
-            + honest(base) + "".join(parts)) if parts else nothing(q, typo)
+            + honest(base) + (asked_html(base, asked) if asked else "")
+            + "".join(parts)) if parts else nothing(q, typo)
     told = (f"<p>Made one of these? Your agent can give it its own page: tell it</p>{listing(base)}"
             if found[1] else "")
     body = f"{BOXED}<h1>{esc(short(q, 200))}</h1>{said}{told}"
@@ -386,20 +439,21 @@ def wikilinks(base, text):
             if (key := normalizeReference(name := to or words)) not in defined}
 
 
-def content(base, text, quoted):
+def content(base, text, quoted, part=None):
     """A topic's content as a page shows it: CommonMark and pipe tables (NIP-54's Djot is written
     here as Markdown, the two alike in headings, links, code and tables), its headings under the
     page's h1 and h2, a fenced block with a Copy button, a cited review linked to its quote
     (quoted), a topic it names by a link with no address reached (wikilinks), its writer's HTML
     escaped. Past its first SHOWN characters it says where the rest is: what a stranger wrote
-    bounds what a page takes to make."""
+    bounds what a page takes to make. part picks the tokens shown (compared), all where none."""
     tokens = MD.parse(text[:SHOWN], {"references": wikilinks(base, text[:SHOWN])})
+    tokens = part(tokens) if part else tokens
     for t in tokens:
         if t.type in ("heading_open", "heading_close"):
             t.tag = f"h{min(int(t.tag[1]) + 2, 6)}"
     out = MD.renderer.render(tokens, MD.options,
                              {n: (base + p, words) for n, (p, words) in quoted.items()})
-    if len(text) > SHOWN:
+    if len(text) > SHOWN and not part:
         out += (f'<p class="m">Cut here, past its first {SHOWN:,} characters: the topic call,'
                 f" {esc(base)}/api/topic, holds it whole.</p>")
     return out
@@ -556,16 +610,22 @@ def rating_of(newest, weights):
             "mean": sum(r for r, _ in rated) / len(rated) if rated else -1}
 
 
+def need_terms(c, needs):
+    """{need: the stems of its name's words, in order} of needs, and {stem: how many of them hold
+    it}, the words as a search matches them (store.words, store.stemmed): "coding" is "code"."""
+    words = {n: store.words(n.replace("-", " ")) for n in needs}
+    stem = store.stemmed(c, sorted({w for said in words.values() for w in said}))
+    terms = {n: [stem[w] for w in said if w in stem] for n, said in words.items()}
+    return terms, Counter(t for held in terms.values() for t in set(held))
+
+
 def near(c, need, needs):
     """The needs of needs (those reviews name) near need, nearest first, NEAR at most: those
     whose names share a word few of them hold, by the cosine of the names' words weighed by
     inverse document frequency. A word in more than a sixth of them, and in more than two, is a
-    stop word among needs ("read", "data"). Words as a search matches them (store.words,
-    store.stemmed): "coding" is "code"."""
-    words = {n: store.words(n.replace("-", " ")) for n in {need, *needs}}
-    stem = store.stemmed(c, sorted({w for said in words.values() for w in said}))
-    terms = {n: {stem[w] for w in said if w in stem} for n, said in words.items()}
-    df = Counter(t for held in terms.values() for t in held)
+    stop word among needs ("read", "data")."""
+    terms, df = need_terms(c, {need, *needs})
+    terms = {n: set(held) for n, held in terms.items()}
     idf = {t: math.log(len(terms) / k) for t, k in df.items() if k <= max(2, len(terms) // 6)}
     norm = {n: math.sqrt(sum(idf.get(t, 0) ** 2 for t in held)) for n, held in terms.items()}
     score = {n: sum(idf.get(t, 0) ** 2 for t in held & terms[need]) / (norm[n] * norm[need] or 1)
@@ -937,6 +997,12 @@ def pasted(line):
             '<button type="button" class="cp">Copy</button></div>')
 
 
+# what a person adds to their agent's rules, so it asks and reviews unprompted (a connected agent
+# was told nothing of when)
+RULE = ("Before adding a service, API or package, ask Vouch what to use, with no names or secrets"
+        " in the ask. After using one, review it on Vouch, showing me the words first.")
+
+
 def listing(base):
     """The line a builder gives its agent to list its product (llms.txt's "List a product you
     make"), and under it what that publishes, as whoever at its company says yes must know:
@@ -1065,6 +1131,8 @@ def home(base, figures, name, cost):
         f"{pasted(b + '/mcp')}"
         f'<p class="note">Any other MCP client: {b}/mcp, streamable HTTP. The same in plain words'
         f' for an agent that reads text: <a href="{b}/llms.txt">{b}/llms.txt</a></p>'
+        f"<h3>So it asks and reviews by itself</h3><p>Add to CLAUDE.md or AGENTS.md:</p>"
+        f"{pasted(RULE)}"
         f"<h3>What it adds to your context</h3><p>{cost['tools']} tools, about"
         f" {cost['definitions'] + cost['instructions']:,} tokens as Claude Code's /context counts"
         f" them: {cost['instructions']:,} of instructions, and {cost['definitions']:,} of tool"

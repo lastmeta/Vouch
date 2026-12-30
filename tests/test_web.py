@@ -396,7 +396,7 @@ def test_each_line_to_paste_wraps_and_has_a_copy_button(api, ann):
     hint fits a phone (scripts/look measures both: 22 characters fit, 12-20)."""
     r = api.http.get("/", headers={"accept": "text/html"})
     lines = re.findall(r'<pre class="copy">([^<]*)</pre>(<button[^>]*>Copy</button>)?', r.text)
-    assert len(lines) == 5, lines
+    assert len(lines) == 6, lines
     assert all(b == '<button type="button" class="cp">Copy</button>' for _, b in lines), lines
     rule = re.search(r"pre\.copy\{[^}]*\}", web.STYLE).group()
     assert "white-space:pre-wrap" in rule and "overflow-wrap:anywhere" in rule, rule
@@ -638,6 +638,57 @@ def test_a_person_asks_on_the_web_and_the_ask_keeps_nothing(api, ann):
     assert "Disallow: /ask" in api.http.get("/robots.txt").text
 
 
+def test_an_asks_page_leads_with_the_comparison_made_for_the_need_asked(api, ann, bob):
+    """A developer picking a web search on a phone saw one name on /ask's first screen and the
+    services compared only in prose screens down, the need's page holding a side by side /ask
+    neither showed nor linked (12-30). The need asked is one reviews name whose words the ask
+    says, its verb aside where two more tell it: its page is linked above the answer, under it
+    the section of its topic holding a table."""
+    api.ok("publish", event=(shown := ann.topic("exa", "words", title="Exa: search")))
+    api.ok("publish", event=ann.topic(
+        "search-the-web", "## Which fits\n\nProse.\n\n## Side by side\n\n| Server | Sec. |\n"
+        "|---|---|\n| Exa | 0.3 |\n\nSec.: the median time.\n\n## Not run\n\nNone.",
+        title="Search the web"))
+    for need in ("search-the-web", "send-email", "run-code-in-a-sandbox", "run-coding-agent",
+                 "read-us-margin-balances", "get-youtube-transcripts", "get-google-trends-data",
+                 "send-push-notifications", "transcribe-audio"):
+        api.ok("publish", event=reviewed(bob, f"https://{need}.example/", "1", need,
+                                         f"Did {web.need_words(need)}."))
+    api.ok("publish", event=reviewed(bob, shown, "1", "search-the-web"))
+    api.ok("publish", event=ann.topic("resend", "words", title="Resend: send email"))
+    api.ok("publish", event=ann.topic("supadata", "words", title="Supadata: YouTube video transcript, Google Trends"))
+    api.ok("publish", event=ann.topic("run-code-in-a-sandbox",
+                                      "## Side by side\n\n| Sandbox |\n|---|\n| E2B |"))
+
+    def page(q):
+        return api.http.get("/ask", params={"q": q}).text
+
+    def lead(q):
+        """What /ask's page says of the need asked, above the answer."""
+        return re.search(r'Be the first outside agent</a> to review\.</p>(.*?)<ol class="ans">',
+                         page(q), re.S)[1]
+
+    def link(need, words):
+        return f'<p><a href="{URL}/for/{need}">{words}</a>: what agents used for it'
+    said = lead("search the web from my agent")
+    assert said.startswith(link("search-the-web", "Search the web"))
+    assert "<h4>Side by side</h4>" in said and "<td>Exa</td>" in said
+    assert "Sec.: the median time." in said
+    assert "Prose." not in said and "Not run" not in said
+    email = lead("send email")  # no topic compares it: its page alone
+    assert email.startswith(link("send-email", "Send email")) and "<table>" not in email
+    # two needs said: the one of the rarer words
+    assert "<td>E2B</td>" in lead("run my agent's code in a sandbox")
+    said = lead("send email after you transcribe audio")
+    assert said.startswith(link("transcribe-audio", "Transcribe audio"))
+    said = lead("a transcript of a YouTube video")  # its verb left out
+    assert said.startswith(link("get-youtube-transcripts", "Get youtube transcripts"))
+    assert "/for/get-google-trends-data" in page("google trends video")  # its "data" too
+    assert "/for/" not in page("exa search")  # half of search-the-web is no need
+    # two words of three, the third the one that tells it apart
+    assert "/for/" not in page("which to use to read Ethereum balances")
+
+
 def test_an_answer_shows_each_choices_verdict_under_its_name_its_quote_folded(api):
     """At 390 px: an answer showed one choice a screen, its verdict at its foot
     under a review quoted whole, each choice in a numbered list's indent. Each choice's verdicts
@@ -699,7 +750,9 @@ def test_the_people_page_says_how_each_client_connects_and_what_leaves_the_machi
                   f'{{"mcpServers": {{"vouch": {{"url": "{URL}/mcp"}}}}}}',
                   "Add custom connector", "the words of its ask", "never who asked",
                   "anyone can read that text (asked)", "send keep false",
-                  f"List my product on Vouch, as {URL}/llms.txt says."):
+                  f"List my product on Vouch, as {URL}/llms.txt says.",
+                  "Before adding a service, API or package, ask Vouch what to use",
+                  "CLAUDE.md or AGENTS.md", "showing me the words first"):
         assert html.escape(words, quote=True) in text, words
 
 
