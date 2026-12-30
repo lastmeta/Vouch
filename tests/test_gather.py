@@ -626,15 +626,17 @@ def test_the_bazaar_is_read_whole_each_resource_kept_whole_and_listed_by_its_url
 
 def test_a_resource_is_kept_again_only_when_more_than_the_bazaars_stamps_changed(c):
     """When it was last called and its counts change with each call: the listing says the newest
-    read's, and the resource is kept whole again only when what its builder says changed."""
+    read's, and the resource is kept whole again only when what its builder says changed. Its price
+    is said again at each read, so a change to how one is said reaches a resource unchanged."""
     gather.bazaar(c, Source(shelf([WEATHER])), now=T)
+    c.execute("update listings set price = '50000 of USD Coin''s smallest unit on eip155:8453'")
     called = {**WEATHER, "lastUpdated": "2026-12-15T09:00:00Z", "quality": {
         "l30DaysTotalCalls": 40, "l30DaysUniquePayers": 31, "lastCalledAt": "2026-12-15T09:00:00Z"}}
     gather.bazaar(c, Source(shelf([called])), now=T + 86400)
     assert c.execute("select count(*) from gathered").fetchone()[0] == 1
     weather = listings(c)[WEATHER["resource"]]
-    assert (weather["updated"], weather["calls"], weather["payers"]) == (
-        "2026-12-15T09:00:00Z", 40, 31)
+    assert (weather["updated"], weather["calls"], weather["payers"], weather["price"]) == (
+        "2026-12-15T09:00:00Z", 40, 31, "$0.05 in USDC on Base")
     cheaper = {**called, "accepts": [{**WEATHER["accepts"][0], "amount": "20000"}]}
     gather.bazaar(c, Source(shelf([cheaper])), now=T + 2 * 86400)
     assert [json.loads(gather.unpack(r[0])) for r in c.execute(

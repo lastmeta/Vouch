@@ -437,7 +437,8 @@ def counted(quality, key):
 def resource(c, url, item, now):
     """A resource of the Bazaar's list read: kept whole, and its listing made again, where more
     than its STAMPS changed since the one kept; else its listing's stamps and counts the newest
-    read's. Its listing's (source, name, title, description) to index, None where it is."""
+    read's, and its price said again (price). Its listing's (source, name, title, description) to
+    index, None where it is."""
     name, quality = item["resource"], item.get("quality")
     builders = lambda r: {k: v for k, v in r.items() if k not in STAMPS}  # noqa: E731
     updated, calls, payers = (text(item.get("lastUpdated")), counted(quality, "l30DaysTotalCalls"),
@@ -446,8 +447,9 @@ def resource(c, url, item, now):
     row = c.execute("select s.status, g.body from listings s join gathered g on g.seq = s.page"
                     " where s.source = ? and s.name = ?", (BAZAAR, name)).fetchone()
     if row and builders(json.loads(unpack(row["body"]))) == builders(item):
-        c.execute("update listings set status = 'active', updated = ?, calls = ?, payers = ?"
-                  " where source = ? and name = ?", (updated, calls, payers, BAZAAR, name))
+        c.execute("update listings set status = 'active', updated = ?, calls = ?, payers = ?,"
+                  " price = ? where source = ? and name = ?",
+                  (updated, calls, payers, price(item.get("accepts")), BAZAAR, name))
         return None if row["status"] == "active" else said
     page = gathered(c, BAZAAR, url, now, json.dumps(item, ensure_ascii=False,
                                                      separators=(",", ":")))
