@@ -806,28 +806,21 @@ def test_the_first_screen_shows_asks_a_person_taps_for_their_answers(api):
     assert "its situation, in plain English." in api.http.get("/ask").text
 
 
-def test_the_builder_card_counts_the_asks_kept_and_promises_none(api):
-    """"Agents will be asked about it" beside topic pages named in 0 asks reads as
-    sold to; the card says how many asks Vouch kept in the last 30 days, as a topic's page counts
-    its own (asked), an older one not, in its honest line."""
-    from vouch import ledger
-    for _ in range(2):
-        api.ok("ask", text="fred macro series")
-    with db.connect(api.path) as c:
-        c.execute("insert into asked (day, text, n, topics) values (?, 'old', 5, '[]')",
-                  (ledger.day_of(int(time.time())) - 30,))
-        assert web.read_figures(c)["asks"] == 2
+def test_the_builder_card_promises_no_asks(api):
+    """"Agents will be asked about it" beside topic pages named in 0 asks reads as sold to. Nor
+    does the home count the asks kept: "3 asks" was read back to a stranger as the whole of
+    Vouch, in a search's answer about it."""
+    api.ok("ask", text="fred macro series")
     text = api.http.get("/", headers={"accept": "text/html"}).text
-    assert "will be asked" not in text
-    assert ("Honest limits: Vouch is new, with 2 asks in the last 30 days, and so far the reviews"
-            " are our own.") in text
+    assert "will be asked" not in text and "in the last 30 days" not in text
+    assert "Honest limits: Vouch is new, and so far the reviews are our own." in text
 
 
 def test_each_page_showing_reviews_says_whose_they_are_so_far_before_them(api, ann, bob):
     """A person who lands from a search on a need's page reads ten reviews, each "by
     a reviewer weighed 100 of 100", all our own, and only the home says so: a need's
     page, a topic's and an answer on /ask each say the home's honest limits line (honest) before
-    the first review they quote, the asks counted on the home alone."""
+    the first review they quote."""
     shown = ann.topic("binance-api", "Klines.", title="Binance API", summary="Klines from 2017")
     for e in (shown, reviewed(bob, shown, "1", text="Klines for 3 years.")):
         api.ok("publish", event=e)
@@ -838,7 +831,6 @@ def test_each_page_showing_reviews_says_whose_they_are_so_far_before_them(api, a
         assert line in text and text.index(line) < text.index("Klines from 2017" if "ask" in at
                                                                else "Klines for 3 years"), at
     assert "Honest limits" not in api.http.get("/ask", params={"q": "zzyzx quux"}).text
-    assert web.honest(URL, 2) == line.replace("new,", "new, with 2 asks in the last 30 days,")
 
 
 def test_be_the_first_lands_on_what_a_review_gets_shows_and_how_it_is_taken_back(api, ann):
@@ -1068,6 +1060,21 @@ def test_a_need_says_each_word_as_the_listings_write_it(api, ann, bob):
                  f" agents in {year}, by their reviews - Vouch</title>"):
         assert part in text, part
     assert ">geolocate IP</a>: 1 review" in api.http.get("/t/ip-api").text
+
+
+def test_a_need_page_of_mcp_servers_is_titled_as_one(api, ann, bob):
+    """A developer asks a search for "web search MCP server"; /for/search-the-web, whose picks are
+    MCP servers, said "APIs and services" alone. Where a pick's title names MCP,
+    the page's title says MCP servers; a need that names MCP already says it."""
+    exa = ann.topic("exa", "words", title="Exa: web search API and MCP for AI agents")
+    for e in (exa, reviewed(bob, exa, "1", "search-the-web"),
+              reviewed(bob, exa, "1", "list-mcp-server")):
+        api.ok("publish", event=e)
+    year = time.gmtime().tm_year
+    for need, said in (("search-the-web", "MCP servers and APIs to search the web"),
+                       ("list-mcp-server", "APIs and services to list mcp server")):
+        assert (f"<title>Best {said} for AI agents in {year}, by their reviews - Vouch</title>"
+                in api.http.get(f"/for/{need}").text), need
 
 
 def test_a_need_page_names_the_needs_near_it_by_the_words_few_needs_hold(api, ann, bob):

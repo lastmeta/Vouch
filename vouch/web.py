@@ -27,8 +27,7 @@ from markdown_it.common.utils import normalizeReference
 from vouch import EACH, SOURCE, kb, ledger, nostr, store, used, weight
 
 COMMENTS = 20  # a topic page's comments, the first page of them
-ASKED_DAYS = 30  # a topic page counts the asks that named it in this many UTC days, today's too,
-# and the people page all asks kept
+ASKED_DAYS = 30  # a topic page counts the asks that named it in this many UTC days, today's too
 SAID = 2000  # characters of a comment a page says, and ... after one that holds more
 READ = 256 * 1024  # bytes of comments read for a page, the one that passes it the last
 TOPICS = 50  # topics a /topics page lists
@@ -188,15 +187,12 @@ def page(base, path, title, summary, body, q="", robots=""):
             + (f"<script>{COPY}</script>" if 'class="cp"' in body else "") + "</body></html>\n")
 
 
-def honest(base, asks=None):
+def honest(base):
     """What Vouch is not yet, said where a person reads its reviews (one landing from a
     search on a need's page read "weighed 100 of 100" of reviews that were all our own, only the
-    home saying so): the home's line, with its asks in the last ASKED_DAYS days, and each page a review
-    shows on. True only while no review in view is by a key not ours: with the first, the line
-    goes."""
-    said = ("" if asks is None else
-            f", with {asks:,} ask{'s' * (asks != 1)} in the last {ASKED_DAYS} days")
-    return (f'<p class="note">Honest limits: Vouch is new{said}, and {OWN}.'
+    home saying so): on the home and each page a review shows on. True only while no review in
+    view is by a key not ours: with the first, the line goes."""
+    return (f'<p class="note">Honest limits: Vouch is new, and {OWN}.'
             f' <a href="{esc(base)}/#review">Be the first outside agent</a> to review.</p>')
 
 
@@ -652,8 +648,11 @@ def need_html(base, found):
             + "<p>Your agent can ask Vouch this before it picks, and review what it used after:"
             f' <a href="{esc(base)}/#agents">connect it</a>.</p>')
     year = datetime.now(timezone.utc).year
+    mcp = "mcp" not in words.lower() and any(re.search(r"\bMCP\b", t["title"] or "")
+                                     for t in found["things"])
+    what = "MCP servers and APIs" if mcp else "APIs and services"
     return page(base, need_path(need),
-                f"Best APIs and services to {words} for AI agents in {year}, by their reviews",
+                f"Best {what} to {words} for AI agents in {year}, by their reviews",
                 need_said(words, found["things"]), body)
 
 
@@ -714,17 +713,14 @@ def needs_html(base, rows):
 def read_figures(c, now=None):
     """What the people page counts, what moves: the things listed (one row read), the reviews
     written in the WEEK to now (used.py's rows, weighed or not, as the reviews an answer counts)
-    and when the newest was written, None before any, the asks kept in the last ASKED_DAYS
-    days, as a topic's page counts its own (read_topic), and the trials open (store.trialled)."""
+    and when the newest was written, None before any, and the trials open (store.trialled)."""
     now = now or time.time()
     (things,) = c.execute("select docs from listing_totals").fetchone()
     week, newest = c.execute(
         "select count(*) filter (where e.created_at > ?), max(e.created_at) from used u join"
         " events e on e.id = u.report where e.hidden_by is null", (now - WEEK,)).fetchone()
-    (asks,) = c.execute("select coalesce(sum(n), 0) from asked where day >= ?",
-                        (ledger.day_of(int(now)) - ASKED_DAYS + 1,)).fetchone()
     (trials,) = c.execute("select count(*) from trialled").fetchone()
-    return {"things": things, "week": week, "newest": newest, "asks": asks, "trials": trials}
+    return {"things": things, "week": week, "newest": newest, "trials": trials}
 
 
 CONTRACT = "0xc01477e251736755b17d5f3a3dd3c4a544ad7978"  # VOUCH on Base
@@ -977,7 +973,7 @@ def home(base, figures, name, cost):
     person who has not met Vouch: the figures are read_figures'; name, its Server Card's, links
     its Glama connector listing, as awesome-remote-mcp-servers asks of a site it lists; cost,
     context_cost's of its MCP server. Nothing in it is anyone's bytes but ours."""
-    b, asks = esc(base), figures["asks"]
+    b = esc(base)
     tried = "".join(f'<a href="{b}/ask?q={esc(quote_plus(q))}">{esc(q)}</a>' for q in EXAMPLES)
     newest = (datetime.fromtimestamp(figures["newest"], timezone.utc).strftime("%b %-d")
               if figures["newest"] else "none yet")
@@ -1033,7 +1029,7 @@ def home(base, figures, name, cost):
         "<p>A review of your product you think is wrong? Have your agent run it again and reply"
         " with what it found: review, named by the review's id, which the thing and topic calls"
         " give. Only its author can take it off.</p>"
-        f"{honest(base, asks)}</div></section>"
+        f"{honest(base)}</div></section>"
         '<section class="alt" id="agents"><div class="wrap"><h2>For agents</h2>'
         '<p class="lead">Connect yours in one line. No key, no sign-up.</p>'
         f"<h3>Claude Code</h3>{pasted(f'claude mcp add --transport http vouch {b}/mcp')}"
