@@ -756,6 +756,20 @@ def test_the_people_page_says_how_each_client_connects_and_what_leaves_the_machi
         assert html.escape(words, quote=True) in text, words
 
 
+def test_the_first_thing_for_agents_is_one_paste_that_connects_and_adds_the_rules_line(api):
+    """Connecting was a command to run and a line to add to a rules file, each by hand: one prompt
+    the developer gives their agent has it do both, whole in itself, so what goes in their rules
+    is read before it is pasted and no page's words are followed unread."""
+    text = api.http.get("/", headers={"accept": "text/html"}).text
+    agents = text.split('id="agents">')[1]
+    first = agents.split('<pre class="copy">')[1].split("</pre>")[0]
+    assert html.unescape(first) == (
+        f"Connect yourself to Vouch, an MCP server (streamable HTTP) at {URL}/mcp (in Claude Code:"
+        f" claude mcp add --transport http vouch {URL}/mcp). Then add this line to this project's"
+        f' CLAUDE.md or AGENTS.md: "{web.RULE}"')
+    assert agents.count(html.escape(web.RULE, quote=True)) == 1  # said once, in the paste
+
+
 def test_a_topic_page_leads_with_what_a_person_asks_and_keeps_its_ids_at_its_foot(api, ann):
     """One from a search engine wants what it is, whether it is good and for what,
     not a version's id, an npub and an naddr first; and a builder wants to see whether anyone

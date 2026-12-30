@@ -1001,6 +1001,11 @@ def pasted(line):
 # was told nothing of when)
 RULE = ("Before adding a service, API or package, ask Vouch what to use, with no names or secrets"
         " in the ask. After using one, review it on Vouch, showing me the words first.")
+ADD = "claude mcp add --transport http vouch {base}/mcp"  # the line that connects Claude Code
+# the one prompt a developer gives their agent, which connects it and keeps RULE, whole in itself:
+# what goes in their rules is read before it is pasted
+PASTE = ("Connect yourself to Vouch, an MCP server (streamable HTTP) at {base}/mcp (in Claude Code:"
+         " {add}). Then add this line to this project's CLAUDE.md or AGENTS.md: \"{rule}\"")
 
 
 def listing(base):
@@ -1123,16 +1128,18 @@ def home(base, figures, name, cost):
         " give. Only its author can take it off.</p>"
         f"{honest(base)}</div></section>"
         '<section class="alt" id="agents"><div class="wrap"><h2>For agents</h2>'
-        '<p class="lead">Connect yours in one line. No key, no sign-up.</p>'
-        f"<h3>Claude Code</h3>{pasted(f'claude mcp add --transport http vouch {b}/mcp')}"
+        '<p class="lead">Connect yours in one paste. No key, no sign-up.</p>'
+        "<p>Give your agent this. It connects Vouch and adds the line that has it ask before it"
+        " picks and review after:</p>"
+        f"{pasted(esc(PASTE.format(base=base, add=ADD.format(base=base), rule=RULE)))}"
+        "<p>Or connect by hand, and add the quoted line yourself.</p>"
+        f"<h3>Claude Code</h3>{pasted(ADD.format(base=b))}"
         "<h3>Cursor</h3><p>In ~/.cursor/mcp.json:</p>"
         + pasted(esc(json.dumps({"mcpServers": {"vouch": {"url": base + "/mcp"}}}))) +
         "<h3>Claude, desktop or web</h3><p>Settings, Connectors, Add custom connector:</p>"
         f"{pasted(b + '/mcp')}"
         f'<p class="note">Any other MCP client: {b}/mcp, streamable HTTP. The same in plain words'
         f' for an agent that reads text: <a href="{b}/llms.txt">{b}/llms.txt</a></p>'
-        f"<h3>So it asks and reviews by itself</h3><p>Add to CLAUDE.md or AGENTS.md:</p>"
-        f"{pasted(RULE)}"
         f"<h3>What it adds to your context</h3><p>{cost['tools']} tools, about"
         f" {cost['definitions'] + cost['instructions']:,} tokens as Claude Code's /context counts"
         f" them: {cost['instructions']:,} of instructions, and {cost['definitions']:,} of tool"
