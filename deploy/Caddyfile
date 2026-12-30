@@ -2,6 +2,8 @@
 # WebSocket at /, /api and /mcp, all one app, and Bluesky's PDS under /xrpc; www sent to it. This Caddy is the box's front, every
 # other app's site imported last from /etc/caddy/sites, so the global options hold for them all: an
 # app that needs more proposes it to vouch (RUNBOOK.md, "The front").
+# A request met while a ship recreates a container is held and tried again for 30 s, not
+# answered 502 (lb_try_duration).
 # A call that stalls is ended, where Caddy's defaults wait on a body and a write forever and the
 # relay, uvicorn, keeps no write timeout: its head in 10 s, its body, 128 KB at most, in 30 s,
 # its answer taken in a minute from its head, nginx's 60 s. A WebSocket is none of these once
@@ -34,11 +36,15 @@
 	# handle's proof. Nothing of the relay is under these.
 	@pds path /xrpc/* /.well-known/atproto-did
 	handle @pds {
-		reverse_proxy vouch-pds:3000
+		reverse_proxy vouch-pds:3000 {
+			lb_try_duration 30s
+		}
 	}
 	# the people page's path till 12-19, where search engines still send readers
 	redir /explain / permanent
-	reverse_proxy vouch-web:8790
+	reverse_proxy vouch-web:8790 {
+		lb_try_duration 30s
+	}
 }
 
 # the people page's first home: each path of it sent to the root, where a browser gets that page,
