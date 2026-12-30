@@ -16,7 +16,7 @@ import pytest
 
 from conftest import Who
 from test_server import URL, Served
-from vouch import db, gather, nostr, used, web, weight
+from vouch import db, gather, kb, nostr, used, web, weight
 
 SM = "{http://www.sitemaps.org/schemas/sitemap/0.9}"
 EVIL = "<script>alert(1)</script><img src=x onerror=alert(2)>&amp; \"'"
@@ -584,6 +584,19 @@ def test_a_shared_needs_or_asks_card_says_what_was_found(api, ann, bob, carl, mo
     assert '<meta name="description" content="What Vouch answers this ask.">' in none
 
 
+def test_a_word_hardly_anything_says_is_rare_by_its_share_of_all_that_is_indexed(
+        api, ann, monkeypatch):
+    """Of 170,000 listings one says "emial" (production, 12-30), so a typo is not only a word
+    nothing says: one whose share is under kb.RARE, which in a store this small is none."""
+    api.ok("publish", event=ann.topic("fred-api", "US macro series.", title="FRED: the API"))
+
+    def said():
+        return api.http.get("/ask", params={"q": "macro series"}).text
+    assert "Hardly anything" not in said()
+    monkeypatch.setattr(kb, "RARE", 2)  # of this store's one document, a word it says once
+    assert "Hardly anything here says “macro”, “series”:" in said()
+
+
 def test_a_person_asks_on_the_web_and_the_ask_keeps_nothing(api, ann):
     """A developer will not add an MCP server it has not seen answer, so each page
     has a search box (a GET form, no script) and /ask?q= answers as ask answers an agent, each
@@ -602,10 +615,20 @@ def test_a_person_asks_on_the_web_and_the_ask_keeps_nothing(api, ann):
     assert 'value="macro series api"' in r.text and '<meta name="robots" content="noindex">' in r.text
     assert "nostr:naddr" not in r.text
     assert api.ok("asked")["asks"] == []
-    none = api.http.get("/ask", params={"q": "zzyzx & quux"})  # nothing found: plain words
+    none = api.http.get("/ask", params={"q": "zz9 & 42"})  # nothing found: plain words
     assert none.status_code == 200 and "Nothing for this yet. Try other words, in English." \
         in none.text and "NIP-54" not in none.text
-    assert '<a href="mailto:hello@vouchindex.dev?subject=zzyzx%20%26%20quux">' in none.text
+    assert '<a href="mailto:hello@vouchindex.dev?subject=zz9%20%26%2042">' in none.text
+    # a word nothing says, as a typo is, is named, found or not; "api" and "of" are not
+    typo = api.http.get("/ask", params={"q": "Emial api of a domian"}).text
+    assert ("Nothing for this yet. Hardly anything here says “emial”, “domian”: check the spelling,"
+            " or try other words.") in typo
+    four = api.http.get("/ask", params={"q": "emial domian crpyto seires"}).text
+    assert "“emial”, “domian”, “crpyto”: check" in four  # three at most
+    found = api.http.get("/ask", params={"q": "macro seires api"}).text
+    assert "<p>Hardly anything here says “seires”: check the spelling, or try other words.</p>" \
+        in found and 'class="ans"' in found
+    assert "Hardly anything" not in api.http.get("/ask", params={"q": "macro series api"}).text
     assert api.http.get("/ask", params={"q": "a " * 1100 + " ".join(map(str, range(1100)))}
                         ).status_code == 400
     assert "Disallow: /ask" in api.http.get("/robots.txt").text

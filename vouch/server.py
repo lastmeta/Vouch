@@ -681,7 +681,8 @@ def app(path, secret, reader=None, check=None, rpcs=None):
             return shown(web.ask_html(base, "", None), "text/html")
         if why := store.too_many(q, "an ask"):
             return shown(web.ask_html(base, q, why), "text/html", 400)
-        return shown(web.ask_html(base, q, await relay.read(kb.answering, q)), "text/html")
+        found, unsaid = await relay.read(kb.answering, q), await relay.read(kb.unsaid, q)
+        return shown(web.ask_html(base, q, found, unsaid), "text/html")
 
     @mcp.custom_route("/topics", methods=["GET"])
     async def topics_page(request):

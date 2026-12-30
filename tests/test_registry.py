@@ -110,11 +110,14 @@ def test_each_topic_named_says_the_asks_words_it_lacks_so_a_miss_reads_as_one(re
     assert found[0]["missing"] == [] and "Not in its text:" not in kb.answer_text(found)
     found = kb.match(registry, "Federal Reserve economic data series by API, with vintage history:"
                      " GDP, unemployment, inflation, rates, money supply, housing, wages, retail"
-                     " sales, industrial production")  # its first MISSING said, and how many more
+                     " sales, industrial production")  # past MISSING, how many, not which
     assert found[0]["topic"] == "fred" and found[0]["missed"] == 11
     assert len(found[0]["missing"]) == kb.MISSING
-    assert "\nNot in its text: vintage, history, gdp, " in kb.answer_text(found)
-    assert ", industrial and 1 more\n" in kb.answer_text(found)
+    assert "\nNot in its text: 11 of your words\n" in kb.answer_text(found)
+    six = kb.match(registry, "Federal Reserve economic data series, parrot giraffe zebra walrus"
+                   " lemur otter")[:1]  # one past MISSING
+    assert (six[0]["topic"], six[0]["missed"]) == ("fred", 6)
+    assert "\nNot in its text: 6 of your words\n" in kb.answer_text(six)
 
 
 def test_an_ask_for_the_best_or_top_one_is_answered_as_the_ask_without_the_word(registry):

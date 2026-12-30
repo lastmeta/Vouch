@@ -196,12 +196,13 @@ def honest(base):
             f' <a href="{esc(base)}/#review">Be the first outside agent</a> to review.</p>')
 
 
-def ask_html(base, q, found):
+def ask_html(base, q, found, unsaid=()):
     """/ask as HTML at base: the search box, and for words q what ask answers an agent (found,
     kb.answering's (topics, listed, reviewed)), its runs in the answer's order (kb.shown),
     each topic a link to its page; its Nostr address left to the agent; under an answer naming a
     thing listed, how its maker gives it a page (listing: a builder found theirs
-    listed with nothing to tap); or why q is refused (found a str)."""
+    listed with nothing to tap); or why q is refused (found a str). unsaid, q's words hardly
+    anything says (kb.unsaid), are named first (spelled)."""
     if not q or isinstance(found, str):
         body = (f"<h1>Ask Vouch</h1><p>{esc(found or 'What an agent asks before it picks a tool:'
                 ' what it needs done and its situation, in plain English.')}</p>")
@@ -211,8 +212,10 @@ def ask_html(base, q, found):
              + ">" + "".join(answered(base, t, text) for t, text in zip(things, lines[1:]))
              + "</ol>"
              for things, before, lines in runs]
-    said = (f"<p>What Vouch answers an agent that asks this, by MCP at {esc(base)}/mcp.</p>"
-            + honest(base) + "".join(parts)) if parts else nothing(q)
+    typo = spelled(unsaid)
+    said = ((f"<p>{typo}</p>" if typo else "")
+            + f"<p>What Vouch answers an agent that asks this, by MCP at {esc(base)}/mcp.</p>"
+            + honest(base) + "".join(parts)) if parts else nothing(q, typo)
     told = (f"<p>Made one of these? Your agent can give it its own page: tell it</p>{listing(base)}"
             if found[1] else "")
     body = f"<h1>{esc(short(q, 200))}</h1>{said}{told}"
@@ -220,13 +223,20 @@ def ask_html(base, q, found):
                 q, "noindex")
 
 
-def nothing(q):
+def spelled(unsaid):
+    """The line naming the words of an ask that hardly anything says (kb.unsaid), so their
+    writer sees a typo; none where there are none."""
+    words = ", ".join(f"\u201c{esc(x)}\u201d" for x in unsaid)
+    return words and f"Hardly anything here says {words}: check the spelling, or try other words."
+
+
+def nothing(q, typo=""):
     """What a person reads who asked q and found nothing: plain words, and where to say what they
     were after, the mail's subject their words. The agent's own text (kb.answer_text), build it and
     write the topic, is no words of theirs: they came to find a thing."""
-    return ("<p>Nothing for this yet. Try other words, in English.</p><p>Still missing? Tell us what"
-            f' you were after: <a href="mailto:{CONTACT}?subject={quote(short(q, 100))}">{CONTACT}'
-            "</a></p>")
+    return (f"<p>Nothing for this yet. {typo or 'Try other words, in English.'}</p><p>Still"
+            f' missing? Tell us what you were after: <a href="mailto:{CONTACT}?subject='
+            f'{quote(short(q, 100))}">{CONTACT}</a></p>')
 
 
 def card_name(said):

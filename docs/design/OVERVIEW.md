@@ -269,7 +269,7 @@ Vouch's relay answers each ask it receives:
    topic, a listing's id, an id a named topic's version names by `i`).
 2. **Answer**: a kind `1` reply from Vouch's own key: for each matching topic, 10 at most
    (`kb.MOST`), its title, summary, the ask's words it lacks, as "Not in its text:" (Google's
-   "Missing:" read as a claim of the thing; the first 10, `kb.MISSING`, and how many more), so a
+   "Missing:" read as a claim of the thing; up to 5 by name, `kb.MISSING`, past that how many), so a
    topic that only shares a common word reads
    as the miss it is, what weighs the version it shows (the shares behind it and the
    VOUCH staked behind its `+`, where any is, so an agent tells a topic others weighed) and its
@@ -447,7 +447,8 @@ far; an `/ask` with what the answer names first, each with its verdict's rank; a
   is no change (`web.read_paths`).
 - `/ask?q=<words>`: what `ask` answers an agent for those words, for a person deciding whether
   to connect one, and for an agent that can only fetch, which the door (`/`, as
-  an agent reads it) sends there: its runs in the answer's order, each topic a link to its page.
+  an agent reads it) sends there: its runs in the answer's order, each topic a link to its page,
+  and first any of the words that hardly anything indexed says (`kb.unsaid`), so a typo is seen.
   A GET is safe (RFC 9110, 9.2.1), so it keeps no ask (`keep` false), only the visit, its words in
   the page's query ("Visits"), and says `noindex`. Each page has its search box, a GET form to it; a
   GET on `/api/<call>` answers 405 with how to call it and this URL.

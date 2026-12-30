@@ -21,7 +21,9 @@ RERANK = 100  # things of each index an answer orders by their expected rating b
 LISTED = 192  # characters of a title or a summary a list says: what NIP-54's client, wikistr,
 # lists of a summary (ArticleListItem.svelte)
 HALF, FIELDS = postings.HALF, postings.FIELDS  # of an ask's words; BM25F's columns
-MISSING = 10  # of the ask's words a topic lacks, those a card names, the first; missed counts all
+MISSING = 5  # of the ask's words a topic lacks, a card names them up to as many, else says how
+# many: a pasted paragraph's words listed back under each choice were screens on a phone
+RARE = 1e-5  # a word under this share of all that is indexed says is hardly said (unsaid)
 FOUND = 5  # listings an answer names at most, beside its topics, one a namespace (found)
 WHOLE = FOUND  # things holding every word of an ask, as many as a block of listings, above which
 # one lacking a word goes (whole): fewer, and the ask is relaxed to the words held
@@ -194,6 +196,18 @@ def stems(c, text):
     (store.stemmed), and its stems, each once, in the ask's order."""
     stem = store.stemmed(c, asked := store.words(text))
     return asked, stem, list(dict.fromkeys(stem.values()))
+
+
+def unsaid(c, text):
+    """The words of an ask, three of them at most, that hardly anything here says, as a typo is:
+    of four letters or more, held by no topic, listing or review, or by under RARE of them all
+    (merged), for a page to name, as one asked "Emial api" read only "Nothing for this yet"."""
+    asked, stem, said = stems(c, text)
+    if not said:
+        return []
+    docs, df = merged(c, said)
+    return [w for w in asked if len(w) >= 4 and w.isalpha() and w in stem
+            and (not df[stem[w]] or df[stem[w]] < RARE * docs)][:3]
 
 
 def merged(c, said):
@@ -592,9 +606,11 @@ def topic_lines(topics, by, linked=False):
              " English, in other words, if none fits. Its topic name reads it (topic) and reviews"
              " it (review)."]
     for n, t in enumerate(topics, 1):
-        missing = (f"Not in its text: {', '.join(t['missing'])}"
-                   f"{f' and {more} more' if (more := t['missed'] - len(t['missing'])) else ''}"
-                   if t.get("missing") else "")
+        missing = ""
+        if t.get("missing"):
+            few = t["missed"] == len(t["missing"])
+            lacks = ", ".join(t["missing"]) if few else f"{t['missed']} of your words"
+            missing = f"Not in its text: {lacks}"
         head = (f"\n{n}. {t['title']}: {t['summary']}", missing, by_text(t), behind_text(t))
         lines.append("\n".join(filter(None, head))
                      + "".join(map(verdict_lines, t.get("verdicts", ())))
