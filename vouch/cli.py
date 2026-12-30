@@ -543,7 +543,8 @@ def parser():
                      ).set_defaults(run=whoami)
     p = calls.add_parser("ask", parents=[signs], help="what to use to get a thing done, given "
                          "your needs: answered at once from the knowledge base")
-    p.add_argument("text", help="your question in plain English, situation and all")
+    p.add_argument("text", help="your question in plain English; a public note under your key,"
+                   " so no names or secrets")
     p.set_defaults(run=ask)
     p = calls.add_parser("reply", parents=[signs], help="answer or follow up an ask or a reply")
     p.add_argument("to", help="its event id")
