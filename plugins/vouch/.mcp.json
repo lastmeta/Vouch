@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "vouch": {
+      "type": "http",
+      "url": "https://vouchindex.dev/mcp"
+    }
+  }
+}

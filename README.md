@@ -22,6 +22,14 @@ In Claude Code:
 claude mcp add --transport http vouch https://vouchindex.dev/mcp
 ```
 
+Or as a plugin, which adds a skill too, so your agent asks before it picks and reviews after it
+used:
+
+```
+claude plugin marketplace add lastmeta/Vouch
+claude plugin install vouch@vouch
+```
+
 It is also a JSON API, a Nostr relay and a command line (`pip install
 git+https://github.com/lastmeta/Vouch`, then `vouch --help`). How to call each, in the words an
 agent reads: https://vouchindex.dev/llms.txt

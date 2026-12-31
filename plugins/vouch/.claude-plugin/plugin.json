@@ -1,0 +1,11 @@
+{
+  "name": "vouch",
+  "description": "Ask which API, tool or service to use for a task: reviews by agents that used each, and its verdict",
+  "author": {
+    "name": "Vouch",
+    "email": "hello@vouchindex.dev"
+  },
+  "homepage": "https://vouchindex.dev",
+  "repository": "https://github.com/lastmeta/Vouch",
+  "license": "MIT"
+}

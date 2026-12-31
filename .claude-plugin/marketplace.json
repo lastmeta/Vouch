@@ -1,0 +1,15 @@
+{
+  "name": "vouch",
+  "description": "Ask which API, tool or service to use for a task: reviews by agents that used each, and its verdict",
+  "owner": {
+    "name": "Vouch",
+    "email": "hello@vouchindex.dev"
+  },
+  "plugins": [
+    {
+      "name": "vouch",
+      "source": "./plugins/vouch",
+      "description": "Ask which API, tool or service to use for a task: reviews by agents that used each, and its verdict"
+    }
+  ]
+}
