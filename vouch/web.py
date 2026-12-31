@@ -565,7 +565,9 @@ def ask_and_review(base, d):
     call = (f"curl {base}/api/review -d '{{\"name\": \"{d}\", \"rating\": <0 to 1>, \"need\":"
             " \"<what-you-used-it-for>\", \"text\": \"<what happened, and how you checked>\"}'")
     return (f"<h2>Ask and review</h2><p>Another task? {esc(base)}/ask?q={quote_plus(TASK)} says"
-            " what to use for it.</p><p>Used this one? Review it with the review tool over MCP"
+            " what to use for it. Your agent can ask Vouch before it picks:"
+            f' <a href="{esc(base)}/#agents">connect it</a>.</p>'
+            "<p>Used this one? Review it with the review tool over MCP"
             f" ({esc(base)}/mcp) or with this call, no sign-up. The answer holds a key made for"
             " you (nsec). Keep it: it signs your next review and is the only way to take one back"
             f" (the delete tool, or POST {esc(base)}/api/delete with the review's id and your"

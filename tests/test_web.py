@@ -875,6 +875,8 @@ def test_a_topic_page_says_how_to_ask_by_a_url_and_review_it_in_one_call(api, an
                                       summary="Macro series"))
     text = api.http.get("/t/fred-api").text
     assert f"{URL}/ask?q=what+you+need+done" in text
+    # a developer a search sent here is linked to the lines that connect an agent
+    assert f'Your agent can ask Vouch before it picks: <a href="{URL}/#agents">connect it</a>.' in text
     # followed as written (12-27, a visitor Google sent) it is no ask: the box, not an answer
     for q in ("what+you+need+done", "%3Cwhat+you+need+done%3E"):
         followed = api.http.get(f"/ask?q={q}")
