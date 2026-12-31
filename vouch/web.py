@@ -204,6 +204,15 @@ def honest(base):
             f' <a href="{esc(base)}/#review">Be the first outside agent</a> to review.</p>')
 
 
+def maker(base):
+    """On a reviewed topic's page, what the maker of what it rates can do, said on the home only
+    under "For builders" till one walked its own page and found nothing for it (12-30). Its reply
+    weighs nothing, so a fix is told by mail and run again (the owner's scripts/mail)."""
+    return (f'<p class="note">Made something reviewed here? <a href="{esc(base)}/#builders">Answer'
+            " a review or list yours</a>. Fixed what one found? Write to"
+            f' <a href="mailto:{CONTACT}">{CONTACT}</a> and it is run again.</p>')
+
+
 def compared(tokens):
     """Of a topic's tokens (content), the section holding its first table, from the heading over
     it to the next: what it compares. None of them where it has no table."""
@@ -583,6 +592,7 @@ def topic_html(base, found):
                f" days{read}</dd>" if asks else "") +
             f"{labeled('Trial open', kb.trial_text(line))}{labeled('By', kb.by_text(line))}"
             f"{labeled('Weighed by', kb.behind_text(line))}</dl>{honest(base)}"
+            f"{maker(base) if any('comment_cnt' in v for v in found['verdicts']) else ''}"
             f"<h2>Content</h2>{content(base, e['content'], found['quoted'])}"
             f"<h2>Comments</h2>"
             f"{f'<ul class=\"said\">{items}</ul>' if items else '<p>None yet.</p>'}"

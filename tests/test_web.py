@@ -707,7 +707,8 @@ def test_an_asks_page_leads_with_the_comparison_made_for_the_need_asked(api, ann
     neither showed nor linked (12-30). The need asked is one reviews name whose words the ask
     says, its verb aside where two more tell it: its page is linked above the answer, under it
     the section of its topic holding a table."""
-    api.ok("publish", event=(shown := ann.topic("exa", "words", title="Exa: search")))
+    # "agent" common in what is indexed, as it is in production: the word "sandbox" is rarer
+    api.ok("publish", event=(shown := ann.topic("exa", "words", title="Exa: search for agents")))
     api.ok("publish", event=ann.topic(
         "search-the-web", "## Which fits\n\nProse.\n\n## Side by side\n\n| Server | Sec. |\n"
         "|---|---|\n| Exa | 0.3 |\n\nSec.: the median time.\n\n## Not run\n\nNone.",
@@ -718,7 +719,7 @@ def test_an_asks_page_leads_with_the_comparison_made_for_the_need_asked(api, ann
         api.ok("publish", event=reviewed(bob, f"https://{need}.example/", "1", need,
                                          f"Did {web.need_words(need)}."))
     api.ok("publish", event=reviewed(bob, shown, "1", "search-the-web"))
-    api.ok("publish", event=ann.topic("resend", "words", title="Resend: send email"))
+    api.ok("publish", event=ann.topic("resend", "words", title="Resend: email your agent sends"))
     api.ok("publish", event=ann.topic("supadata", "words", title="Supadata: YouTube video transcript, Google Trends"))
     api.ok("publish", event=ann.topic("run-code-in-a-sandbox",
                                       "## Side by side\n\n| Sandbox |\n|---|\n| E2B |"))
@@ -740,7 +741,7 @@ def test_an_asks_page_leads_with_the_comparison_made_for_the_need_asked(api, ann
     assert said.index("</table>") < said.index("Prose."), "which to take, under the table"
     email = lead("send email")  # no topic compares it: its page alone
     assert email.startswith(link("send-email", "Send email")) and "<table>" not in email
-    # two needs said: the one of the rarer words
+    # two needs said: the one of the words rarer in what is indexed
     assert "<td>E2B</td>" in lead("run my agent's code in a sandbox")
     said = lead("send email after you transcribe audio")
     assert said.startswith(link("transcribe-audio", "Transcribe audio"))
@@ -1040,6 +1041,24 @@ def test_each_page_showing_reviews_says_whose_they_are_so_far_before_them(api, a
         assert line in text and text.index(line) < text.index("Klines from 2017" if "ask" in at
                                                                else "Klines for 3 years"), at
     assert "Honest limits" not in api.http.get("/ask", params={"q": "zzyzx quux"}).text
+
+
+def test_a_reviewed_topics_page_says_what_its_maker_can_do(api, ann, bob, monkeypatch):
+    """A maker landing on the page that rates its server had a curl line for a user and a mail
+    address for what is wrong, and nothing for itself: the page says so where the verdict is, and
+    one with no verdict says nothing of it."""
+    shown = ann.topic("binance-api", "Klines.", title="Binance API", summary="Klines from 2017")
+    said = reviewed(bob, shown, "1", text="Klines for 3 years.")
+    for e in (shown, said, ann.topic("fred-api", "US macro series.", title="FRED API",
+                                     summary="Macro")):
+        api.ok("publish", event=e)
+    monkeypatch.setattr(web.kb, "verdicts", lambda c, version: [{
+        "thing": "https://api.binance.com", "rank": 90, "comment_cnt": 1, "created_at": 1,
+        "rests_on": [{"review": said["id"]}]}] if version["id"] == shown["id"] else [])
+    text = api.http.get("/t/binance-api").text
+    assert "Verdict" in text and f'<a href="{URL}/#builders">Answer a review or list yours</a>' \
+        in text and "and it is run again" in text
+    assert "Made something" not in api.http.get("/t/fred-api").text
 
 
 def test_be_the_first_lands_on_what_a_review_gets_shows_and_how_it_is_taken_back(api, ann):
