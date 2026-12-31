@@ -122,15 +122,19 @@ def fits(terms, said):
         len(terms) >= HALF * len(said) or any("title" in t for t in terms.values()))
 
 
+def idf(docs, n):
+    """How rare a word n of docs documents hold is: Lucene's inverse document frequency, which
+    stays above zero for one in over half of them, where FTS5's own bm25 sets it to nearly
+    nothing (kb.match)."""
+    return math.log(1 + (docs - n + 0.5) / (n + 0.5))
+
+
 def bm25f(terms, words, docs, mean, df):
     """BM25F's score of what holds terms, its words in each column words, among docs whose mean
-    words in each column is mean, df each term's count of them, with Lucene's IDF, which stays
-    above zero where FTS5's own bm25 sets a word in over half the documents to nearly nothing
-    (kb.match)."""
+    words in each column is mean, df each term's count of them (idf)."""
     score = 0.0
     for t, cols in terms.items():
         weighted = sum(w * cols.get(col, 0) / (1 - B + B * words[col] / mean[col])
                        for col, w in FIELDS.items())
-        idf = math.log(1 + (docs - df[t] + 0.5) / (df[t] + 0.5))
-        score += idf * weighted * (K1 + 1) / (weighted + K1)
+        score += idf(docs, df[t]) * weighted * (K1 + 1) / (weighted + K1)
     return score

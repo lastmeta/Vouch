@@ -230,10 +230,13 @@ def must_say(terms):
 
 def need_asked(c, said):
     """(need, the stems that say it) of the need the ask's stems said say whole (must_say), of
-    those reviews name; of several, the one of the rarest words among the needs (their inverse
-    document frequencies, summed); None where they say none."""
-    terms, df = need_terms(c, {need for need, _, _ in used.reviews_for(c)})
-    whole = {need: sum(math.log(len(terms) / df[t]) for t in must)
+    those reviews name; of several, the one whose words said are rarest in what is indexed
+    (merged, their inverse document frequencies summed), so "mcp server", which most listings
+    hold, says less than "web search", and a word more of a need said ("us economic data") tells
+    it from one said without it; None where they say none."""
+    terms = need_terms(c, {need for need, _, _ in used.reviews_for(c)})[0]
+    docs, df = merged(c, list(said))
+    whole = {need: sum(postings.idf(docs, df[t]) for t in said & set(held))
              for need, held in terms.items() if (must := must_say(held)) and must <= said}
     if not whole:
         return None

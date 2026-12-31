@@ -567,10 +567,15 @@ def test_a_review_of_a_need_said_in_part_lifts_nothing_above_what_holds_the_need
         at = f"https://{name}.example/"
         events += [bob.topic(name, said, at=now + n, more=[["i", at]]),
                    review(ann, {"id": at}, rating, at=now + n, need=need)]
+    # two more needs reviews name: "use" is a stop word, so the first is told by "mcp server"
+    # alone, and the second makes "web" common among needs' names (not in what is indexed)
+    events += [review(bob, {"id": f"https://{name}.example/"}, "1", at=now + 8, need=need)
+               for name, need in (("client", "use-mcp-server"), ("reader", "read-web-page"))]
     for e in events:
         assert store.accept(c, e)[0], e
     nip05.keep(c, ann.pubkey, "ann.dev", True, now)
     weight.publish(c, by.secret, now + 10)
+    assert kb.need_asked(c, set(kb.stems(c, ask)[2]))[0] == "search-the-web"
     topics = kb.answering(c, ask)[0]
     assert [(t["topic"], round(t["expected"], 3), t.get("off_need", False)) for t in topics] == [
         ("compared", 0.667, False), ("search", 0.6, False), ("registry", 0.5, True)]
